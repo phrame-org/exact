@@ -647,6 +647,13 @@ export interface TrialMatchesProps {
   /** The reader turned to another page, or the effective query changed and
    *  the list went back to the first one. Only meaningful with `page`. */
   onPageChange?: (page: number) => void;
+  /** Builds the host-owned URL for a trial, so trial actions can be real links
+   *  that the reader can open in another tab or copy. Only used alongside a
+   *  controlled `trialId`/`onTrialIdChange` pair; without it, actions keep
+   *  their button behavior for hosts that have no trial route. Return the same
+   *  route `onTrialIdChange` navigates to, including any query string the host
+   *  wants to preserve. */
+  trialHrefForId?: (trialId: number) => string;
   /** The record took an inline edit, and here is what it says those fields
    *  are now.
    *

@@ -171,6 +171,7 @@ function TrialMatchesInner({
   onTrialSelect,
   trialId: hostTrialId,
   onTrialIdChange,
+  trialHrefForId,
   onPatientRecordChanged,
   onExplicitAnswerChanged,
   renderMap,
@@ -280,6 +281,10 @@ function TrialMatchesInner({
   // button on a detail page would be dead, with the reader stuck on it.
   // Half a contract reads as the uncontrolled one, which works.
   const hostOwnsUrl = hostTrialId !== undefined && onTrialIdChange != null;
+  // A route builder without controlled navigation could make a link point to
+  // a URL this mount does not render. Keep the legacy button unless the host
+  // owns both the current id and the next navigation.
+  const shareableTrialHrefForId = hostOwnsUrl ? trialHrefForId : undefined;
   const warnedHalfWired = useRef(false);
   useEffect(() => {
     if (hostTrialId === undefined || onTrialIdChange != null) return;
@@ -2432,6 +2437,7 @@ function TrialMatchesInner({
           // The rows on screen, not a fresh request: every one carries its
           // closest site already.
           trials={trials}
+          trialHrefForId={shareableTrialHrefForId}
           renderMap={renderMap}
           onSelectTrial={handleSelectFromMap}
           onClose={() => setMapOpen(false)}
@@ -2451,6 +2457,7 @@ function TrialMatchesInner({
             key={t.trialId}
             trial={t}
             onSelect={handleSelect}
+            href={shareableTrialHrefForId?.(t.trialId)}
             isFavorite={
               favorites.data ? favorites.data.includes(String(t.trialId)) : undefined
             }
