@@ -3,7 +3,8 @@
  *  What matters here is what the reader is told when the map cannot show
  *  everything, and that the toggle costs no request.
  */
-import { describe, expect, it } from "vitest";
+// Value: protects=map trial links leave modified clicks native; fails_when=map handler selects or cancels modified clicks; why_new=card tests miss map link handlers; seam=none
+import { describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -91,13 +92,14 @@ describe("the Map view", () => {
 
   it("gives map-place trial actions the host's shareable URL", async () => {
     const api = fakeApi({ results: [withPoint(1, 51.5, -0.12)] });
-    const opened: number[] = [];
+    const onTrialIdChange = vi.fn();
+    const onTrialSelect = vi.fn();
     renderTrialMatches(api, {
       trialId: null,
-      onTrialIdChange: (id) => {
-        if (id != null) opened.push(id);
-      },
-      trialHrefForId: (id) => `/curehub/trials/${id}`,
+      onTrialIdChange,
+      onTrialSelect,
+      // Keep jsdom on the same document for the native-click assertions.
+      trialHrefForId: (id) => `#/curehub/trials/${id}`,
     });
     await waitFor(() => expect(api.listRequests().length).toBe(1));
     await userEvent.click(screen.getByRole("radio", { name: "Map view" }));
@@ -105,13 +107,27 @@ describe("the Map view", () => {
     const map = within(screen.getByLabelText("Trial locations"));
     await userEvent.click(await map.findByRole("button", { name: /Hospital 1/ }));
     const link = await map.findByRole("link", { name: "Trial 1" });
-    expect(link).toHaveAttribute("href", "/curehub/trials/1");
+    expect(link).toHaveAttribute("href", "#/curehub/trials/1");
+
+    expect(fireEvent.click(link, { metaKey: true })).toBe(true);
+    expect(fireEvent.click(link, { button: 1 })).toBe(true);
+    expect(
+      fireEvent(
+        link,
+        new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }),
+      ),
+    ).toBe(true);
+    expect(onTrialIdChange).not.toHaveBeenCalled();
+    expect(onTrialSelect).not.toHaveBeenCalled();
 
     // A plain click is intercepted for the in-app path: `false` means a
     // handler cancelled the browser default.
     expect(fireEvent.click(link)).toBe(false);
 
-    expect(opened).toEqual([1]);
+    expect(onTrialIdChange).toHaveBeenCalledTimes(1);
+    expect(onTrialIdChange).toHaveBeenCalledWith(1);
+    expect(onTrialSelect).toHaveBeenCalledTimes(1);
+    expect(onTrialSelect).toHaveBeenCalledWith(expect.objectContaining({ trialId: 1 }));
   });
 
   it("hands the renderer the pins and the box that holds them", async () => {

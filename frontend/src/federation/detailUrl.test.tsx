@@ -8,6 +8,8 @@
 // A host with a route for a trial can take it over now. The two arrangements
 // have to stay apart: if both push, the back button starts needing two
 // presses, and if neither does, back leaves the page.
+// Value: protects=half-wired host route builder stays button-only; fails_when=link gating ignores missing onTrialIdChange; why_new=existing builder case omits trialId; seam=none
+// Value: protects=TrialCard middle auxclick stays native; fails_when=auxclick is cancelled or selects trial; why_new=button:1 click does not dispatch auxclick; seam=none
 
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -49,6 +51,17 @@ describe("when the host has no route for a trial", () => {
     expect(await screen.findByRole("button", { name: "View Trial" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "View Trial" })).toBeNull();
   });
+
+  it("keeps the button when a host id has no change handler, even with a URL builder", async () => {
+    const api = listOf(1);
+    renderTrialMatches(api, {
+      trialId: null,
+      trialHrefForId: (id) => `/curehub/trials/${id}`,
+    });
+
+    expect(await screen.findByRole("button", { name: "View Trial" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "View Trial" })).toBeNull();
+  });
 });
 
 describe("when the host owns the URL", () => {
@@ -73,6 +86,28 @@ describe("when the host owns the URL", () => {
 
     expect(onTrialIdChange).toHaveBeenCalledWith(1);
     expect(onTrialIdChange).toHaveBeenCalledTimes(1);
+    expect(onTrialSelect).toHaveBeenCalledWith(expect.objectContaining({ trialId: 1 }));
+  });
+
+  // Value: protects=Enter activates the shareable trial link in-app; fails_when=keyboard activation skips onTrialIdChange; why_new=pointer-click tests do not exercise anchor keyboard activation; seam=none
+  it("uses in-app trial navigation when the shareable link is activated with Enter", async () => {
+    const api = listOf(1);
+    const onTrialIdChange = vi.fn();
+    const onTrialSelect = vi.fn();
+    renderTrialMatches(api, {
+      trialId: null,
+      onTrialIdChange,
+      onTrialSelect,
+      trialHrefForId: (id) => `#/curehub/trials/${id}`,
+    });
+    const link = await screen.findByRole("link", { name: "View Trial" });
+    link.focus();
+
+    await userEvent.keyboard("{Enter}");
+
+    expect(onTrialIdChange).toHaveBeenCalledTimes(1);
+    expect(onTrialIdChange).toHaveBeenCalledWith(1);
+    expect(onTrialSelect).toHaveBeenCalledTimes(1);
     expect(onTrialSelect).toHaveBeenCalledWith(expect.objectContaining({ trialId: 1 }));
   });
 
@@ -105,6 +140,12 @@ describe("when the host owns the URL", () => {
     expect(fireEvent.click(link, { shiftKey: true })).toBe(true);
     expect(fireEvent.click(link, { altKey: true })).toBe(true);
     expect(fireEvent.click(link, { button: 1 })).toBe(true);
+    expect(
+      fireEvent(
+        link,
+        new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }),
+      ),
+    ).toBe(true);
     expect(onTrialIdChange).toHaveBeenCalledTimes(1);
   });
 

@@ -963,7 +963,6 @@
   font: inherit;
   color: var(--exact-color-primary);
   text-align: left;
-  text-decoration: none;
   cursor: pointer;
 }
 
