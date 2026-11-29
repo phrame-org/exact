@@ -196,8 +196,9 @@ def receptor_status_code(value, kind):
 
 #: EXACT's staging options are the loader's lower-case codes (`t2`, `n1`,
 #: `m0(i_plus)`); the loader writes the display title with the code as its
-#: prefix. CB's own writes store the code, imported OMOP facts carry the title,
-#: so both are accepted and anything outside the list stays unknown (#5553).
+#: prefix. CB's own writes store the code, imported OMOP facts carry either the
+#: title or the staging concept's description, so all three are accepted and
+#: anything outside the list stays unknown (#5553).
 TNM_STAGE_CODES = {
     'tumor_stage': frozenset({
         'tx', 't0', 'tis', 't1', 't1mi', 't1a', 't1b', 't1c',
@@ -210,23 +211,224 @@ TNM_STAGE_CODES = {
     'distant_metastasis_stage': frozenset({'m0', 'm0(i_plus)', 'm1'}),
 }
 
+#: Imported OMOP facts store the staging *concept's* description, not the
+#: loader's code (`American Joint Committee on Cancer cT4 (qualifier value)` for
+#: the `t4` option). The description is stripped of that concept decoration
+#: before the lookup.
+#:
+#: The `c` (clinical) / `p` (pathological) prefix is a staging axis EXACT's
+#: option code does not carry, so it is removed. For the nodal field the axes
+#: are not interchangeable at the letter level: the loader's letters are mostly
+#: counts (`n2a` is "4–9 axillary nodes") while `cN2a` is "fixed or matted
+#: axillary nodes", and `pN3b` can be one positive node. So a clinical
+#: description resolves to its bare category (`cN2` → `n2`, the claim trials are
+#: authored on; `cN1mi` → `n1,n1mi`), carries its letter only for the
+#: subcategories whose option states the same anatomy
+#: (`_CLINICAL_NODE_ANATOMICAL_CODES`), and otherwise stays unknown (`cN2a`,
+#: `cN3b`) — neither a count-bearing subcategory nor a categorical claim about
+#: one. A pathological letter is the loader's own definition and keeps its
+#: precision (`pN2a` → `n2,n2a`), except `_PATHOLOGICAL_NODE_CATEGORY_ONLY`. A
+#: letter the vocabulary has no option for is unreadable rather than its
+#: category. A bare code or loader title round-trips exactly, including a
+#: subcategory a CB author selected.
+#:
+#: The generic `n1`/`n2`/`n3` titles are worded as counts too, and the categories
+#: are not counts (a fixed two-node axilla is `cN2a`). Mapping the category onto
+#: them is still the right answer here — the owner decision for #5553 is that the
+#: store's N category must resolve, trials are authored on these three
+#: categories, and "unknown" made every cN2 patient "potential" on an N2 trial.
+#: A trial excluding N2 excludes the patient for having N2 disease, which the
+#: value does establish.
+#:
+#: KNOWN LIMITATION (pre-existing, not introduced here): the matcher compares
+#: flat codes, so a patient code less specific than an authored criterion is a
+#: definite non-match in both directions. A bare CB-authored `t4a`/`n2a` carries
+#: no parent and fails a `t4`/`n2` criterion; a collapsed or refused description
+#: (`pN3b` → `n3`, `cN2a` → unknown) is a definite non-match or a potential
+#: against a criterion authored on the letter; Trial Details renders the option
+#: title for the value it has. Fixing that needs an unknown-evidence comparator
+#: and a separate display value — its own change, not a label crosswalk.
+#:
+#: `yp` (post-neoadjuvant) is deliberately NOT stripped: EXACT models that
+#: modality as a separate option axis, and collapsing it onto the plain code
+#: would assert a T/N category the description qualifies.
+#:
+#: A description that still names a qualifier the vocabulary lacks (`cN0(i-)`,
+#: the stage group `Stage IIA`) stays unknown: no option asserts it. Only the
+#: exact FSN form is accepted (no `AJCC` abbreviation, no trailing period); a
+#: paraphrase reads as unknown rather than being guessed.
+_AJCC_CONCEPT_PREFIX = 'american joint committee on cancer'
+_AJCC_QUALIFIER_SUFFIX = ' (qualifier value)'
+
+
+#: AJCC pathological node categories whose definition does not reduce to one
+#: node count: pN3b is "pN1a or pN2a with cN2b, or pN2a with pN1b", so it can be
+#: one positive node while the loader's `n3b` option means 4–9. It keeps its
+#: category only.
+_PATHOLOGICAL_NODE_CATEGORY_ONLY = frozenset({'n3b'})
+
+#: The node codes AJCC defines on the clinical axis: the bare categories, the
+#: sentinel-node micrometastasis, and the lettered subcategories whose option
+#: states the same anatomical finding (internal mammary only, infraclavicular,
+#: supraclavicular). The remaining clinical letters (`cN2a`, `cN3b`, …) describe
+#: fixation and level, which no option can express, so they stay unknown rather
+#: than being read as a count-bearing subcategory or as a claim about an
+#: exclusion the count would settle.
+_CLINICAL_NODE_ANATOMICAL_CODES = frozenset({'n2b', 'n3a', 'n3c'})
+_CLINICAL_NODE_CODES = (
+    frozenset({'nx', 'n0', 'n1', 'n2', 'n3', 'n1mi'})
+    | _CLINICAL_NODE_ANATOMICAL_CODES
+)
+
+#: The generic category a lettered or qualified option sits under. An imported
+#: description emits the option WITH its parent, because the matcher compares
+#: flat codes: without it, a `cT4a` patient would fail a trial that requires T4.
+_STAGE_PARENTS = {
+    't1mi': 't1', 't1a': 't1', 't1b': 't1', 't1c': 't1',
+    't4a': 't4', 't4b': 't4', 't4c': 't4', 't4d': 't4',
+    'n1mi': 'n1',
+    'm0(i_plus)': 'm0',
+}
+
+#: A pathological M0 does not exist in AJCC breast staging (absence of distant
+#: metastasis is a clinical assessment), so a `p` axis on the M0 codes is not a
+#: readable value.
+_UNSTAGED_AXIS_CODES = frozenset({'m0', 'm0(i_plus)'})
+
+
+def _stage_token(text):
+    """The value's code-shaped token, whether it named an axis, and the axis.
+
+    A decorated value is an imported AJCC concept description or a value that
+    spelled out its clinical/pathological axis; a bare code or loader title is
+    not, and round-trips exactly.
+    """
+    text = ' '.join(text.split())
+    folded = text.casefold()
+    named_axis = (
+        folded.startswith(_AJCC_CONCEPT_PREFIX + ' ')
+        or (len(folded) > 2 and folded[0] in 'cp' and folded[1] in 'tnm')
+    )
+    # The loader's display title carries the code before a colon
+    # (`T2: Invasive Tumor …`); a description that already named its axis is
+    # free text we must not truncate (`cT4: not confirmed`).
+    if ':' in text and not named_axis:
+        # A loader display title: the code before the colon, and nothing else.
+        # Concept decoration is not stripped off a truncated token, so
+        # `T4 (qualifier value): not confirmed` stays unknown.
+        code = text.split(':', 1)[0].strip().casefold().replace('+', '_plus')
+        return code, False, None
+    decorated = False
+    axis = None
+    if folded.endswith(_AJCC_QUALIFIER_SUFFIX):
+        folded = folded[:-len(_AJCC_QUALIFIER_SUFFIX)].strip()
+        decorated = True
+    if folded.startswith(_AJCC_CONCEPT_PREFIX + ' '):
+        folded = folded[len(_AJCC_CONCEPT_PREFIX):].strip()
+        decorated = True
+    code = folded.replace('+', '_plus')
+    if len(code) > 2 and code[0] in 'cp' and code[1] in 'tnm':
+        axis = code[0]
+        code = code[1:]
+        decorated = True
+    return code, decorated, axis
+
+
+def _lettered(code):
+    """`n2a` / `t4d`: a category followed by one subcategory letter."""
+    return len(code) > 2 and code[-1] in 'abcd' and code[1:-1].isdigit()
+
+
+def _lettered_letters(generic, options):
+    """The subcategory letters the vocabulary has for `generic`."""
+    return {
+        option[-1] for option in options
+        if len(option) == len(generic) + 1
+        and option.startswith(generic) and option[-1] in 'abcd'
+    }
+
+
+def _described_node_codes(code, axis, options):
+    """The node codes an imported description establishes, most specific first.
+
+    Every clinical description establishes its bare category (`n2`), the claim
+    trials are authored on; a clinical letter names fixation and level, which no
+    option expresses, so only the anatomical ones are carried (with their
+    category). A pathological letter is the loader's own definition, except
+    `_PATHOLOGICAL_NODE_CATEGORY_ONLY`, and is carried with its category. A
+    letter the vocabulary has no option for makes the value unreadable rather
+    than its category.
+    """
+    if axis == 'c':
+        if code not in _CLINICAL_NODE_CODES:
+            return ()
+        if _lettered(code):
+            return (code[:-1], code)
+        parent = _STAGE_PARENTS.get(code)
+        return (parent, code) if parent else (code,)
+    if not _lettered(code):
+        parent = _STAGE_PARENTS.get(code)
+        return (parent, code) if parent else (code,)
+    generic, letter = code[:-1], code[-1]
+    if generic not in options or letter not in _lettered_letters(generic, options):
+        return ()
+    keeps_letter = code not in _PATHOLOGICAL_NODE_CATEGORY_ONLY
+    return (generic, code) if keeps_letter else (generic,)
+
+
+def _is_emitted_pair(parent, child, options):
+    """Whether `parent,child` is a pair this coder emits, both real options."""
+    if parent not in options or child not in options:
+        return False
+    if _STAGE_PARENTS.get(child) == parent:
+        return True
+    return (
+        _lettered(child) and child[:-1] == parent
+        and child not in _PATHOLOGICAL_NODE_CATEGORY_ONLY
+    )
+
 
 def tnm_stage_code(field, value):
     """PROMOP's T/N/M value → EXACT's option code, or None.
 
-    Reads the token before the first colon (`T2: Invasive Tumor …` → `t2`) and
+    Reads the token before the first colon (`T2: Invasive Tumor …` → `t2`),
+    strips the AJCC concept decoration and the clinical/pathological prefix
+    (`American Joint Committee on Cancer cT4 (qualifier value)` → `t4`), and
     normalises `+` to `_plus` so the `M0(i+)` title lands on the loader's
-    `m0(i_plus)` code. An unrecognised value is unknown, never passed through.
+    `m0(i_plus)` code. An imported description also carries the parent category
+    of a lettered code, because the matcher compares flat codes, and the result
+    is idempotent (the parent/child pair is accepted as already normalized); a
+    bare code or loader title still round-trips to its exact option. Anything
+    unrecognised is unknown, never passed through.
     """
     if value is None:
         return None
     text = str(value).strip()
     if not text:
         return None
-    if ':' in text:
-        text = text.split(':', 1)[0].strip()
-    code = text.casefold().replace('+', '_plus')
-    return code if code in TNM_STAGE_CODES[field] else None
+    options = TNM_STAGE_CODES[field]
+    if ',' in text and ':' not in text and ' ' not in text:
+        # This coder's own canonical output: a parent and the child it emits
+        # for it. Normalizing a normalized row must not lose it, and an
+        # arbitrary combination (`m0,m1`, `n3,n3b`) is a contradiction, not a
+        # value. A comma inside a display title is not a pair.
+        parts = [part.casefold() for part in text.split(',')]
+        if len(parts) == 2 and _is_emitted_pair(parts[0], parts[1], options):
+            return ','.join(parts)
+        return None
+    code, decorated, axis = _stage_token(text)
+    if axis == 'p' and field == 'distant_metastasis_stage' and code in _UNSTAGED_AXIS_CODES:
+        return None
+    if not decorated:
+        codes = (code,)
+    elif field == 'nodes_stage':
+        codes = _described_node_codes(code, axis, options)
+    else:
+        parent = _STAGE_PARENTS.get(code)
+        codes = (parent, code) if parent else (code,)
+    if not codes or any(part not in options for part in codes):
+        return None
+    return ','.join(codes)
 
 
 #: FL grade vocabulary: PROMOP normalises to `1`/`2`/`3`/`3A`/`3B` (and can
@@ -251,7 +453,8 @@ def tumor_grade_code(value):
 
 #: BC histology: PROMOP stores the OMOP/FHIR description, EXACT compares the
 #: loader's code. Titles are the exact `LoadBcOptions.load_histologic_types`
-#: labels (case/whitespace-insensitive); a code already passes through.
+#: labels plus the OMOP descriptions the same subtype is imported under
+#: (case/whitespace-insensitive); a code already passes through.
 HISTOLOGIC_TYPE_CODES = {
     'infiltrating ductal carcinoma (idc)': 'infiltrating_ductal_carcinoma',
     'ductal carcinoma in situ (dcis)': 'dcis',
@@ -265,6 +468,24 @@ HISTOLOGIC_TYPE_CODES = {
     'metaplastic carcinoma': 'metaplastic_carcinoma',
     'paget disease of the nipple': 'paget_disease_of_the_nipple',
     'inflammatory carcinoma': 'inflammatory_carcinoma',
+    # The OMOP breast-cancer descriptions name the same subtypes. "Of breast" is
+    # the site, not a different code, so the description lands on the generic
+    # EXACT option instead of the clinical suffix becoming an invented code
+    # (#5553). The audited SNOMED displays PROMOP's own field-curation export
+    # records for these options (`omop_core/data/field_curation_v1.json`) are
+    # the same defect under another name; they are exact keys, not fuzzy rules.
+    # `Breast carcinoma, NOS` is deliberately absent: NOS says the subtype was
+    # not recorded, so no option asserts it.
+    'invasive ductal carcinoma of breast': 'infiltrating_ductal_carcinoma',
+    'invasive lobular carcinoma of breast': 'infiltrating_lobular_carcinoma',
+    'infiltrating duct carcinoma': 'infiltrating_ductal_carcinoma',
+    'ductal carcinoma in situ': 'dcis',
+    'infiltrating lobular carcinoma': 'infiltrating_lobular_carcinoma',
+    'lobular carcinoma in situ': 'lcis',
+    'mucinous adenocarcinoma': 'mucinous_colloid_carcinoma',
+    'tubular adenocarcinoma': 'tubular_carcinoma',
+    'paget disease of breast': 'paget_disease_of_the_nipple',
+    'inflammatory carcinoma of breast': 'inflammatory_carcinoma',
 }
 
 _HISTOLOGIC_TYPE_CODE_VALUES = frozenset(HISTOLOGIC_TYPE_CODES.values())
@@ -311,7 +532,10 @@ def menopausal_status_code(value):
 
 #: Fields whose PROMOP storage vocabulary differs from the matcher's. Both the
 #: packaged surface and a host that still owns its adapter dispatch through this
-#: map, so the crosswalk cannot drift between them (#5553).
+#: map, so the crosswalk cannot drift between them (#5553). `staging_modalities`
+#: is deliberately not here: the row adapter normalizes its
+#: `c → Clinical` label and the surface does not, a pre-existing gap that needs
+#: its own decision rather than being folded into this one.
 CATEGORICAL_CODES = {
     **{
         field: (lambda value, kind=kind: receptor_status_code(value, kind))

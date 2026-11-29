@@ -98,6 +98,55 @@ class TestTnmStaging:
         result = _normalize_promop_row(_row(tumor_stage=None))
         assert result['tumor_stage'] is None
 
+    def test_ajcc_clinical_description_resolves(self):
+        # Imported OMOP facts store the staging concept's description (#5553).
+        result = _normalize_promop_row(
+            _row(tumor_stage='American Joint Committee on Cancer cT4 (qualifier value)'))
+        assert result['tumor_stage'] == 't4'
+
+    def test_ajcc_pathological_node_subcategory_keeps_its_definition(self):
+        # The loader's `n2a` IS the pathological 4-9 node definition, so the
+        # description keeps it (and carries the category as well).
+        result = _normalize_promop_row(
+            _row(nodes_stage='American Joint Committee on Cancer pN2a (qualifier value)'))
+        assert result['nodes_stage'] == 'n2,n2a'
+
+    def test_ajcc_clinical_node_subcategory_stays_unknown(self):
+        # `cN2a` is "fixed or matted nodes"; no option carries that, and the
+        # count-based `n2a` is not established by it.
+        result = _normalize_promop_row(
+            _row(nodes_stage='American Joint Committee on Cancer cN2a (qualifier value)'))
+        assert result['nodes_stage'] is None
+
+    def test_ajcc_clinical_node_subcategory_with_matching_anatomy_is_kept(self):
+        # `cN3c` is supraclavicular involvement, exactly the `n3c` option.
+        result = _normalize_promop_row(
+            _row(nodes_stage='American Joint Committee on Cancer cN3c (qualifier value)'))
+        assert result['nodes_stage'] == 'n3,n3c'
+
+    def test_ajcc_pathological_node_category_without_a_count(self):
+        # AJCC pN3b can be a single positive node, so it is a category.
+        result = _normalize_promop_row(
+            _row(nodes_stage='American Joint Committee on Cancer pN3b (qualifier value)'))
+        assert result['nodes_stage'] == 'n3'
+
+    def test_a_bare_subcategory_code_keeps_its_precision(self):
+        # A CB-authored option is not an imported description; it round-trips.
+        result = _normalize_promop_row(_row(nodes_stage='n2a'))
+        assert result['nodes_stage'] == 'n2a'
+
+    def test_normalizing_a_normalized_row_keeps_the_expanded_codes(self):
+        row = _row(tumor_stage='American Joint Committee on Cancer cT4a (qualifier value)',
+                   nodes_stage='American Joint Committee on Cancer pN2a (qualifier value)')
+        once = _normalize_promop_row(dict(row))
+        twice = _normalize_promop_row(dict(once))
+        assert once == twice == {'tumor_stage': 't4,t4a', 'nodes_stage': 'n2,n2a'}
+
+    def test_an_unrecognised_stage_value_is_unknown(self):
+        # Not a T code, and not the overall stage field: reading it as an answer
+        # would let the matcher compare it against the option list and reject.
+        assert _normalize_promop_row(_row(tumor_stage='IIA'))['tumor_stage'] is None
+
 
 # ---------------------------------------------------------------------------
 # Stage — strip trailing sub-stage letter (IIIB → III)
@@ -550,6 +599,16 @@ class TestReceptorStatusAliases:
     def test_histologic_type_resolved(self, _mock):
         result = _normalize_promop_row(_row(histologic_type='Invasive Ductal Carcinoma'))
         assert result['histologic_type'] == 'idc'
+
+    def test_omop_breast_histology_description_resolves(self, _mock):
+        # The catalogue lookup has no entry for it; the package crosswalk does.
+        result = _normalize_promop_row(
+            _row(histologic_type='Invasive ductal carcinoma of breast'))
+        assert result['histologic_type'] == 'infiltrating_ductal_carcinoma'
+
+    def test_breast_carcinoma_nos_stays_unknown(self, _mock):
+        result = _normalize_promop_row(_row(histologic_type='Breast carcinoma, NOS'))
+        assert result['histologic_type'] is None
 
 
 class TestRaceEthnicityContract:
