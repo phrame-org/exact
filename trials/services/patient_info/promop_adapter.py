@@ -26,7 +26,9 @@ from decimal import Decimal, DecimalException
 from functools import lru_cache
 from math import isfinite
 
-from exact_matching.patient_record import receptor_status_code
+from exact_matching.patient_record import (
+    histologic_type_code, receptor_status_code, tnm_stage_code,
+)
 from rest_framework.exceptions import APIException
 from trials.services.genetic_mutation_catalog import (
     STABLE_TITLES, code as mutation_code,
@@ -709,17 +711,22 @@ def normalize_promop_row(row: dict) -> dict:
         row['hrd_status'] = resolve_code(row['hrd_status'], 'HrdStatus')
 
     # ── TNM staging — PROMOP stores full concept names, EXACT expects short codes ──
-    # e.g. 'T1: Invasive Tumor ≤ 2 cm' → 't1', 'M0(i+): ...' → 'm0(i_plus)'
+    # e.g. 'T1: Invasive Tumor ≤ 2 cm' → 't1', 'M0(i+): ...' → 'm0(i_plus)',
+    # 'American Joint Committee on Cancer cT4 (qualifier value)' → 't4'. One
+    # coder, so the row path and the PatientRecord surface cannot disagree.
     for _tnm in ('tumor_stage', 'nodes_stage', 'distant_metastasis_stage'):
         val = row.get(_tnm)
-        if isinstance(val, str) and ':' in val:
-            code = val.split(':')[0].strip().lower().replace('(i+)', '(i_plus)')
-            row[_tnm] = code
+        if isinstance(val, str) and val.strip():
+            row[_tnm] = tnm_stage_code(_tnm, val)
 
     # ── Histologic type ────────────────────────────────────────────────
     val = row.get('histologic_type')
     if isinstance(val, str):
-        row['histologic_type'] = resolve_code(val, 'HistologicType')
+        # The package crosswalk covers the loader labels AND the OMOP
+        # descriptions imported facts carry; the catalog title lookup stays as
+        # the legacy/retired-title fallback.
+        row['histologic_type'] = (
+            histologic_type_code(val) or resolve_code(val, 'HistologicType'))
 
     # ── Race — PROMOP keeps race and ethnicity apart ───────────────────
     # EXACT's `ethnicity` field holds race categories (#4447), while PROMOP
