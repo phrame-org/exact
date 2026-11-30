@@ -538,7 +538,7 @@ class UserToTrialAttrsMapper:
                             attrs2check[user_attr] = f"(CASE WHEN {undecided} THEN 1 END)"
                             eligible_attrs2check[user_attr] = (
                                 f"(CASE WHEN ({required_len} > 0 OR {excluded_len} > 0) "
-                                f"AND NOT {undecided} THEN 1 END)")
+                                f"AND NOT ({undecided}) THEN 1 END)")
                             continue
                         definite = stage_hierarchy.ancestors(patient_codes)
                         possible_children = [
@@ -566,7 +566,7 @@ class UserToTrialAttrsMapper:
                         attrs2check[user_attr] = f"(CASE WHEN {undecided} THEN 1 END)"
                         eligible_attrs2check[user_attr] = (
                             f"(CASE WHEN ({required_len} > 0 OR {excluded_len} > 0) "
-                            f"AND NOT {undecided} THEN 1 END)")
+                            f"AND NOT ({undecided}) THEN 1 END)")
                         continue
 
                 # OMOP language path, answered patient (some language asked): the
