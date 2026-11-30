@@ -857,6 +857,11 @@ function EligibilityRow({
             // The record's own value, with neither of those in front of it.
             recordValue={editorValue}
             units={field.uunits ?? field.units}
+            // #788: on a tri-state row the empty option is the patient's
+            // Unknown answer, not a cleared box. It still saves `null`.
+            emptyOptionLabel={
+              field.utype === "tri_boolean" ? "Unknown" : undefined
+            }
             // A negated view crosses the polarity boundary here: the box holds
             // the row's answer ("No HIV: Yes"), and the record stores the
             // positive status with the opposite value.

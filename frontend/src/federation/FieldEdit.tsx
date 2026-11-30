@@ -50,6 +50,11 @@ export interface FieldEditProps {
   /** Unit to show beside a number. The row's own unit wins over the
    *  descriptor's: it is the one the reader is looking at. */
   units?: string;
+  /** What the empty option is CALLED on this row. "—" by default (no answer);
+   *  a tri-state row (#788) says Unknown, because there the empty option is
+   *  an answer rather than a cleared box. Saving it still sends `null`, and
+   *  the two are one column value: the answers differ, the wire does not. */
+  emptyOptionLabel?: string;
   /** Queue the value. Returns at once: the reader has decided, and the row
    *  shows their value on trust while the request goes out with whatever else
    *  they change in the same breath. What came back is the row's business,
@@ -229,6 +234,7 @@ export function FieldEdit({
   value,
   recordValue,
   units,
+  emptyOptionLabel,
   onSave,
   onOpenChange,
 }: FieldEditProps) {
@@ -353,7 +359,7 @@ export function FieldEdit({
           value={typeof draft === "string" ? draft : ""}
             onChange={(e) => setDraft(e.target.value)}
         >
-          <option value="">—</option>
+          <option value="">{emptyOptionLabel ?? "—"}</option>
           {control === "boolean"
             ? [
                 <option key="yes" value="true">Yes</option>,

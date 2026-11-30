@@ -4,12 +4,13 @@
 // plain boolean, so Unknown painted the same dash as a value nobody supplied.
 // The row now carries `utype: "tri_boolean"` with CB's Yes/No/Unknown options,
 // and the page reads it: Unknown is an answer, and it says so.
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import {
   fakeApi,
+  fakeState,
   renderTrialMatches,
   trialDetail,
 } from "../test/renderTrialMatches";
@@ -34,14 +35,17 @@ const adequacyRow = (uvalue: unknown): TrialDetailField => ({
   matchingType: "unknown",
 });
 
-const openDetail = async (fields: TrialDetailField[]) => {
+const openDetail = async (
+  fields: TrialDetailField[],
+  state: ReturnType<typeof fakeState> | null = null,
+) => {
   const api = fakeApi();
   api.setDetail(
     trialDetail(1, {
       details: { trialEligibilityAttributes: fields },
     } as never),
   );
-  renderTrialMatches(api, {});
+  renderTrialMatches(api, state ? { state: state.adapter } : {});
   const cards = await screen.findAllByRole("button", { name: "View Trial" });
   await userEvent.click(cards[0]);
   await screen.findByRole("heading", { level: 1, name: "Trial 1" });
@@ -95,5 +99,37 @@ describe("tri-state adequacy in the eligibility table", () => {
     ]);
 
     expect(patientCell("Some Optional Criterion").getByText("—")).toBeInTheDocument();
+  });
+
+  it("offers Unknown, not a dash, inside the pencil too", async () => {
+    // The editor replaces the value while it is open, so the same answer must
+    // keep its name there. The empty option still saves `null`: Unknown and
+    // "cleared" are one column value, and pretending otherwise would invent a
+    // distinction the record does not carry.
+    const state = fakeState({
+      writable: {
+        hepatic_adequacy_status: {
+          kind: "direct",
+          writable: true,
+          value_kind: "boolean",
+        },
+      },
+    });
+    await openDetail([adequacyRow(null)], state);
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Edit Hepatic Adequacy" }),
+    );
+    const select = screen.getByRole("combobox", { name: "Hepatic Adequacy" });
+    const empty = within(select).getByRole("option", {
+      name: "Unknown",
+    }) as HTMLOptionElement;
+    expect(empty.value).toBe("");
+    expect(within(select).queryByRole("option", { name: "—" })).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(state.record.hepatic_adequacy_status).toBeNull(),
+    );
   });
 });
