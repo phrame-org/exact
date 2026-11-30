@@ -43,7 +43,7 @@ from exact_matching.omop.genomic_findings import genomic_mutation_state
 from exact_matching.omop.genomic_markers import genomic_marker_state
 from exact_matching.omop.genomics import omop_genomics_enabled
 from exact_matching.patient_info.genetic_mutations import GeneticMutations
-from exact_matching.patient_info.patient_info_attributes import PatientInfoAttributes
+from exact_matching.patient_info.patient_info_attributes import PatientInfoAttributes, normalize_uln_ratio
 from exact_matching.patient_info.patient_info_flipi_score import PatientInfoFlipyScore
 from exact_matching.utils import disease_attr_applies, get_overlap
 
@@ -1313,7 +1313,9 @@ class UserToTrialAttrMatcher:
         if "uln_attr_min" in ctx.meta and "uln_attr_max" in ctx.meta:
             trial_attr_value_uln_min = getattr(self.trial, ctx.meta["uln_attr_min"])
             trial_attr_value_uln_max = getattr(self.trial, ctx.meta["uln_attr_max"])
-            user_attr_value_uln = self.patient_info_attr.get_uln_value(ctx.name)
+            # Same precision the SQL comparison binds (cb parity, cb#4863/cb#5986).
+            user_attr_value_uln = normalize_uln_ratio(
+                self.patient_info_attr.get_uln_value(ctx.name))
             user_attr_value_uln_is_blank = ctx.is_blank or user_attr_value_uln is None
             # ULN is the only pair read with equal-bounds as a ceiling (cb#4863) —
             # keep in step with the search-side flag; the absolute pair above does not.

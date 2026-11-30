@@ -105,3 +105,23 @@ class TestSubformRaceInput:
 
         assert promop_race_label('Klingon') == 'Klingon'
         assert promop_race_label(None) is None
+
+
+class TestTheMatcherBindsTheSameUlnPrecisionAsSql:
+    def test_an_exact_uln_ceiling_matches(self):
+        """44 U/L against a 40 ULN is exactly 1.1; a trial maximum of 1.10 must
+        admit it. The SQL comparison binds Decimal('1.100000000'), so the Python
+        matcher normalizes the ratio to the same precision (cb parity)."""
+        from decimal import Decimal
+
+        from trials.models import Trial
+        from trials.services.user_to_trial_attr_matcher import UserToTrialAttrMatcher
+
+        patient = _patient(race='White', gender='M', liver_enzyme_levels_ast=44)
+        trial = Trial(
+            disease='multiple myeloma',
+            liver_enzyme_level_ast_uln_max=Decimal('1.10'),
+        )
+
+        matcher = UserToTrialAttrMatcher(trial, patient)
+        assert matcher.attr_match_status('liver_enzyme_levels_ast') == 'matched'

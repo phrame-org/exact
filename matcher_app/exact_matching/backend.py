@@ -23,10 +23,25 @@ the queryset's own defaults, so a host that hasn't populated them yet still gets
 a well-defined (uniform) score rather than a crash.
 """
 from __future__ import annotations
+import inspect
+
 from django.conf import settings
 from django.db.models import QuerySet
 
 from exact_matching import __version__
+
+
+def _accepts_patient_info(method):
+    """Whether a host's `Trial.attrs_to_fill_in` takes the cb#6025 argument."""
+    try:
+        parameters = inspect.signature(method).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        parameter.name == 'patient_info'
+        or parameter.kind is inspect.Parameter.VAR_KEYWORD
+        for parameter in parameters
+    )
 
 #: goodness-score weight fields read off `prefs`, in the queryset's positional order.
 _WEIGHT_FIELDS = (
@@ -103,16 +118,20 @@ class ExactMatcher:
             self._require_patient_binding(patient)
             from exact_matching.user_to_trial_attrs_mapper import answered_false_is_not_missing
             result = self._evaluation.evaluate([trial])[0]
+            # The evaluation snapshot, not the live source: an answer that was
+            # No when this request evaluated the trial may have been cleared on
+            # the source since, and the serializer already filters against the
+            # snapshot.
             return list(answered_false_is_not_missing(
-                result.missing_attributes,
-                patient.as_patient_info() if patient is not None else None))
+                result.missing_attributes, self._evaluation.patient_info))
         # CB's Trial.attrs_to_fill_in grew the optional patient_info in cb#6025
-        # (an answered qualitative adequacy No is not a fill-in), so the legacy
-        # path can pass it too; the OMOP path already did (#605). Every host on
-        # this package must be at cb#6025 or newer — the pinned CB dev/promop
-        # lanes are; an older host would raise TypeError here.
+        # (an answered qualitative adequacy No is not a fill-in). CB `dev` has
+        # it; CB `promop` (and any host older than cb#6025) still takes counts
+        # only, so pass the patient only when the signature accepts it.
         patient_info = patient.as_patient_info() if patient is not None else None
-        return trial.attrs_to_fill_in(counts, patient_info=patient_info)
+        if _accepts_patient_info(trial.attrs_to_fill_in):
+            return trial.attrs_to_fill_in(counts, patient_info=patient_info)
+        return trial.attrs_to_fill_in(counts)
 
     def high_risk_breakdown(self, trial, patient):
         if self._evaluation is not None:

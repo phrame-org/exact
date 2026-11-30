@@ -677,16 +677,19 @@ def normalize_promop_row(row: dict) -> dict:
         row['stem_cell_transplant_date'] = row['sct_date']
 
     # ── Qualitative adequacy answers (cb#5986) ─────────────────────────
-    # CB adds the answers as `<field>_adequacy_answer`; the old
-    # `<field>_adequacy_status` physical column is the frozen lab-derived
-    # verdict, kept for audit. A `SELECT pi.*` row therefore carries BOTH, and
-    # the stale one is a model field here, so without this it wins. The answer
+    # CB names the new physical columns `*_adequacy_answer` (migration 0460),
+    # while the retired `*_adequacy_status` columns keep the frozen lab-derived
+    # verdict for audit. A `SELECT pi.*` row therefore carries BOTH, and the
+    # stale name is a model field here, so without this it wins. The answer
     # column wins even when NULL (an unanswered answer is Unknown, not the old
     # lab verdict). The HTTP payload sends the answer under the plain field
-    # name and has no `_answer` key, so it passes through untouched.
-    for _field in ('hepatic_adequacy_status', 'haematological_adequacy_status'):
-        if f'{_field}_answer' in row:
-            row[_field] = row.pop(f'{_field}_answer')
+    # name and has no answer column, so it passes through untouched.
+    for _column, _field in (
+        ('hepatic_adequacy_answer', 'hepatic_adequacy_status'),
+        ('haematological_adequacy_answer', 'haematological_adequacy_status'),
+    ):
+        if _column in row:
+            row[_field] = row.pop(_column)
 
     # ── Viral status: the record stores the positive answer ─────────────
     # The trial text is "No Hepatitis B required", and that is what the row

@@ -1183,9 +1183,18 @@ export function TrialDetailPage({
   // still a value the patient has to enter.
   const isAnsweredAdequacyNo = (f: TrialDetailField) =>
     ADEQUACY_UFIELDS.has(f.ufield ?? "") && f.uvalue === false;
-  const hasMissingAttributes = eligibility.some(
-    (f) => f.matchingType === "unknown" && !isAnsweredAdequacyNo(f),
-  );
+  // The typed runtime already answers "what is still missing" and reports it
+  // with its schema; its rows carry `uvalue: null` by design, so the row
+  // heuristic cannot see an answered No there. Prefer the server list when it
+  // is the typed response; legacy responses keep the row-based fallback.
+  const typedFillIns =
+    data?.schema != null ? (data.attributesToFillIn ?? []) : null;
+  const hasMissingAttributes =
+    typedFillIns != null
+      ? typedFillIns.length > 0
+      : eligibility.some(
+          (f) => f.matchingType === "unknown" && !isAnsweredAdequacyNo(f),
+        );
   const registerTextId = useId();
 
   return (

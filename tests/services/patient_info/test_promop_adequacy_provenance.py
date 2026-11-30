@@ -59,10 +59,14 @@ def test_the_answer_column_wins_over_the_retired_lab_verdict(attr, retired, answ
     the answer lives in `<field>_adequacy_answer`. The row adapter must take the
     answer (even NULL = Unknown) and drop the stale one.
     """
+    answer_column = {
+        'hepatic_adequacy_status': 'hepatic_adequacy_answer',
+        'haematological_adequacy_status': 'haematological_adequacy_answer',
+    }[attr]
     patient = build_patient_info_from_promop_row({
         'disease': MM,
         attr: retired,
-        f'{attr}_answer': answer,
+        answer_column: answer,
     })
     assert getattr(patient, attr) is answer
 

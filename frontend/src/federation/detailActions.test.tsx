@@ -143,6 +143,37 @@ describe("host-owned detail actions", () => {
     ).toBeInTheDocument();
   });
 
+  it("uses the typed response's fill-in list for the panel", async () => {
+    // The typed runtime reports `uvalue: null` on every row, including an
+    // adequacy answer of No, but supplies the authoritative fill-in list.
+    const api = fakeApi();
+    api.setDetail(
+      trialDetail(1, {
+        schema: "exact-matching-result-1",
+        attributesToFillIn: [],
+        details: {
+          trialEligibilityAttributes: [
+            row(),
+            row({
+              name: "hepaticAdequacyRequired",
+              ufield: "hepaticAdequacyStatus",
+              matchingType: "unknown",
+              uvalue: null,
+            }),
+          ],
+        },
+      } as never),
+    );
+    const onOpenMissingAttributes = vi.fn();
+    renderTrialMatches(api, { onOpenMissingAttributes });
+
+    await open();
+
+    expect(
+      screen.queryByRole("button", { name: "Missing attributes" }),
+    ).toBeNull();
+  });
+
   it("draws none of them without a callback", async () => {
     const api = fakeApi();
     api.setDetail(

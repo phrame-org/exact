@@ -177,3 +177,48 @@ def test_the_legacy_backend_passes_the_patient_to_the_fill_in_filter():
 
     assert ExactMatcher().attrs_to_fill_in(_Trial(), _Patient(), {}) == []
     assert seen['patient'] is patient_info
+
+
+def test_the_legacy_backend_tolerates_a_counts_only_host():
+    """CB `promop` still defines `attrs_to_fill_in(self, counts)`."""
+    from exact_matching.backend import ExactMatcher
+
+    seen = {}
+
+    class _Patient:
+        def as_patient_info(self):
+            return _build_in_memory({'disease': MM})
+
+    class _Trial:
+        def attrs_to_fill_in(self, counts):
+            seen['counts'] = counts
+            return []
+
+    assert ExactMatcher().attrs_to_fill_in(_Trial(), _Patient(), {'x': 1}) == []
+    assert seen['counts'] == {'x': 1}
+
+
+def test_the_typed_backend_filters_against_the_evaluation_snapshot():
+    """An answer cleared after evaluation must not re-open its fill-in."""
+    from types import SimpleNamespace
+
+    from exact_matching.backend import ExactMatcher
+
+    snapshot = _build_in_memory({'disease': MM, 'hepatic_adequacy_status': False})
+    live = _build_in_memory({'disease': MM, 'hepatic_adequacy_status': None})
+
+    class _Patient:
+        def as_patient_info(self):
+            return live
+
+    class _Evaluation:
+        patient_info = snapshot
+
+        def is_bound_to(self, patient_info):
+            return patient_info is live
+
+        def evaluate(self, trials):
+            return [SimpleNamespace(missing_attributes=('hepatic_adequacy_status',))]
+
+    assert ExactMatcher(evaluation=_Evaluation()).attrs_to_fill_in(
+        object(), _Patient(), {}) == []

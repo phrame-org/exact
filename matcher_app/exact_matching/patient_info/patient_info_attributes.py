@@ -1,5 +1,5 @@
 import datetime as dt
-from decimal import Decimal
+from decimal import Context, Decimal
 from math import isfinite, log10
 
 import inflection
@@ -19,6 +19,21 @@ from exact_matching.patient_info.convertors.serum_creatinine_convertor import Se
 from exact_matching.trial_details.configs import *
 from exact_matching.therapies_mapper import *
 from exact_matching.user_to_trial_attrs_mapper import *
+
+
+# ULN maximum columns are DecimalFields with max_digits=10. Match their bound
+# parameter precision before comparing ratios so float calculator noise cannot
+# split SQL filtering and Python matching (cb parity: the SQL binds the decimal
+# and the matcher must compare the same number).
+ULN_RATIO_CONTEXT = Context(prec=10)
+
+
+def normalize_uln_ratio(value):
+    if value is None:
+        return None
+    if isinstance(value, Decimal):
+        return ULN_RATIO_CONTEXT.create_decimal(value)
+    return ULN_RATIO_CONTEXT.create_decimal_from_float(float(value))
 
 
 # Fixed LDH ULN used by the MIPI scores when the patient carries no usable
