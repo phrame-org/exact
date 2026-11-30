@@ -142,11 +142,18 @@ def details(evaluation, trial, template=None):
                          for bound in ('min', 'max') if meta['type'] == 'min_max_value'
                          or meta['type'].startswith(bound)]
             requirement = {name: getattr(trial, name, None) for name in names}
+        # cb#5986: the qualitative adequacy answers are direct scalars on the
+        # patient snapshot, not native operands needing reverse translation.
+        # Every other typed row keeps the deliberate `uvalue: None`.
+        qualitative = item.attribute in (
+            'hepatic_adequacy_status', 'haematological_adequacy_status')
         rows.append({'name': AttributeNames.get_by_snake_case(item.attribute),
                      'ufield': AttributeNames.get_by_snake_case(item.attribute),
                      'label': AttributeNames.humanize(AttributeNames.get_by_snake_case(item.attribute)),
                      'type': 'json', 'ureadonly': bool(meta.get('is_computed_value') or sources),
-                     'uvalue': None, 'utype': 'json', 'uoptions': None,
+                     'uvalue': getattr(evaluation.patient_info, item.attribute, None)
+                     if qualitative else None,
+                     'utype': 'boolean' if qualitative else 'json', 'uoptions': None,
                      'value': requirement,
                      'matchingType': {'satisfied': 'matched', 'unconstrained': 'matched',
                                       'violated': 'not_matched', 'patient_unknown': 'unknown'}.get(item.status, item.status),

@@ -137,3 +137,36 @@ def test_list_and_detail_agree_on_a_blank_patient_attribute(authed_client):
     assert detail_response.status_code == 200
     assert _row(list_response, trial)['matchingType'] == 'potential'
     assert detail_response.data['matchingType'] == 'potential'
+
+
+@pytest.mark.django_db
+def test_a_matcher_not_eligible_verdict_zeroes_the_rendered_score():
+    """The score follows the FINAL verdict, not only the saved-ids set.
+
+    The prefilter can keep a trial the aggregate matcher rejects (e.g. an
+    incomplete therapy history). A positive rendered-criteria score beside a
+    `not_eligible` badge would contradict it.
+    """
+    from trials.api.trials_serializers import TrialSerializer
+    from trials.services.patient_info.resolve import _build_in_memory
+
+    trial = TrialFactory(
+        disease='Multiple Myeloma',
+        ecog_performance_status_max=0,
+    )
+    patient = _build_in_memory({
+        'disease': 'multiple myeloma',
+        'ecog_performance_status': 2,
+    })
+    # Annotations the list queryset normally supplies.
+    trial.goodness_score = 80
+    trial.match_score = 50
+    trial.distance = None
+
+    data = TrialSerializer(
+        trial,
+        context={'patient_info': patient, 'search_type': 'all', 'counts': {}},
+    ).data
+
+    assert data['matchingType'] == 'not_eligible'
+    assert data['matchScore'] == 0

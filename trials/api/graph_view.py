@@ -72,6 +72,21 @@ def _normalize_item_for_ui(item: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _drop_answered_from_missing(node: Dict[str, Any]) -> Dict[str, Any]:
+    """Keep only the rows the fill-in list still asks for.
+
+    A required qualitative adequacy answered No has an `unknown` verdict but is
+    not missing (cb#5986); the verdict bucket would otherwise tell the patient
+    the opposite of `attributesToFillIn` on the same node.
+    """
+    asked = {item.get('trialAttributeName') for item in (node.get('attributesToFillIn') or [])}
+    match = node.get('match') or {}
+    match['missing'] = [row for row in match.get('missing', [])
+                        if row.get('trialField') in asked]
+    node['match'] = match
+    return node
+
+
 def _bucket_by_matching_type(details: Dict[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
     buckets: Dict[str, List[Dict[str, Any]]] = {"matched": [], "notMatched": [], "missing": []}
 
@@ -165,6 +180,7 @@ class TrialsGraphViewSet(TrialsViewSet):
                 node.update(result.summary())
                 node['attributesToFillIn'] = missing_attributes(result, counts, patient_info)
                 node['match'] = _bucket_by_matching_type(details(evaluation, trial)['details'])
+                _drop_answered_from_missing(node)
                 trial_nodes.append(node)
                 continue
 
@@ -177,6 +193,7 @@ class TrialsGraphViewSet(TrialsViewSet):
             details = tt.potential_attributes_first_view(attrs_to_fill_in=attrs_to_fill_in)
 
             node["match"] = _bucket_by_matching_type(details)
+            _drop_answered_from_missing(node)
             trial_nodes.append(node)
 
         return Response({

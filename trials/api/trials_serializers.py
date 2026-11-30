@@ -154,13 +154,13 @@ class TrialSerializer(serializers.ModelSerializer):
         # the SQL-filtered eligible tab with an empty fill-in list; reconciling
         # that needs the count to mirror the matcher verdict.
 
-        # And the score that goes with that verdict. `match_score` here is the
-        # SQL annotation counting which criteria could be EVALUATED; it never
-        # compares values, so a trial the patient conflicts with still scores
-        # 100. `0`, not `null`: `match_score_and_status` returns the pair
-        # `(0, 'not_eligible')` unconditionally, and it is what the detail
-        # endpoint sends for the same trial.
-        if not_eligible:
+        # And the score that goes with the FINAL verdict, not just the saved-ids
+        # set: the matcher can return not_eligible for a trial the prefilter
+        # kept (e.g. an incomplete therapy history), and a positive
+        # rendered-criteria score beside that badge would contradict it. `0`,
+        # not `null`: `match_score_and_status` returns `(0, 'not_eligible')`
+        # unconditionally, and it is what the detail endpoint sends.
+        if matching_type == 'not_eligible':
             response['matchScore'] = 0
 
         if self.context.get('explain') and patient_info:

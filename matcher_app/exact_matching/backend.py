@@ -31,6 +31,19 @@ from django.db.models import QuerySet
 from exact_matching import __version__
 
 
+def _has_qualitative_answers(patient_info):
+    """Whether the host's schema stores the answers (cb#5986), not lab verdicts.
+
+    Pre-0460 CB models keep `BooleanField(default=False)` for these names, so a
+    counts-only fallback must not read that lab verdict as an answered No.
+    """
+    try:
+        field = patient_info.__class__._meta.get_field('hepatic_adequacy_status')
+    except Exception:
+        return False
+    return getattr(field, 'default', object()) is None
+
+
 def _accepts_patient_info(method):
     """Whether a host's `Trial.attrs_to_fill_in` takes the cb#6025 argument."""
     try:
@@ -130,7 +143,7 @@ class ExactMatcher:
             return trial.attrs_to_fill_in(counts, patient_info=patient_info)
         # A counts-only host cannot see the answer, so drop the keys whose
         # qualitative answer is already No (cb#5986); Unknown stays a question.
-        if patient_info is not None:
+        if patient_info is not None and _has_qualitative_answers(patient_info):
             from exact_matching.user_to_trial_attrs_mapper import answered_false_is_not_missing
             keep = set(answered_false_is_not_missing(list(counts), patient_info))
             counts = {name: value for name, value in counts.items() if name in keep}

@@ -259,3 +259,20 @@ def test_typed_list_preserves_geography_keys_without_reading_legacy_stage(runtim
     item, = response.data['results']
     assert item['stage'] is None  # No unreviewed OMOP -> legacy display conversion.
     assert item['closestLocationGeoPoint'] == {'longitude': -96.8, 'latitude': 32.8}
+
+
+def test_the_graph_missing_bucket_follows_the_fill_in_list():
+    """cb#5986: an answered adequacy No is unknown to the verdict but not missing."""
+    from trials.api.graph_view import _drop_answered_from_missing
+
+    node = {
+        'attributesToFillIn': [{'trialAttributeName': 'hepaticAdequacyRequired'}],
+        'match': {'matched': [], 'notMatched': [], 'missing': [
+            {'trialField': 'hepaticAdequacyRequired'},
+            {'trialField': 'haematologicalAdequacyRequired'},
+        ]},
+    }
+
+    _drop_answered_from_missing(node)
+
+    assert node['match']['missing'] == [{'trialField': 'hepaticAdequacyRequired'}]
