@@ -987,6 +987,24 @@ class PatientRecordSurface:
         """
         return getattr(object.__getattribute__(self, '_record'), name, None)
 
+    @property
+    def _confirmed_zero_readings(self):
+        """Which blood-count zeros this record proves are answers (#786).
+
+        The host-supplied marker, derived here instead of by a host: the surface
+        was handed the PROMOP record, and that record carries exactly the
+        evidence CB's `zero_is_confirmed_answer` accepts — a `user_edited_fields`
+        edit or a populated source column. Without this, a host using the
+        package's own surface (rather than setting the marker itself) would keep
+        the pre-#5986 "a 0 is not entered" reading on this default path.
+        """
+        from exact_matching.patient_info.zero_readings import (
+            record_confirmed_zero_readings,
+        )
+
+        return record_confirmed_zero_readings(
+            object.__getattribute__(self, '_record'))
+
     def omop_regimen_identities(self):
         """The patient's therapy lines as the OMOP regimen match reads them (cb#5554).
 

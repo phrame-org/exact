@@ -117,7 +117,9 @@ Keep it thin: an operations profile with the items above, two concrete profiles,
   **CB must set this marker in the same change that deletes its pre-filter** — otherwise its
   confirmed zeros fall back to Unknown on the next package bump. The confirmed zero also feeds the
   clinical derivations that read the raw value (a haemoglobin of 0 meets CRAB's anaemia criterion,
-  which moves `meets_crab` and `progression`); that is CB parity, not drift.
+  which moves `meets_crab` and `progression`); that is CB parity, not drift. A floor outside the
+  attribute's `sane_range` is still nullified as "not in the canonical unit yet", for a confirmed
+  zero too — CB's pre-filter applies the same band.
 
 ## Port workflow (do this every time)
 1. Identify the CB commit/diff range to port.

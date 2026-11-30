@@ -614,72 +614,25 @@ def _marker_assessment(value, model_name, aliases=None):
     return ','.join(codes)
 
 
-#: PROMOP's blood-count source columns, per CB's `PROMOP_ZERO_SOURCES`
-#: (cb#5986). A populated source holding 0 is a measurement, not "not entered";
-#: CB's `create_missing_info` seed never wrote a PROMOP row. `user_edited_fields`
-#: (when the row carries it) marks the same answer even before the projection
-#: catches up.
-PROMOP_ZERO_SOURCES = {
-    'absolute_neutrophile_count': ('anc_thousand_per_ul', 'absolute_neutrophile_count'),
-    'platelet_count': ('platelet_count_thousand_per_ul', 'platelet_count'),
-    'hemoglobin_level': ('hemoglobin_g_dl', 'hemoglobin_level'),
-}
-
-
-def _is_measured_zero(value):
-    """True for a zero that arrived as a reading, not "no value".
-
-    The row is untyped JSON: a canonical column routinely arrives as the decimal
-    STRING `"0.0"` (the adapter parses it a few lines later, which is why this
-    must too — otherwise the proof is lost for one wire spelling of the same
-    measurement). Booleans, blanks, non-finite and unparseable values are not
-    readings.
-    """
-    if value is None or isinstance(value, bool):
-        return False
-    if isinstance(value, (int, float, Decimal)):
-        return value == 0
-    if isinstance(value, str):
-        text = value.strip()
-        if not text:
-            return False
-        try:
-            number = Decimal(text)
-        except (DecimalException, ValueError):
-            return False
-        return number.is_finite() and number == 0
-    return False
-
-
-def _edited_zero_fields(row):
-    """`user_edited_fields` as a set of field names, tolerating any shape.
-
-    It is untyped JSON on the row: a malformed value must not raise out of
-    `/normalize-promop-row/` (a 500 on a row whose labs are perfectly usable),
-    and a non-string entry cannot name a source column.
-    """
-    edited = row.get('user_edited_fields')
-    if isinstance(edited, str) or not isinstance(
-            edited, (list, tuple, set, frozenset)):
-        return frozenset()
-    return frozenset(name for name in edited if isinstance(name, str))
-
-
 def capture_confirmed_zero_readings(row):
     """Which blood-count zeros in a PROMOP row are recorded answers (cb#5986).
 
-    Ported from CB's `zero_is_confirmed_answer` record branch: an edit in
-    `user_edited_fields`, or a populated PROMOP source column, proves the zero
-    is a reading. A legacy seed zero has neither, so it stays Unknown and must
-    not exclude a patient from an authored minimum.
+    The row-dict form of the package's `record_confirmed_zero_readings`: an
+    edit in `user_edited_fields`, or a populated PROMOP source column, proves
+    the zero is a reading. A legacy seed zero has neither, so it stays Unknown
+    and must not exclude a patient from an authored minimum.
     """
-    edited = _edited_zero_fields(row)
+    from exact_matching.patient_info.zero_readings import (
+        PROMOP_ZERO_SOURCES, edited_field_names, is_measured_zero,
+    )
+
+    edited = edited_field_names(row.get('user_edited_fields'))
     confirmed = set()
     for name, sources in PROMOP_ZERO_SOURCES.items():
         if edited & set(sources):
             confirmed.add(name)
             continue
-        if any(_is_measured_zero(row.get(source)) for source in sources):
+        if any(is_measured_zero(row.get(source)) for source in sources):
             confirmed.add(name)
     return frozenset(confirmed)
 

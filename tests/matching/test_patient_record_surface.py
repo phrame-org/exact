@@ -524,3 +524,31 @@ def test_an_unsupported_unit_still_reaches_the_legacy_column(units):
     record.person = SimpleNamespace(year_of_birth=2008)
 
     assert BoundSurface(record).estimated_glomerular_filtration_rate == 42
+
+
+def test_a_record_measurement_zero_confirms_the_reading():
+    """#786: the package's own surface derives the host marker.
+
+    A host that uses `PatientRecordSurface` (rather than setting
+    `_confirmed_zero_readings` itself) would otherwise keep the pre-#5986 "a 0
+    is not entered" reading on this default path.
+    """
+    surface = PatientRecordSurface(_record(hemoglobin_g_dl=0))
+
+    assert surface._confirmed_zero_readings == frozenset({'hemoglobin_level'})
+
+
+def test_a_record_edit_confirms_before_the_projection_catches_up():
+    surface = PatientRecordSurface(_record(user_edited_fields=['anc_thousand_per_ul']))
+
+    assert 'absolute_neutrophile_count' in surface._confirmed_zero_readings
+
+
+def test_a_record_without_evidence_confirms_nothing():
+    assert PatientRecordSurface(_record())._confirmed_zero_readings == frozenset()
+    assert PatientRecordSurface(
+        _record(hemoglobin_g_dl=12))._confirmed_zero_readings == frozenset()
+    # A mapping's keys are not evidence (#786): the receipt must bind a value.
+    assert PatientRecordSurface(
+        _record(user_edited_fields={'hemoglobin_g_dl': 'patient'})
+    )._confirmed_zero_readings == frozenset()

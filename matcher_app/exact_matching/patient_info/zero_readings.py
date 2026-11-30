@@ -14,9 +14,12 @@ answer as a marker on the patient object it passes in. Absent a marker no zero
 is a reading, which is the pre-#5986 behaviour a host that has not adopted the
 contract keeps.
 
-The marker is a plain collection of field names (the keys, when a mapping is
-given). CB's own provenance predicate produces exactly such a set; EXACT's
-PROMOP adapter derives it from the row's populated source columns.
+The marker is an iterable of field NAMES — a set/frozenset/list/tuple. Not a
+mapping: CB's `user_confirmed_fields` binds each receipt to the value the patient
+saw (`_same_answer`), and a key alone would let a stale receipt, or a different
+value's, confirm a zero. A host forwarding that dict must reduce it to the names
+whose receipt still holds 0. EXACT's PROMOP adapter and the package's own record
+surface derive the names from the record's populated source columns or an edit.
 
 A host that still decides provenance ITSELF (CB's `zero_is_confirmed_answer`
 over `user_confirmed_fields` / the PROMOP record) must set this marker on the
@@ -25,12 +28,20 @@ legacy behaviour, and the safe direction — so CB has to set it in the same
 change that deletes its `_narrow_for_zero_readings` pre-filter.
 """
 
-from collections.abc import Mapping
-
 #: Attribute the host sets on the patient object. A frozenset/set/list/tuple of
-#: field names, or a mapping whose keys are the names. Missing or falsy ⇒ no
-#: zero is a recorded reading.
+#: field names. Missing or falsy ⇒ no zero is a recorded reading.
 MARKER = '_confirmed_zero_readings'
+
+#: PROMOP's blood-count source columns, per CB's `PROMOP_ZERO_SOURCES`
+#: (cb#5986). A populated source holding 0 is a measurement, not "not entered";
+#: CB's `create_missing_info` seed never wrote a PROMOP row. `user_edited_fields`
+#: (when the record carries it) marks the same answer even before the projection
+#: catches up.
+PROMOP_ZERO_SOURCES = {
+    'absolute_neutrophile_count': ('anc_thousand_per_ul', 'absolute_neutrophile_count'),
+    'platelet_count': ('platelet_count_thousand_per_ul', 'platelet_count'),
+    'hemoglobin_level': ('hemoglobin_g_dl', 'hemoglobin_level'),
+}
 
 
 def as_field_names(value):
@@ -38,18 +49,19 @@ def as_field_names(value):
 
     The marker arrives from a caller payload, so it can be any JSON: a bare
     string is one name and not a collection (`'abc' in marker` would answer on
-    substrings), a mapping contributes its keys, and anything else that cannot
-    be read as names is ignored. A rejected marker means "no zero is a
-    reading" — the legacy behaviour — which is the safe direction when the
-    provenance cannot be read.
+    substrings), a mapping's KEYS do not prove a zero (see the module note), and
+    anything else that cannot be read as names is ignored. A rejected marker
+    means "no zero is a reading" — the legacy behaviour — which is the safe
+    direction when the provenance cannot be read.
     """
     if not value:
         return frozenset()
-    if isinstance(value, str):
+    if isinstance(value, str) or hasattr(value, 'keys'):
+        # A bare string, and any mapping: neither is a collection of names that
+        # proves a zero.
         return frozenset()
-    names = value.keys() if isinstance(value, Mapping) else value
     try:
-        names = frozenset(names)
+        names = frozenset(value)
     except TypeError:
         # Not iterable, or holds an unhashable element.
         return frozenset()
@@ -77,3 +89,61 @@ def is_zero_reading(attr_meta, patient_info, name):
         attr_meta.get('zero_is_a_reading') is True
         and zero_is_confirmed_answer(patient_info, name)
     )
+
+
+def is_measured_zero(value):
+    """True for a zero that arrived as a reading, not "no value".
+
+    Rows and records are untyped JSON: a canonical column routinely arrives as
+    the decimal STRING `"0.0"` (the PROMOP adapter parses it a little later),
+    so the proof must not depend on the wire spelling. Booleans, blanks,
+    non-finite and unparseable values are not readings.
+    """
+    from decimal import Decimal, DecimalException
+
+    if value is None or isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float, Decimal)):
+        return value == 0
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return False
+        try:
+            number = Decimal(text)
+        except (DecimalException, ValueError):
+            return False
+        return number.is_finite() and number == 0
+    return False
+
+
+def edited_field_names(edited):
+    """`user_edited_fields` as a set of field names, tolerating any shape.
+
+    It is untyped JSON: a malformed value must not raise out of a read path
+    (a 500 on a row whose labs are perfectly usable), and a non-string entry
+    cannot name a source column.
+    """
+    return as_field_names(edited)
+
+
+def record_confirmed_zero_readings(record):
+    """Which blood-count zeros a PROMOP-shaped record proves are answers.
+
+    The same rule as CB's `zero_is_confirmed_answer` record branch: an edit in
+    `user_edited_fields`, or a populated source column, is evidence. Used by
+    the package's `PatientRecordSurface`, so the default host path honours the
+    guard without the host setting the marker itself.
+    """
+    if record is None:
+        return frozenset()
+    edited = edited_field_names(getattr(record, 'user_edited_fields', None))
+    confirmed = set()
+    for name, sources in PROMOP_ZERO_SOURCES.items():
+        if edited & set(sources):
+            confirmed.add(name)
+            continue
+        if any(is_measured_zero(getattr(record, source, None))
+               for source in sources):
+            confirmed.add(name)
+    return frozenset(confirmed)

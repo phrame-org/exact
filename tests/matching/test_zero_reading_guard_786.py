@@ -111,6 +111,25 @@ def test_a_confirmed_zero_does_not_constrain_a_trial_without_a_floor(lab, trial_
     assert trial.matching_type(patient) == 'eligible'
 
 
+@pytest.mark.parametrize('lab, trial_min, minimum', [
+    # A floor BELOW the attribute's canonical band. `sane_range` reads such a
+    # threshold as "not re-extracted into the canonical unit yet" and nullifies
+    # it, for a confirmed zero exactly as for an unanswered value. CB's
+    # `_narrow_for_zero_readings` applies the same band, so this is ported
+    # parity — pinned here so a future change to either side is a decision.
+    ('absolute_neutrophile_count', 'absolute_neutrophile_count_min', 5),
+    ('platelet_count', 'platelet_count_min', 7500),
+    ('hemoglobin_level', 'hemoglobin_level_min', 1),
+])
+def test_an_out_of_band_floor_is_nullified_like_cb(lab, trial_min, minimum):
+    trial = TrialFactory(disease='Multiple Myeloma', **{trial_min: minimum})
+    patient = _confirmed(_patient(**{lab: 0}), lab)
+
+    kept, _ = Trial.objects.filter_by_patient_info(patient)
+    assert trial.id in set(kept.values_list('id', flat=True))
+    assert trial.matching_type(patient) == 'eligible'
+
+
 def test_the_marker_alone_does_not_flag_every_zero():
     """`zero_is_a_reading` is the attribute's opt-in, not the marker's.
 
@@ -158,19 +177,41 @@ def test_the_marker_is_accepted_in_either_spelling():
     assert PatientInfoAttributes(patient).is_attr_blank('hemoglobin_level') is False
 
 
-@pytest.mark.parametrize('marker', [frozenset({'hemoglobin_level'}),
-                                    {'hemoglobin_level': 'patient'},
-                                    ['hemoglobin_level'],
-                                    'hemoglobin_level'])
-def test_the_marker_shapes_the_hosts_may_send(marker):
-    """A collection of names, or a mapping keyed by them, is the contract.
-
-    A BARE string is refused: `'hemoglobin_level' in marker` would answer on a
-    substring and silently confirm a field nobody named.
-    """
+@pytest.mark.parametrize('marker, confirmed', [
+    (frozenset({'hemoglobin_level'}), True),
+    ({'hemoglobin_level'}, True),
+    (['hemoglobin_level'], True),
+    (('hemoglobin_level',), True),
+    # A bare string is ONE name, not a collection: `in` would answer on
+    # substrings. A mapping's keys prove nothing either — CB binds a receipt to
+    # the value, so a host forwarding `user_confirmed_fields` must reduce it to
+    # the names whose receipt still holds 0 (see `zero_readings`).
+    ('hemoglobin_level', False),
+    ({'hemoglobin_level': 'patient'}, False),
+])
+def test_the_marker_shapes_the_hosts_may_send(marker, confirmed):
     patient = PatientInfo(disease='multiple myeloma', hemoglobin_level=0)
     patient._confirmed_zero_readings = marker
 
-    expected = isinstance(marker, str)
     assert PatientInfoAttributes(patient).is_attr_blank('hemoglobin_level') is (
-        marker in (True, 1) or isinstance(marker, str))
+        not confirmed)
+
+
+def test_the_packages_own_record_surface_reaches_the_guard():
+    """A host on the package surface needs no marker of its own (#786)."""
+    from exact_matching.patient_record import PatientRecordSurface
+
+    class Surface(PatientRecordSurface):
+        _meta = PatientInfo._meta
+
+    class Record:
+        user_edited_fields = None
+        hemoglobin_g_dl = 0
+
+        def __getattr__(self, name):
+            return None
+
+    surface = Surface(Record())
+
+    assert surface._confirmed_zero_readings == frozenset({'hemoglobin_level'})
+    assert PatientInfoAttributes(surface).is_attr_blank('hemoglobin_level') is False
