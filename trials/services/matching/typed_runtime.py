@@ -14,7 +14,7 @@ from exact_matching.contracts import ContractError
 from exact_matching.request_evaluation import RequestEvaluation, RESULT_SCHEMA
 from exact_matching.patient_info.configs import USER_TO_TRIAL_ATTRS_MAPPING
 from exact_matching.trial_details.configs import (
-    SUBFORM_ATTRS_MAPPING, TRI_BOOLEAN_OPTIONS,
+    SUBFORM_ATTRS_MAPPING, TRI_BOOLEAN_OPTIONS, TRI_BOOLEAN_PATIENT_ATTRS,
 )
 from trials.services.attribute_names import AttributeNames
 
@@ -151,8 +151,7 @@ def details(evaluation, trial, template=None):
         # `tri_boolean` type and its Yes/No/Unknown options rather than
         # `boolean` with no options — a consumer drawing a control from `utype`
         # would otherwise show a Yes/No switch for an Unknown answer.
-        qualitative = item.attribute in (
-            'hepatic_adequacy_status', 'haematological_adequacy_status')
+        qualitative = item.attribute in TRI_BOOLEAN_PATIENT_ATTRS
         rows.append({'name': AttributeNames.get_by_snake_case(item.attribute),
                      'ufield': AttributeNames.get_by_snake_case(item.attribute),
                      'label': AttributeNames.humanize(AttributeNames.get_by_snake_case(item.attribute)),

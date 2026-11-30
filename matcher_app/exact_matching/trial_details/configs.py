@@ -146,12 +146,17 @@ TRI_BOOLEAN_OPTIONS = [
     {'value': '', 'label': 'Unknown'},
 ]
 
-#: Patient-only tri-state answers: their trial columns are the
-#: `...Required` flags and stay two-state, so only the `u`-prefixed row gets the
-#: type and its options.
-PATIENT_ONLY_TRI_BOOLEAN_UFIELDS = (
-    'uhepaticAdequacyStatus',
-    'uhaematologicalAdequacyStatus',
+#: The tri-state answers, in the snake_case spelling every other consumer uses
+#: (the matcher config, the typed runtime). One source of truth: the `u`-prefixed
+#: presentation names are DERIVED below, so adding an answer is one edit.
+#: Their trial columns are the `...Required` flags and stay two-state.
+TRI_BOOLEAN_PATIENT_ATTRS = (
+    'hepatic_adequacy_status',
+    'haematological_adequacy_status',
+)
+
+PATIENT_ONLY_TRI_BOOLEAN_UFIELDS = tuple(
+    f'u{AttributeNames.get_by_snake_case(attr)}' for attr in TRI_BOOLEAN_PATIENT_ATTRS
 )
 
 ATTR_TYPE_MAPPING = {
@@ -309,8 +314,11 @@ SUBFORM_ATTRS_MAPPING = {
 }
 
 ATTR_OPTIONS_MAPPING = {
-    # The tri-state answers' option list (#788); see TRI_BOOLEAN_OPTIONS.
-    **{field: TRI_BOOLEAN_OPTIONS for field in PATIENT_ONLY_TRI_BOOLEAN_UFIELDS},
+    # The tri-state answers' option list (#788). A COPY per field: `get_options`
+    # hands the list straight into a response row, and a shared module-level list
+    # would let one row's post-processing mutate every row's vocabulary.
+    field: [dict(option) for option in TRI_BOOLEAN_OPTIONS]
+    for field in PATIENT_ONLY_TRI_BOOLEAN_UFIELDS
 }
 
 ATTR_NAME_TO_SKIP = [
