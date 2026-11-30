@@ -87,28 +87,29 @@ AJCC_STAGES = (
     ('tumor_stage', 'American Joint Committee on Cancer cT4 (qualifier value)', 't4'),
     ('tumor_stage', 'American Joint Committee on Cancer cT1 (qualifier value)', 't1'),
     ('tumor_stage', 'American Joint Committee on Cancer pT2 (qualifier value)', 't2'),
-    # T subcategories are the same definition clinically and pathologically, and
-    # the parent is carried too: the matcher compares flat codes.
-    ('tumor_stage', 'American Joint Committee on Cancer cT4a (qualifier value)', 't4,t4a'),
-    ('tumor_stage', 'American Joint Committee on Cancer pT1mi (qualifier value)', 't1,t1mi'),
+    # T subcategories are the same definition clinically and pathologically; the
+    # single code is what the surface emits, and `stage_hierarchy` matches a
+    # category criterion for it (#6026).
+    ('tumor_stage', 'American Joint Committee on Cancer cT4a (qualifier value)', 't4a'),
+    ('tumor_stage', 'American Joint Committee on Cancer pT1mi (qualifier value)', 't1mi'),
     ('nodes_stage', 'American Joint Committee on Cancer cN2 (qualifier value)', 'n2'),
     ('nodes_stage', 'American Joint Committee on Cancer cN1 (qualifier value)', 'n1'),
     # A clinical node letter names fixation/level, not a node count. The
-    # anatomical ones are carried with their category; the count-dependent ones
-    # stay unknown (see the negative matrix).
-    ('nodes_stage', 'American Joint Committee on Cancer cN2b (qualifier value)', 'n2,n2b'),
-    ('nodes_stage', 'American Joint Committee on Cancer cN3a (qualifier value)', 'n3,n3a'),
-    ('nodes_stage', 'American Joint Committee on Cancer cN3c (qualifier value)', 'n3,n3c'),
+    # anatomical ones resolve; the count-dependent ones stay unknown (see the
+    # negative matrix).
+    ('nodes_stage', 'American Joint Committee on Cancer cN2b (qualifier value)', 'n2b'),
+    ('nodes_stage', 'American Joint Committee on Cancer cN3a (qualifier value)', 'n3a'),
+    ('nodes_stage', 'American Joint Committee on Cancer cN3c (qualifier value)', 'n3c'),
     # A pathological letter is the loader's own definition, except pN3b; `mi` is
     # an N1 finding rather than a lettered subcategory.
-    ('nodes_stage', 'American Joint Committee on Cancer pN2a (qualifier value)', 'n2,n2a'),
+    ('nodes_stage', 'American Joint Committee on Cancer pN2a (qualifier value)', 'n2a'),
     ('nodes_stage', 'American Joint Committee on Cancer pN3b (qualifier value)', 'n3'),
-    ('nodes_stage', 'American Joint Committee on Cancer pN1mi (qualifier value)', 'n1,n1mi'),
-    ('nodes_stage', 'American Joint Committee on Cancer cN1mi (qualifier value)', 'n1,n1mi'),
+    ('nodes_stage', 'American Joint Committee on Cancer pN1mi (qualifier value)', 'n1mi'),
+    ('nodes_stage', 'American Joint Committee on Cancer cN1mi (qualifier value)', 'n1mi'),
     ('distant_metastasis_stage', 'American Joint Committee on Cancer cM1 (qualifier value)', 'm1'),
     ('distant_metastasis_stage', 'American Joint Committee on Cancer pM1 (qualifier value)', 'm1'),
     ('distant_metastasis_stage', 'American Joint Committee on Cancer cM0(i+) (qualifier value)',
-     'm0,m0(i_plus)'),
+     'm0(i_plus)'),
 )
 
 
@@ -128,6 +129,13 @@ def test_an_ajcc_stage_concept_description_round_trips_to_its_code(field, stored
 def test_the_crosswalk_is_idempotent(field, stored, code):
     """`normalize_promop_row` promises already-normalized values pass through."""
     assert tnm_stage_code(field, tnm_stage_code(field, stored)) == code
+
+
+def test_a_pair_normalized_by_an_earlier_release_is_kept():
+    # The surface now emits a single code (#6026); a row normalized before that
+    # must not lose its value on a second pass.
+    assert tnm_stage_code('tumor_stage', 't4,t4a') == 't4,t4a'
+    assert tnm_stage_code('distant_metastasis_stage', 'm0,m0(i_plus)') == 'm0,m0(i_plus)'
 
 
 @pytest.mark.parametrize('field', ('tumor_stage', 'nodes_stage', 'distant_metastasis_stage'))
@@ -150,10 +158,8 @@ def test_the_crosswalk_is_idempotent(field, stored, code):
     'American Joint Committee on Cancer cN3b (qualifier value)',
     # The concept prefix must be the whole organisation name.
     'American Joint Committee on CancercT4 (qualifier value)',
-    # Only a canonical pair is accepted; `m0,m1` is a contradiction, `n3,n3b`
-    # is a combination this coder never emits, and neither is free text.
+    # `m0,m1` is a contradiction, not a pair a release emitted.
     'm0,m1',
-    'n3,n3b',
     'T4,T4a: not confirmed',
     # A colon inside an axis-prefixed value is free text, not a code prefix.
     'cT4: not confirmed',

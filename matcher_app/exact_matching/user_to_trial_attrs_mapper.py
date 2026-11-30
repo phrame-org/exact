@@ -5,6 +5,7 @@ from django.db import models
 from django.db.models import Q
 
 from exact_matching.attribute_names import AttributeNames
+from exact_matching import stage_hierarchy
 from exact_matching.omop.languages_match_profile import (
     LANGUAGES_MATCH_PROFILE, LEGACY_LANGUAGES_MATCH_PROFILE, omop_languages_enabled,
 )
@@ -208,13 +209,27 @@ class UserToTrialAttrsMapper:
         return out
 
     @staticmethod
+    def _jsonb_length(column):
+        """SQL: the number of elements in a jsonb list column, 0 for anything else.
+
+        JSON `null`, an object and a scalar are all unequal to `[]`, and
+        `jsonb_array_length` raises on them (the same guard the genomic-need
+        filter uses), so the type is checked before the length.
+        """
+        return (
+            f"(CASE WHEN jsonb_typeof({column}) = 'array' "
+            f"THEN jsonb_array_length({column}) ELSE 0 END)"
+        )
+
+    @staticmethod
     def _jsonb_intersect_count(column, codes):
         """SQL counting how many elements of a jsonb-array column are in `codes`.
 
         `codes` is a fixed (patient-derived) set of controlled-vocabulary codes,
-        so it is inlined safely after stripping anything outside [a-zA-Z0-9_].
+        so it is inlined safely after stripping anything outside the loader's
+        code alphabet (`m0(i_plus)` is a real code, hence the parentheses).
         """
-        safe = [c for c in codes if re.fullmatch(r'[a-zA-Z0-9_]+', c or '')]
+        safe = [c for c in codes if re.fullmatch(r'[a-zA-Z0-9_()+]+', c or '')]
         if not safe:
             return '0'
         in_list = ', '.join(f"'{c}'" for c in sorted(set(safe)))
@@ -476,6 +491,50 @@ class UserToTrialAttrsMapper:
                     # neutral (NULL), matching the old aggregate SQL.
                     eligible_attrs2check[user_attr] = f'(CASE WHEN {gating} AND {matched_cond} THEN 1 ELSE NULL END)'
                     continue
+
+                # #6026: staging criteria have a parent/child structure, so a
+                # trial authored on a subcategory (`T4a`) is not a definite miss
+                # for a record that only establishes the parent (`T4`). The hard
+                # filter keeps it; this count puts it back in the potential
+                # bucket, and the numerator only credits a criterion the record
+                # definitely satisfies. TX/NX answer no ordinary criterion.
+                if user_attr in stage_hierarchy.STAGE_FIELDS:
+                    patient_codes = stage_hierarchy.codes(service.get_value(user_attr))
+                    if patient_codes:
+                        required_attr, excluded_attr = stage_hierarchy.STAGE_FIELDS[user_attr]
+                        required_len = self._jsonb_length(required_attr)
+                        excluded_len = self._jsonb_length(excluded_attr)
+                        if stage_hierarchy.not_assessed(patient_codes):
+                            required_own = self._jsonb_intersect_count(
+                                required_attr, patient_codes)
+                            attrs2check[user_attr] = (
+                                f"(CASE WHEN ({required_len} > 0 AND {required_own} = 0) "
+                                f"OR ({excluded_len} > 0 AND {required_own} = 0) THEN 1 END)")
+                            eligible_attrs2check[user_attr] = (
+                                f"(CASE WHEN {required_own} > 0 THEN 1 END)")
+                            continue
+                        definite = stage_hierarchy.ancestors(patient_codes)
+                        possible_children = [
+                            code for code in stage_hierarchy.descendants(patient_codes)
+                            if code not in definite
+                        ]
+                        required_definite = self._jsonb_intersect_count(
+                            required_attr, definite)
+                        required_possible = self._jsonb_intersect_count(
+                            required_attr, possible_children)
+                        excluded_definite = self._jsonb_intersect_count(
+                            excluded_attr, definite)
+                        excluded_possible = self._jsonb_intersect_count(
+                            excluded_attr, possible_children)
+                        attrs2check[user_attr] = (
+                            f"(CASE WHEN ({required_len} > 0 AND {required_definite} = 0 "
+                            f"AND {required_possible} > 0) "
+                            f"OR ({excluded_len} > 0 AND {excluded_definite} = 0 "
+                            f"AND {excluded_possible} > 0) THEN 1 END)")
+                        eligible_attrs2check[user_attr] = (
+                            f"(CASE WHEN ({required_len} > 0 AND {required_definite} > 0) "
+                            f"OR ({required_len} = 0 AND {excluded_len} > 0) THEN 1 END)")
+                        continue
 
                 # OMOP language path, answered patient (some language asked): the
                 # asked-state verdict per trial. Case 4 (a required language never

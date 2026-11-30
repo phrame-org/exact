@@ -1744,24 +1744,41 @@ class TrialQuerySet(models.QuerySet):
         )
 
     def eligible_for_tumor_stages(self, tumor_stages: list[str]) -> models.QuerySet:
-        return self.eligible_for_required_and_excluded_lists(
-            values=tumor_stages,
-            required_attr_name='tumor_stages_required',
-            excluded_attr_name='tumor_stages_excluded'
-        )
+        return self.eligible_for_stage_criteria('tumor_stage', tumor_stages)
 
     def eligible_for_nodes_stages(self, nodes_stages: list[str]) -> models.QuerySet:
-        return self.eligible_for_required_and_excluded_lists(
-            values=nodes_stages,
-            required_attr_name='nodes_stages_required',
-            excluded_attr_name='nodes_stages_excluded'
-        )
+        return self.eligible_for_stage_criteria('nodes_stage', nodes_stages)
 
     def eligible_for_distant_metastasis_stages(self, distant_metastasis_stages: list[str]) -> models.QuerySet:
-        return self.eligible_for_required_and_excluded_lists(
-            values=distant_metastasis_stages,
-            required_attr_name='distant_metastasis_stages_required',
-            excluded_attr_name='distant_metastasis_stages_excluded'
+        return self.eligible_for_stage_criteria(
+            'distant_metastasis_stage', distant_metastasis_stages)
+
+    def eligible_for_stage_criteria(self, field: str, patient_values) -> models.QuerySet:
+        """Keep a trial whose stage criterion is met OR only possibly unmet (#6026).
+
+        Comparing the codes as flat sets drops a trial authored on a subcategory
+        (`T4a`) for a record that only establishes the parent (`T4`), although the
+        record does not settle it. The relation keeps that trial in the candidate
+        set so the potential count can report it; the exclusion side stays
+        definite-only. A "not assessed" record (TX/NX) answers no ordinary
+        criterion, so only a trial excluding that exact code drops it.
+        """
+        from exact_matching import stage_hierarchy
+
+        required_attr, excluded_attr = stage_hierarchy.STAGE_FIELDS[field]
+        patient_codes = stage_hierarchy.codes(patient_values)
+        if not patient_codes:
+            return self
+        if stage_hierarchy.not_assessed(patient_codes):
+            return self.exclude(Q(**{f'{excluded_attr}__has_any_keys': patient_codes}))
+        possible = stage_hierarchy.related(patient_codes)
+        definite = stage_hierarchy.ancestors(patient_codes)
+        return self.filter(
+            Q(**{f'{required_attr}__has_any_keys': possible})
+            | Q(**{f'{required_attr}__exact': []})
+            | Q(**{f'{required_attr}__isnull': True})
+        ).exclude(
+            Q(**{f'{excluded_attr}__has_any_keys': definite})
         )
 
     def eligible_for_staging_modalities(self, staging_modalities: list[str]) -> models.QuerySet:

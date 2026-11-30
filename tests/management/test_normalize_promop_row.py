@@ -106,10 +106,11 @@ class TestTnmStaging:
 
     def test_ajcc_pathological_node_subcategory_keeps_its_definition(self):
         # The loader's `n2a` IS the pathological 4-9 node definition, so the
-        # description keeps it (and carries the category as well).
+        # description emits it; the category criterion is matched by the
+        # hierarchy, not by widening the value (#6026).
         result = _normalize_promop_row(
             _row(nodes_stage='American Joint Committee on Cancer pN2a (qualifier value)'))
-        assert result['nodes_stage'] == 'n2,n2a'
+        assert result['nodes_stage'] == 'n2a'
 
     def test_ajcc_clinical_node_subcategory_stays_unknown(self):
         # `cN2a` is "fixed or matted nodes"; no option carries that, and the
@@ -122,7 +123,7 @@ class TestTnmStaging:
         # `cN3c` is supraclavicular involvement, exactly the `n3c` option.
         result = _normalize_promop_row(
             _row(nodes_stage='American Joint Committee on Cancer cN3c (qualifier value)'))
-        assert result['nodes_stage'] == 'n3,n3c'
+        assert result['nodes_stage'] == 'n3c'
 
     def test_ajcc_pathological_node_category_without_a_count(self):
         # AJCC pN3b can be a single positive node, so it is a category.
@@ -135,12 +136,12 @@ class TestTnmStaging:
         result = _normalize_promop_row(_row(nodes_stage='n2a'))
         assert result['nodes_stage'] == 'n2a'
 
-    def test_normalizing_a_normalized_row_keeps_the_expanded_codes(self):
+    def test_normalizing_a_normalized_row_is_stable(self):
         row = _row(tumor_stage='American Joint Committee on Cancer cT4a (qualifier value)',
                    nodes_stage='American Joint Committee on Cancer pN2a (qualifier value)')
         once = _normalize_promop_row(dict(row))
         twice = _normalize_promop_row(dict(once))
-        assert once == twice == {'tumor_stage': 't4,t4a', 'nodes_stage': 'n2,n2a'}
+        assert once == twice == {'tumor_stage': 't4a', 'nodes_stage': 'n2a'}
 
     def test_an_unrecognised_stage_value_is_unknown(self):
         # Not a T code, and not the overall stage field: reading it as an answer
