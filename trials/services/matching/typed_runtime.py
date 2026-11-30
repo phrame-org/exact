@@ -13,7 +13,9 @@ from rest_framework.exceptions import APIException
 from exact_matching.contracts import ContractError
 from exact_matching.request_evaluation import RequestEvaluation, RESULT_SCHEMA
 from exact_matching.patient_info.configs import USER_TO_TRIAL_ATTRS_MAPPING
-from exact_matching.trial_details.configs import SUBFORM_ATTRS_MAPPING
+from exact_matching.trial_details.configs import (
+    SUBFORM_ATTRS_MAPPING, TRI_BOOLEAN_OPTIONS,
+)
 from trials.services.attribute_names import AttributeNames
 
 
@@ -145,6 +147,10 @@ def details(evaluation, trial, template=None):
         # cb#5986: the qualitative adequacy answers are direct scalars on the
         # patient snapshot, not native operands needing reverse translation.
         # Every other typed row keeps the deliberate `uvalue: None`.
+        # #788: they are tri-state (Yes / No / Unknown), so the row carries CB's
+        # `tri_boolean` type and its Yes/No/Unknown options rather than
+        # `boolean` with no options — a consumer drawing a control from `utype`
+        # would otherwise show a Yes/No switch for an Unknown answer.
         qualitative = item.attribute in (
             'hepatic_adequacy_status', 'haematological_adequacy_status')
         rows.append({'name': AttributeNames.get_by_snake_case(item.attribute),
@@ -153,7 +159,8 @@ def details(evaluation, trial, template=None):
                      'type': 'json', 'ureadonly': bool(meta.get('is_computed_value') or sources),
                      'uvalue': getattr(evaluation.patient_info, item.attribute, None)
                      if qualitative else None,
-                     'utype': 'boolean' if qualitative else 'json', 'uoptions': None,
+                     'utype': 'tri_boolean' if qualitative else 'json',
+                     'uoptions': list(TRI_BOOLEAN_OPTIONS) if qualitative else None,
                      'value': requirement,
                      'matchingType': {'satisfied': 'matched', 'unconstrained': 'matched',
                                       'violated': 'not_matched', 'patient_unknown': 'unknown'}.get(item.status, item.status),

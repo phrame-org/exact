@@ -154,8 +154,22 @@ function labelOf(value: unknown, options?: TrialDetailField["options"]): string 
   return match ? match.label : String(value);
 }
 
-export function formatValue(value: unknown, options?: TrialDetailField["options"]): string {
-  if (value == null || value === "") return "—";
+/** The tri-state patient answers (cb#5986 / EXACT #788) read Unknown, not "—".
+ *
+ *  Their rows carry `utype: "tri_boolean"`, where a null `uvalue` is the
+ *  patient's Unknown ANSWER rather than a value nobody supplied. Every other
+ *  row keeps the dash, which is why this is decided by the type the server
+ *  sends and not by the field name. */
+const TRI_STATE_TYPE = "tri_boolean";
+
+export function formatValue(
+  value: unknown,
+  options?: TrialDetailField["options"],
+  type?: string | null,
+): string {
+  if (value == null || value === "") {
+    return type === TRI_STATE_TYPE ? "Unknown" : "—";
+  }
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (Array.isArray(value)) {
     const parts = value
@@ -657,6 +671,7 @@ function EligibilityRow({
   const yours = formatValue(
     visiblePatientValue,
     field.uoptions ?? field.options,
+    field.utype,
   );
   const tooltip = FIELD_TOOLTIPS[field.ufield as string] ?? FIELD_TOOLTIPS[field.name];
   // Only when the host says THIS row's node renders the value too. Asked per
