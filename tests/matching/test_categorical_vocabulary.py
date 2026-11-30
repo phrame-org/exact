@@ -158,8 +158,10 @@ def test_a_pair_normalized_by_an_earlier_release_is_kept():
     'American Joint Committee on Cancer cN3b (qualifier value)',
     # The concept prefix must be the whole organisation name.
     'American Joint Committee on CancercT4 (qualifier value)',
-    # `m0,m1` is a contradiction, not a pair a release emitted.
+    # `m0,m1` is a contradiction, not a pair a release emitted; `n3,n3b` is one
+    # this coder never emitted (pN3b collapsed to `n3`).
     'm0,m1',
+    'n3,n3b',
     'T4,T4a: not confirmed',
     # A colon inside an axis-prefixed value is free text, not a code prefix.
     'cT4: not confirmed',

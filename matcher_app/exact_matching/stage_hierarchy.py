@@ -68,7 +68,10 @@ def codes(value) -> list[str]:
         code = part.strip().lower()
         if code and code not in out:
             out.append(code)
-    return out
+    # A pair stored by an earlier release (`t4,t4a`) names one finding; keep the
+    # most specific code, so the record is not widened back to its siblings
+    # (`descendants('t4')` would make every `t4x` "possible").
+    return [code for code in out if code not in {PARENTS.get(other) for other in out}]
 
 
 def ancestors(codes_: list[str]) -> list[str]:
@@ -115,7 +118,7 @@ def verdict(patient_codes, criteria, is_exclude):
     patient = set(codes(patient_codes))
     if not patient:
         return 'unknown'
-    criteria = set(criteria)
+    criteria = {str(criterion) for criterion in criteria}
     definite = bool(criteria & set(ancestors(list(patient))))
     possible = bool(criteria & set(descendants(list(patient))))
     undecided = not_assessed(list(patient))

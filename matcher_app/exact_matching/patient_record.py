@@ -221,33 +221,21 @@ TNM_STAGE_CODES = {
 #: are not interchangeable at the letter level: the loader's letters are mostly
 #: counts (`n2a` is "4–9 axillary nodes") while `cN2a` is "fixed or matted
 #: axillary nodes", and `pN3b` can be one positive node. So a clinical
-#: description resolves to its bare category (`cN2` → `n2`, the claim trials are
-#: authored on; `cN1mi` → `n1,n1mi`), carries its letter only for the
-#: subcategories whose option states the same anatomy
+#: description resolves to its bare category (`cN2` → `n2`), to its letter for
+#: the subcategories whose option states the same anatomy
 #: (`_CLINICAL_NODE_ANATOMICAL_CODES`), and otherwise stays unknown (`cN2a`,
 #: `cN3b`) — neither a count-bearing subcategory nor a categorical claim about
 #: one. A pathological letter is the loader's own definition and keeps its
-#: precision (`pN2a` → `n2,n2a`), except `_PATHOLOGICAL_NODE_CATEGORY_ONLY`. A
-#: letter the vocabulary has no option for is unreadable rather than its
-#: category. A bare code or loader title round-trips exactly, including a
-#: subcategory a CB author selected.
+#: precision, except `_PATHOLOGICAL_NODE_CATEGORY_ONLY`. A letter the vocabulary
+#: has no option for is unreadable rather than its category. A bare code or
+#: loader title round-trips exactly, including a subcategory a CB author selected.
 #:
-#: The generic `n1`/`n2`/`n3` titles are worded as counts too, and the categories
-#: are not counts (a fixed two-node axilla is `cN2a`). Mapping the category onto
-#: them is still the right answer here — the owner decision for #5553 is that the
-#: store's N category must resolve, trials are authored on these three
-#: categories, and "unknown" made every cN2 patient "potential" on an N2 trial.
-#: A trial excluding N2 excludes the patient for having N2 disease, which the
-#: value does establish.
-#:
-#: KNOWN LIMITATION (pre-existing, not introduced here): the matcher compares
-#: flat codes, so a patient code less specific than an authored criterion is a
-#: definite non-match in both directions. A bare CB-authored `t4a`/`n2a` carries
-#: no parent and fails a `t4`/`n2` criterion; a collapsed or refused description
-#: (`pN3b` → `n3`, `cN2a` → unknown) is a definite non-match or a potential
-#: against a criterion authored on the letter; Trial Details renders the option
-#: title for the value it has. Fixing that needs an unknown-evidence comparator
-#: and a separate display value — its own change, not a label crosswalk.
+#: The value emitted is ONE code. `stage_hierarchy` carries the parent/child
+#: relation for matching, so a criterion authored on the category matches a
+#: subcategory record, a criterion on a subcategory is potential for a
+#: category-only record, and a not-assessed code answers no ordinary criterion
+#: (#6026). The surface must not widen the value to its parent: that leaked into
+#: the patient-facing selector and made sibling subcategories look possible.
 #:
 #: `yp` (post-neoadjuvant) is deliberately NOT stripped: EXACT models that
 #: modality as a separate option axis, and collapsing it onto the plain code
@@ -374,6 +362,9 @@ def _is_canonical_pair(parent, child, options):
     return (
         parent in options and child in options
         and PARENTS.get(child) == parent
+        # Never a pair this coder emitted: a pathological node code whose
+        # definition spans counts was collapsed to its category instead.
+        and child not in _PATHOLOGICAL_NODE_CATEGORY_ONLY
     )
 
 
