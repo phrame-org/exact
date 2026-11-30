@@ -1158,6 +1158,10 @@ class UserToTrialAttrMatcher:
         elif isinstance(uvalue, str):
             uvalue = uvalue.split(",") if uvalue else []
             uvalue = [str(x).strip() for x in uvalue]
+        elif isinstance(uvalue, (list, tuple)):
+            # A host may hand the field a list (a projected answer); nesting it
+            # would make the hierarchy read "[\'t4a\']" as the code.
+            uvalue = [str(x).strip() for x in uvalue]
         elif uvalue is None:
             uvalue = []
         else:

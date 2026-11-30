@@ -158,3 +158,99 @@ def test_a_criterion_that_names_the_not_assessed_code_is_decided(
     assert se.matcher_status(required_trial, patient)[0] == 'eligible'
     assert _sql(patient, excluded_trial) == 'not_eligible'
     assert se.matcher_status(excluded_trial, patient)[0] == 'not_eligible'
+
+
+@pytest.mark.django_db
+def test_a_not_assessed_record_with_a_named_requirement_and_an_exclusion_is_potential():
+    # The requirement names the code (decided), the exclusion does not
+    # (undecided) — the SQL count must not call the trial eligible (#6026 review).
+    patient = _patient(tumor_stage='tx')
+    trial = TrialFactory(disease='Breast Cancer',
+                         tumor_stages_required=['tx'], tumor_stages_excluded=['t4'])
+
+    assert _sql(patient, trial) == 'potential'
+    assert se.matcher_status(trial, patient)[0] == 'potential'
+    assert se.compare(Trial.objects.filter(id=trial.id), patient) == []
+
+
+@pytest.mark.django_db
+def test_a_pair_stored_record_is_read_as_its_most_specific_code():
+    # A row normalized by the previous release stores `parent,child`; the record
+    # names one finding, so the parent must not widen it to its siblings.
+    patient = _patient(tumor_stage='t4,t4a')
+
+    sibling = TrialFactory(disease='Breast Cancer', tumor_stages_required=['t4b'])
+    category = TrialFactory(disease='Breast Cancer', tumor_stages_required=['t4'])
+
+    assert _sql(patient, sibling) == 'not_eligible'
+    assert se.matcher_status(sibling, patient)[0] == 'not_eligible'
+    assert _sql(patient, category) == 'eligible'
+    assert se.matcher_status(category, patient)[0] == 'eligible'
+
+
+@pytest.mark.django_db
+def test_a_possibly_hit_exclusion_is_potential_not_half_answered():
+    # The score denominator counts potential and filled fragments together, so a
+    # single attribute in both would halve the score (#6026 review).
+    patient = _patient(tumor_stage='t4')
+    trial = TrialFactory(disease='Breast Cancer', tumor_stages_excluded=['t4a'])
+    baseline = TrialFactory(disease='Breast Cancer')
+
+    def score(candidate):
+        return Trial.objects.filter(id=candidate.id).with_potential_attrs_count(
+            patient).values('potential_attrs_count', 'match_score').get()
+
+    row, base = score(trial), score(baseline)
+
+    # One more potential criterion and nothing added to the numerator. An
+    # attribute counted in both lists would credit the criterion and leave the
+    # score at (or above) the baseline instead of below it.
+    assert row['potential_attrs_count'] == base['potential_attrs_count'] + 1
+    assert row['match_score'] < base['match_score']
+
+
+def test_an_unhashable_criterion_is_not_a_match():
+    # A malformed trial value used to degrade to "no match"; it must not raise.
+    assert stage_hierarchy.verdict(['t4'], [{'x': 1}], is_exclude=False) == 'not_matched'
+    assert stage_hierarchy.verdict(['t4'], [{'x': 1}], is_exclude=True) == 'matched'
+
+
+@pytest.mark.django_db
+def test_a_list_valued_stage_answer_is_not_nested():
+    # A host may hand the field a list; the hierarchy must read its codes, not
+    # "[\\'t4a\\']" as one (review of #785).
+    patient = _patient(tumor_stage=['t4a'])
+
+    category = TrialFactory(disease='Breast Cancer', tumor_stages_required=['t4'])
+    subcategory = TrialFactory(disease='Breast Cancer', tumor_stages_required=['t4a'])
+
+    for trial in (category, subcategory):
+        assert _sql(patient, trial) == 'eligible'
+        assert se.matcher_status(trial, patient)[0] == 'eligible'
+
+
+@pytest.mark.django_db
+def test_a_stage_value_without_codes_is_unanswered():
+    patient = _patient(tumor_stage='   ')
+    trial = TrialFactory(disease='Breast Cancer', tumor_stages_required=['t4'])
+
+    assert _sql(patient, trial) == 'potential'
+    assert se.matcher_status(trial, patient)[0] == 'potential'
+    assert se.compare(Trial.objects.filter(id=trial.id), patient) == []
+
+
+@pytest.mark.django_db
+def test_the_fill_in_row_is_offered_only_for_the_undecided_criterion():
+    from exact_matching.user_to_trial_attrs_mapper import UserToTrialAttrsMapper
+
+    patient = _patient(tumor_stage='t4')
+    settled = TrialFactory(disease='Breast Cancer', tumor_stages_required=['t4'])
+    open_trial = TrialFactory(disease='Breast Cancer', tumor_stages_required=['t4a'])
+    counts = {'tumor_stage': 1}
+
+    def rows(trial):
+        return [row for row in UserToTrialAttrsMapper().potential_attrs_for_trial(
+            trial, counts, patient) if row['userAttributeName'] == 'tumorStage']
+
+    assert rows(settled) == []
+    assert len(rows(open_trial)) == 1

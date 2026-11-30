@@ -120,6 +120,19 @@ class UserToTrialAttrsMapper:
             if user_attribute_name == 'languages_skills' and not _languages_open(trial_obj, patient_info):
                 return
 
+            # A stage row is a fill-in only when this trial's criterion is
+            # undecided for the record: a trial requiring the parent is settled
+            # for a subcategory record (#6026).
+            if service is not None and user_attribute_name in stage_hierarchy.STAGE_FIELDS:
+                patient_codes = stage_hierarchy.codes(service.get_value(user_attribute_name))
+                required_attr, excluded_attr = stage_hierarchy.STAGE_FIELDS[user_attribute_name]
+                required_open = stage_hierarchy.verdict(
+                    patient_codes, getattr(trial_obj, required_attr) or [], is_exclude=False) == 'unknown'
+                excluded_open = stage_hierarchy.verdict(
+                    patient_codes, getattr(trial_obj, excluded_attr) or [], is_exclude=True) == 'unknown'
+                if not required_open and not excluded_open:
+                    return
+
             return {
                 'trialAttributeName': AttributeNames.get_by_snake_case(trial_attribute_name),
                 'userAttributeName': AttributeNames.get_by_snake_case(user_attribute_name),
@@ -234,7 +247,8 @@ class UserToTrialAttrsMapper:
             return '0'
         in_list = ', '.join(f"'{c}'" for c in sorted(set(safe)))
         return (
-            f"(SELECT COUNT(*) FROM jsonb_array_elements_text(COALESCE({column}, '[]'::jsonb)) "
+            f"(SELECT COUNT(*) FROM jsonb_array_elements_text("
+            f"CASE WHEN jsonb_typeof({column}) = 'array' THEN {column} ELSE '[]'::jsonb END) "
             f"AS _e(code) WHERE _e.code IN ({in_list}))"
         )
 
@@ -500,18 +514,31 @@ class UserToTrialAttrsMapper:
                 # definitely satisfies. TX/NX answer no ordinary criterion.
                 if user_attr in stage_hierarchy.STAGE_FIELDS:
                     patient_codes = stage_hierarchy.codes(service.get_value(user_attr))
+                    if not patient_codes:
+                        # A stage value that parses to no code (whitespace, a
+                        # malformed scalar) is unanswered, not answered: the
+                        # generic branch below then counts it potential.
+                        is_filled_by_user = False
                     if patient_codes:
                         required_attr, excluded_attr = stage_hierarchy.STAGE_FIELDS[user_attr]
                         required_len = self._jsonb_length(required_attr)
                         excluded_len = self._jsonb_length(excluded_attr)
                         if stage_hierarchy.not_assessed(patient_codes):
+                            # The record answers only a criterion that names the
+                            # code; every ordinary requirement AND exclusion is
+                            # potential, so each clause asks its own column.
                             required_own = self._jsonb_intersect_count(
                                 required_attr, patient_codes)
-                            attrs2check[user_attr] = (
-                                f"(CASE WHEN ({required_len} > 0 AND {required_own} = 0) "
-                                f"OR ({excluded_len} > 0 AND {required_own} = 0) THEN 1 END)")
+                            excluded_own = self._jsonb_intersect_count(
+                                excluded_attr, patient_codes)
+                            undecided = (
+                                f"({required_len} > 0 AND {required_own} = 0) "
+                                f"OR ({excluded_len} > 0 AND {excluded_own} = 0)"
+                            )
+                            attrs2check[user_attr] = f"(CASE WHEN {undecided} THEN 1 END)"
                             eligible_attrs2check[user_attr] = (
-                                f"(CASE WHEN {required_own} > 0 THEN 1 END)")
+                                f"(CASE WHEN ({required_len} > 0 OR {excluded_len} > 0) "
+                                f"AND NOT {undecided} THEN 1 END)")
                             continue
                         definite = stage_hierarchy.ancestors(patient_codes)
                         possible_children = [
@@ -526,14 +553,20 @@ class UserToTrialAttrsMapper:
                             excluded_attr, definite)
                         excluded_possible = self._jsonb_intersect_count(
                             excluded_attr, possible_children)
-                        attrs2check[user_attr] = (
-                            f"(CASE WHEN ({required_len} > 0 AND {required_definite} = 0 "
+                        # The two fragments must be mutually exclusive: the score
+                        # denominator counts both lists, so an attribute in both
+                        # would be counted twice (the sibling branches above keep
+                        # them exclusive for the same reason).
+                        undecided = (
+                            f"({required_len} > 0 AND {required_definite} = 0 "
                             f"AND {required_possible} > 0) "
                             f"OR ({excluded_len} > 0 AND {excluded_definite} = 0 "
-                            f"AND {excluded_possible} > 0) THEN 1 END)")
+                            f"AND {excluded_possible} > 0)"
+                        )
+                        attrs2check[user_attr] = f"(CASE WHEN {undecided} THEN 1 END)"
                         eligible_attrs2check[user_attr] = (
-                            f"(CASE WHEN ({required_len} > 0 AND {required_definite} > 0) "
-                            f"OR ({required_len} = 0 AND {excluded_len} > 0) THEN 1 END)")
+                            f"(CASE WHEN ({required_len} > 0 OR {excluded_len} > 0) "
+                            f"AND NOT {undecided} THEN 1 END)")
                         continue
 
                 # OMOP language path, answered patient (some language asked): the
