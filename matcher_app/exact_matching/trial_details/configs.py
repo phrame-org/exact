@@ -136,6 +136,29 @@ ATTR_DEPS_MAPPING = {
     'meetsMeasOrBoneStatus': ['measurableDiseaseByRecistStatus', 'boneOnlyMetastasisStatus'],
 }
 
+#: The tri-state answers (cb#5986, EXACT #788). CB's `tri_boolean` presentation
+#: type: Yes / No / Unknown, where Unknown is an ANSWER the patient can give, not
+#: "not supplied". The rows' `uvalue` stays a nullable boolean, so a consumer
+#: that renders the value rather than the type is not forced through the labels.
+TRI_BOOLEAN_OPTIONS = [
+    {'value': 'true', 'label': 'Yes'},
+    {'value': 'false', 'label': 'No'},
+    {'value': '', 'label': 'Unknown'},
+]
+
+#: The tri-state answers, in the snake_case spelling every other consumer uses
+#: (the matcher config, the typed runtime). One source of truth: the `u`-prefixed
+#: presentation names are DERIVED below, so adding an answer is one edit.
+#: Their trial columns are the `...Required` flags and stay two-state.
+TRI_BOOLEAN_PATIENT_ATTRS = (
+    'hepatic_adequacy_status',
+    'haematological_adequacy_status',
+)
+
+PATIENT_ONLY_TRI_BOOLEAN_UFIELDS = tuple(
+    f'u{AttributeNames.get_by_snake_case(attr)}' for attr in TRI_BOOLEAN_PATIENT_ATTRS
+)
+
 ATTR_TYPE_MAPPING = {
     'myelomaRelatedDisordersExcluded': 'multiselect',
     'umyelomaRelatedDisorders': 'multiselect',
@@ -212,6 +235,10 @@ ATTR_TYPE_MAPPING = {
     'ulanguagesSkills': 'multiselect',
     'ustagingModalities': 'multiselect',
     'uplannedTherapies': 'multiselect',
+    # cb#5986 / EXACT #788: the qualitative adequacy answers are tri-state
+    # patient facts. Patient-only (see PATIENT_ONLY_TRI_BOOLEAN_UFIELDS): the
+    # trial column is `...Required` and stays a two-state requirement.
+    **{field: 'tri_boolean' for field in PATIENT_ONLY_TRI_BOOLEAN_UFIELDS},
 }
 
 
@@ -287,6 +314,11 @@ SUBFORM_ATTRS_MAPPING = {
 }
 
 ATTR_OPTIONS_MAPPING = {
+    # The tri-state answers' option list (#788). A COPY per field: `get_options`
+    # hands the list straight into a response row, and a shared module-level list
+    # would let one row's post-processing mutate every row's vocabulary.
+    field: [dict(option) for option in TRI_BOOLEAN_OPTIONS]
+    for field in PATIENT_ONLY_TRI_BOOLEAN_UFIELDS
 }
 
 ATTR_NAME_TO_SKIP = [

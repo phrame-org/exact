@@ -85,4 +85,18 @@ describe("the shapes that already worked", () => {
     expect(formatValue(true)).toBe("Yes");
     expect(formatValue(false)).toBe("No");
   });
+
+  it("names Unknown as an answer on a tri-state row (#788)", () => {
+    // The qualitative adequacy answers: Unknown is something the patient
+    // answered, so it must not read as the not-supplied dash.
+    expect(formatValue(null, undefined, "tri_boolean")).toBe("Unknown");
+    expect(formatValue("", undefined, "tri_boolean")).toBe("Unknown");
+    expect(formatValue(true, undefined, "tri_boolean")).toBe("Yes");
+    expect(formatValue(false, undefined, "tri_boolean")).toBe("No");
+  });
+
+  it("keeps the dash for an empty value on every other type", () => {
+    expect(formatValue(null, undefined, "boolean")).toBe("—");
+    expect(formatValue(null, FLIPI)).toBe("—");
+  });
 });

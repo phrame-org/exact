@@ -154,8 +154,22 @@ function labelOf(value: unknown, options?: TrialDetailField["options"]): string 
   return match ? match.label : String(value);
 }
 
-export function formatValue(value: unknown, options?: TrialDetailField["options"]): string {
-  if (value == null || value === "") return "—";
+/** The tri-state patient answers (cb#5986 / EXACT #788) read Unknown, not "—".
+ *
+ *  Their rows carry `utype: "tri_boolean"`, where a null `uvalue` is the
+ *  patient's Unknown ANSWER rather than a value nobody supplied. Every other
+ *  row keeps the dash, which is why this is decided by the type the server
+ *  sends and not by the field name. */
+const TRI_STATE_TYPE = "tri_boolean";
+
+export function formatValue(
+  value: unknown,
+  options?: TrialDetailField["options"],
+  type?: string | null,
+): string {
+  if (value == null || value === "") {
+    return type === TRI_STATE_TYPE ? "Unknown" : "—";
+  }
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (Array.isArray(value)) {
     const parts = value
@@ -657,6 +671,7 @@ function EligibilityRow({
   const yours = formatValue(
     visiblePatientValue,
     field.uoptions ?? field.options,
+    field.utype,
   );
   const tooltip = FIELD_TOOLTIPS[field.ufield as string] ?? FIELD_TOOLTIPS[field.name];
   // Only when the host says THIS row's node renders the value too. Asked per
@@ -842,6 +857,11 @@ function EligibilityRow({
             // The record's own value, with neither of those in front of it.
             recordValue={editorValue}
             units={field.uunits ?? field.units}
+            // #788: on a tri-state row the empty option is the patient's
+            // Unknown answer, not a cleared box. It still saves `null`.
+            emptyOptionLabel={
+              field.utype === "tri_boolean" ? "Unknown" : undefined
+            }
             // A negated view crosses the polarity boundary here: the box holds
             // the row's answer ("No HIV: Yes"), and the record stores the
             // positive status with the opposite value.
