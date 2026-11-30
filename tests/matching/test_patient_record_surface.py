@@ -223,12 +223,16 @@ def test_an_attribute_the_record_does_not_carry_reads_as_unknown():
     assert PatientRecordSurface(_record()).meets_lugano is None
 
 
-def test_hepatic_adequacy_reads_the_record_answer_not_the_labs():
+@pytest.mark.parametrize('field', ['hepatic_adequacy_status', 'haematological_adequacy_status'])
+@pytest.mark.parametrize('answer', [True, False, None])
+def test_adequacy_reads_the_record_answer_not_the_labs(field, answer):
     # cb#5986: the answer is a PatientRecord column, not a derivation. A record
-    # without it reads Unknown, and the labs on the record do not decide it.
-    surface = PatientRecordSurface(_record(patient_age=70))
+    # carrying it is read straight through — including a definite No and a
+    # stored Unknown, which must not fall back to the labs (there are none here).
+    field_value = answer
+    surface = PatientRecordSurface(_record(patient_age=70, **{field: field_value}))
 
-    assert surface.hepatic_adequacy_status is None
+    assert getattr(surface, field) is answer
 
 
 def test_explicitly_unknown_reads_provenance_instead_of_the_derivation():

@@ -148,6 +148,11 @@ class TrialSerializer(serializers.ModelSerializer):
         else:
             matching_type = None
         response['matchingType'] = matching_type
+        # KNOWN RESIDUAL (#4832): the badge now agrees with the detail matcher,
+        # but `attributesToFillIn` and eligible-tab membership still follow the
+        # SQL potential-count. A potential-badged row can therefore sit inside
+        # the SQL-filtered eligible tab with an empty fill-in list; reconciling
+        # that needs the count to mirror the matcher verdict.
 
         # And the score that goes with that verdict. `match_score` here is the
         # SQL annotation counting which criteria could be EVALUATED; it never

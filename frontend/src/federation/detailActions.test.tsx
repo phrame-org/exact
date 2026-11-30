@@ -102,6 +102,7 @@ describe("host-owned detail actions", () => {
         row({
           name: "hepaticAdequacyRequired",
           label: "Hepatic Adequacy",
+          ufield: "hepaticAdequacyStatus",
           matchingType: "unknown",
           uvalue: false,
         }),
@@ -115,6 +116,31 @@ describe("host-owned detail actions", () => {
     expect(
       screen.queryByRole("button", { name: "Missing attributes" }),
     ).toBeNull();
+  });
+
+  it("keeps Missing attributes for an empty list that still needs input", async () => {
+    // The answered-No exception is only for the two qualitative adequacy
+    // fields; an empty therapy list is still a value the patient must enter.
+    const api = fakeApi();
+    api.setDetail(
+      detail([
+        row(),
+        row({
+          name: "therapiesRequired",
+          label: "Therapies",
+          matchingType: "unknown",
+          uvalue: [],
+        }),
+      ]),
+    );
+    const onOpenMissingAttributes = vi.fn();
+    renderTrialMatches(api, { onOpenMissingAttributes });
+
+    await open();
+
+    expect(
+      screen.getByRole("button", { name: "Missing attributes" }),
+    ).toBeInTheDocument();
   });
 
   it("draws none of them without a callback", async () => {

@@ -1,7 +1,8 @@
 """An explicit `null` must not come back as a confirmed negative (#502).
 
-Five derivations end in a terminal `return False` meaning "I could not work it
-out". `False` is an ASSERTION to the matcher: it reaches `not_matched`,
+The derivations in `EXPLICIT_UNKNOWN_FIELDS` (three since cb#5986 removed the
+two adequacy answers) end in a terminal `return False` meaning "I could not
+work it out". `False` is an ASSERTION to the matcher: it reaches `not_matched`,
 `match_score_and_status()` short-circuits the trial to `not_eligible`, and the
 SQL prefilter removes it. So a caller saying "we do not know" silently DELETED
 trials from the patient's results — the same defect #488 fixed for
@@ -213,7 +214,7 @@ def test_a_record_that_never_came_from_a_payload_has_no_provenance():
     ).attr_match_status('renal_adequacy_status') == 'unknown'
 
 
-class TestTheSeamStaysOnTheFiveFields:
+class TestTheSeamStaysOnTheThreeFields:
     """`_provided_fields` names EVERY key the caller sent, and the matcher's two
     `bool_restriction` handlers see all 36 attributes of that type.
 
@@ -234,7 +235,7 @@ class TestTheSeamStaysOnTheFiveFields:
     # today, which is exactly why they are the ones at risk: the round trip
     # names them all, and without the gate the seam would fire for every one.
     #
-    # The other non-five `bool_restriction` attributes (`no_hiv_status`,
+    # The other non-seam `bool_restriction` attributes (`no_hiv_status`,
     # `no_active_infection_status`, ...) default to True, so naming them null
     # already moves them from `matched` to `not_matched` — measured identically
     # on the base branch, so it is not this change's doing and not asserted here.
@@ -265,7 +266,7 @@ class TestTheSeamStaysOnTheFiveFields:
         named = UserToTrialAttrMatcher(trial, _build_in_memory(dict(base, **{field: None})))
 
         assert named.attr_match_status(field) == lean.attr_match_status(field), (
-            f'naming {field} as null moved it; the seam escaped the five fields'
+            f'naming {field} as null moved it; the seam escaped its three fields'
         )
         assert named.match_score_and_status() == lean.match_score_and_status()
 

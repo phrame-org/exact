@@ -73,6 +73,11 @@ def _languages_open(trial, patient_info):
     return language_verdict(required, held, asked) == 'unknown'
 
 
+def _answered_false(service, name):
+    meta = USER_TO_TRIAL_ATTRS_MAPPING.get(name, {})
+    return bool(meta.get('false_is_an_answer')) and not service.is_answer_missing(name)
+
+
 def answered_false_is_not_missing(names, patient_info):
     """Drop `false_is_an_answer` attributes the patient already answered No.
 
@@ -84,13 +89,7 @@ def answered_false_is_not_missing(names, patient_info):
     if patient_info is None:
         return list(names)
     service = PatientInfoAttributes(patient_info)
-    kept = []
-    for name in names:
-        meta = USER_TO_TRIAL_ATTRS_MAPPING.get(name, {})
-        if meta.get('false_is_an_answer') and not service.is_answer_missing(name):
-            continue
-        kept.append(name)
-    return kept
+    return [name for name in names if not _answered_false(service, name)]
 
 
 class UserToTrialAttrsMapper:
@@ -110,11 +109,7 @@ class UserToTrialAttrsMapper:
             # #5986: an explicit No is an answer, not a blank to fill in. The
             # trial still stays POTENTIAL for matching; only the UI list drops
             # the row. Matching/counts keep reading No as blank via is_attr_blank.
-            if (
-                service is not None
-                and trial_attr_meta.get("false_is_an_answer")
-                and not service.is_answer_missing(user_attribute_name)
-            ):
+            if service is not None and _answered_false(service, user_attribute_name):
                 return
 
             if value_attribute_name in TRIAL_ATTRS_JSON_AS_A_LIST:

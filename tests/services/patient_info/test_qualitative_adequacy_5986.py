@@ -121,7 +121,7 @@ def test_an_answered_no_is_not_offered_as_a_fill_in():
 
 
 @pytest.mark.django_db
-def test_an_answered_no_does_not_raise_the_profile_completeness_twice():
+def test_an_answered_no_counts_as_answered_for_completeness():
     """A stored No counts as answered for completeness, not as blank (#5986)."""
     patient = _build_in_memory({
         'disease': MM,

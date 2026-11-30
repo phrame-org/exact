@@ -103,9 +103,12 @@ These are explicit scope boundaries, not allowances to conceal new drift:
 | Direct bilirubin | No corresponding PatientRecord canonical source in the audited contract; do not substitute total bilirubin |
 
 Other CB `_FIELD_MAPS` entries are the paired `*_units` fields listed above.
-CB's derived routes (MIPI, adequacy, progression), therapy-unknown filtering,
-geography and schema metadata are outside the scalar fallback table. Related
-behavioral work: #626, #629, #630, #621 W3; cross-host regression gate:
+CB's derived routes (MIPI, progression), therapy-unknown filtering,
+geography and schema metadata are outside the scalar fallback table. Hepatic
+and haematological adequacy are not derived since cb#5986: they are qualitative
+Yes/No/Unknown answers read from the PatientRecord columns (`promop#2957`); an
+absent value is Unknown. Related behavioral work: #626, #629, #630, #621 W3;
+cross-host regression gate:
 `cancerbot-org/cancerbot#5510`. No OMOP flag, CB dependency pin or deployment
 authorization changes as part of this contract.
 

@@ -1,5 +1,5 @@
 import datetime as dt
-from decimal import Context, Decimal
+from decimal import Decimal
 from math import isfinite, log10
 
 import inflection
@@ -20,19 +20,6 @@ from exact_matching.trial_details.configs import *
 from exact_matching.therapies_mapper import *
 from exact_matching.user_to_trial_attrs_mapper import *
 
-
-# ULN maximum columns are DecimalFields with max_digits=10. Match their bound
-# parameter precision before comparing ratios so float calculator noise cannot
-# split SQL filtering and Python matching.
-ULN_RATIO_CONTEXT = Context(prec=10)
-
-
-def normalize_uln_ratio(value):
-    if value is None:
-        return None
-    if isinstance(value, Decimal):
-        return ULN_RATIO_CONTEXT.create_decimal(value)
-    return ULN_RATIO_CONTEXT.create_decimal_from_float(float(value))
 
 # Fixed LDH ULN used by the MIPI scores when the patient carries no usable
 # per-lab ULN (mirrors CB's MIPI_LDH_ULN). See _mipi_inputs.
@@ -149,9 +136,9 @@ def explicitly_unknown(patient_info, name):
     — so a caller saying "we do not know" silently DELETED trials from the
     patient's results.
 
-    Consulted by those three derivations AND by the two `bool_restriction`
-    handlers in the matcher, which see every attribute of that type; the name
-    list above is what keeps the seam to the three.
+    Consulted by those three derivations; the matcher's `bool_restriction`
+    handlers deliberately do not call it (a named null and an un-named null
+    already reach the same `unknown` branch there).
 
     Keyed on provenance rather than on the value. Twelve other
     `bool_restriction` attributes already sit at None for any patient who simply

@@ -47,6 +47,26 @@ def test_missing_labs_read_unknown_on_the_promop_path(attr):
     assert attr in patient._provided_fields
 
 
+@pytest.mark.parametrize('attr,retired', [
+    ('hepatic_adequacy_status', True),
+    ('haematological_adequacy_status', False),
+])
+@pytest.mark.parametrize('answer', [True, False, None])
+def test_the_answer_column_wins_over_the_retired_lab_verdict(attr, retired, answer):
+    """cb#5986/promop#2957: `SELECT pi.*` carries BOTH columns.
+
+    The retired `<field>_adequacy_status` keeps the frozen lab-derived verdict;
+    the answer lives in `<field>_adequacy_answer`. The row adapter must take the
+    answer (even NULL = Unknown) and drop the stale one.
+    """
+    patient = build_patient_info_from_promop_row({
+        'disease': MM,
+        attr: retired,
+        f'{attr}_answer': answer,
+    })
+    assert getattr(patient, attr) is answer
+
+
 @pytest.mark.parametrize('attr,labs', [
     ('hepatic_adequacy_status', HEPATIC_LABS),
     ('haematological_adequacy_status', HAEM_LABS),

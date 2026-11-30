@@ -108,7 +108,9 @@ class ExactMatcher:
                 patient.as_patient_info() if patient is not None else None))
         # CB's Trial.attrs_to_fill_in grew the optional patient_info in cb#6025
         # (an answered qualitative adequacy No is not a fill-in), so the legacy
-        # path can pass it too; the OMOP path already did (#605).
+        # path can pass it too; the OMOP path already did (#605). Every host on
+        # this package must be at cb#6025 or newer — the pinned CB dev/promop
+        # lanes are; an older host would raise TypeError here.
         patient_info = patient.as_patient_info() if patient is not None else None
         return trial.attrs_to_fill_in(counts, patient_info=patient_info)
 

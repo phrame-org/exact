@@ -777,7 +777,7 @@ _FIELD_MAPS = {
     # cf 88.42/17.1 is identity when from==to, so the paired 'mg/dL' unit keeps the canonical fallback
     # un-rescaled). This enables the ABSOLUTE-threshold match (trial *_abs_min/max, read via the mapping
     # key here). The ULN-RATIO paths (get_uln_value → Scr/BiliT UlnCalculator) key on race/ethnicity
-    # vocab and stay a KNOWN-INTERIM miss→None (same as hepatic_adequacy, promop#526) — unaffected here.
+    # vocab and stay a KNOWN-INTERIM miss→None (promop#526) — unaffected here.
     'serum_creatinine_level':
         lambda r: _prefer_direct(r, 'serum_creatinine_level', r.serum_creatinine_mg_dl),
     'serum_creatinine_level_units':

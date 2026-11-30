@@ -51,6 +51,14 @@ import { resolveEditor, toEditability } from "./editorResolver";
 import type { WritableFields } from "./writable";
 import type { ExplicitAnswerAdapter } from "./state";
 
+/** Qualitative adequacy answers (cb#5986) in either wire spelling. */
+const ADEQUACY_UFIELDS = new Set([
+  "hepaticAdequacyStatus",
+  "hepatic_adequacy_status",
+  "haematologicalAdequacyStatus",
+  "haematological_adequacy_status",
+]);
+
 /** Everything the two writing controls need, as plain values and callbacks.
  *
  *  The page never sees the `state` adapter itself: `TrialMatches` owns the
@@ -1170,11 +1178,13 @@ export function TrialDetailPage({
   // the host's Missing Attributes panel exists for; with nothing missing the
   // affordance would open an empty list. cb#5986: a qualitative adequacy
   // answer of No is an answered "unknown" verdict (`uvalue: false`), not a
-  // missing input, so the panel must stay shut for it.
+  // missing input, so the panel must stay shut for it. Only those two fields
+  // may be read this way — an empty list or a zero on another unknown row is
+  // still a value the patient has to enter.
+  const isAnsweredAdequacyNo = (f: TrialDetailField) =>
+    ADEQUACY_UFIELDS.has(f.ufield ?? "") && f.uvalue === false;
   const hasMissingAttributes = eligibility.some(
-    (f) =>
-      f.matchingType === "unknown" &&
-      (f.uvalue === null || f.uvalue === undefined),
+    (f) => f.matchingType === "unknown" && !isAnsweredAdequacyNo(f),
   );
   const registerTextId = useId();
 
