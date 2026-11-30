@@ -254,3 +254,27 @@ def test_the_fill_in_row_is_offered_only_for_the_undecided_criterion():
 
     assert rows(settled) == []
     assert len(rows(open_trial)) == 1
+
+
+@pytest.mark.django_db
+def test_the_stage_fragments_are_mutually_exclusive():
+    # The score denominator counts both lists; a row in both would credit an
+    # undecided criterion (a precedence bug did exactly that: `gating AND NOT
+    # (a) OR (b)`). Evaluate the fragments themselves.
+    from django.db import connection
+    from exact_matching.user_to_trial_attrs_mapper import UserToTrialAttrsMapper
+
+    patient = _patient(tumor_stage='t4')
+    cases = (
+        (TrialFactory(disease='Breast Cancer', tumor_stages_excluded=['t4a']), (1, None)),
+        (TrialFactory(disease='Breast Cancer', tumor_stages_required=['t4']), (None, 1)),
+        (TrialFactory(disease='Breast Cancer', tumor_stages_required=['t4a']), (1, None)),
+    )
+    attrs, filled = UserToTrialAttrsMapper().potential_attrs_to_check(
+        patient, with_eligible=True)
+    with connection.cursor() as cursor:
+        for trial, expected in cases:
+            cursor.execute(
+                f'SELECT {attrs["tumor_stage"]}, {filled["tumor_stage"]} '
+                f'FROM trials_trial WHERE id = %s', [trial.id])
+            assert cursor.fetchone() == expected
