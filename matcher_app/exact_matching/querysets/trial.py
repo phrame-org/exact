@@ -41,6 +41,7 @@ from exact_matching.patient_info.language_capability import LanguagesKept, asked
 from exact_matching.omop.languages_verdict import language_verdict_sql
 from exact_matching.patient_info.genetic_mutations import GeneticMutations
 from exact_matching.patient_info.patient_info_flipi_score import PatientInfoFlipyScore
+from exact_matching.patient_info.zero_readings import is_zero_reading
 from exact_matching.trial_details.configs import PHASE_CODE_MAPPING
 from exact_matching.user_to_trial_attrs_mapper import UserToTrialAttrsMapper
 from exact_matching.utils import disease_attr_applies
@@ -2000,7 +2001,11 @@ class TrialQuerySet(models.QuerySet):
                 user_attr_type = type(patient_info.__class__._meta.get_field(user_attr))
 
             allow_blank_values = trial_attr_meta.get("allow_blank_values", False)
-            if not allow_blank_values:
+            # #5986/#786: a host-confirmed zero on a flagged blood count is a
+            # reading, so neither the loop's "0 means not entered" skip nor the
+            # min/max helper's blank short-circuit may swallow it.
+            zero_reading = is_zero_reading(trial_attr_meta, patient_info, user_attr)
+            if not allow_blank_values and not zero_reading:
                 if user_attr_type in ['int', models.fields.IntegerField] and user_attr_value == 0:
                     continue
                 if user_attr_type in ['float', models.fields.DecimalField] and user_attr_value == 0.0:
@@ -2060,14 +2065,14 @@ class TrialQuerySet(models.QuerySet):
                     attr_min_name = trial_attr_meta["attr_min"]
                 else:
                     attr_min_name = f'{trial_attr_meta["attr"]}_min'
-                scope = scope.eligible_for_min_max_value(attr_min_name, None, user_attr_value, skip_blank=not allow_blank_values)
+                scope = scope.eligible_for_min_max_value(attr_min_name, None, user_attr_value, skip_blank=not allow_blank_values and not zero_reading)
 
             elif trial_attr_meta["type"] == "max_value":
                 if 'attr_max' in trial_attr_meta:
                     attr_max_name = trial_attr_meta["attr_max"]
                 else:
                     attr_max_name = f'{trial_attr_meta["attr"]}_max'
-                scope = scope.eligible_for_min_max_value(None, attr_max_name, user_attr_value, skip_blank=not allow_blank_values)
+                scope = scope.eligible_for_min_max_value(None, attr_max_name, user_attr_value, skip_blank=not allow_blank_values and not zero_reading)
 
             elif trial_attr_meta["type"] == "min_max_value":
                 if "attr_min" in trial_attr_meta:
@@ -2084,7 +2089,7 @@ class TrialQuerySet(models.QuerySet):
                 # takes no sane_range, matching CB.
                 scope = scope.eligible_for_min_max_value(
                     attr_min_name, attr_max_name, user_attr_value,
-                    skip_blank=not allow_blank_values,
+                    skip_blank=not allow_blank_values and not zero_reading,
                     sane_range=trial_attr_meta.get("sane_range"),
                     equal_bounds_are_ceiling=trial_attr_meta.get("equal_bounds_are_ceiling", False),
                 )

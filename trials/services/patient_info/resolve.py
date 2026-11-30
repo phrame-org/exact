@@ -315,7 +315,7 @@ def translate_language_capabilities(data):
 
 
 def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
-                     negated_sources=None) -> 'PatientInfo':
+                     negated_sources=None, confirmed_zero_readings=None) -> 'PatientInfo':
     """Build an unsaved PatientInfo from a dict, compute derived fields.
 
     `strict` refuses a malformed value instead of falling back to the
@@ -330,6 +330,12 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     wins. The PROMOP row adapter uses it for the qualitative adequacy answers
     (#5483, #621): an absent answer is Unknown, not the legacy False that means
     "not adequate". Callers that do not pass it keep their legacy behaviour.
+
+    `confirmed_zero_readings` carries the host's proof that a stored zero is a
+    recorded reading (cb#5986, #786). It arrives either as this argument (the
+    PROMOP row adapter) or as the `_confirmed_zero_readings` key a normalized
+    row keeps for the federated host to post back inline. Absent ⇒ no zero is
+    a reading, which is the legacy behaviour.
     """
     from trials.services.patient_info.patient_info import PatientInfo
     from trials.models import PreExistingConditionCategory
@@ -353,6 +359,14 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     if negated_sources is None:
         from trials.services.patient_info.promop_adapter import capture_negated_sources
         negated_sources = capture_negated_sources(snake_data)
+    # Which zero blood counts the host proved are recorded readings (cb#5986,
+    # #786). Same transport as the negated-row provenance: a normalized row
+    # keeps the key, and an untouched inline payload is honoured only when the
+    # CALLER named it — the field's own 0 cannot prove itself, because CB's
+    # retired seed wrote the same value.
+    if confirmed_zero_readings is None:
+        confirmed_zero_readings = (
+            data.pop('_confirmed_zero_readings', None) if isinstance(data, dict) else None)
     # PROMOP's language booleans -> legacy codes/asked languages and, on the OMOP
     # path, concept pairs, before the field filter below drops them (#605, CB #5350).
     snake_data = translate_language_capabilities(snake_data)
@@ -422,6 +436,9 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     # reading as caller assertions.
     pi._provided_fields = frozenset(filtered)
     pi._negated_sources = negated_sources
+    # Read by `exact_matching.patient_info.zero_readings`: an empty marker keeps
+    # the legacy "a 0 is not entered" reading for every blood count.
+    pi._confirmed_zero_readings = frozenset(confirmed_zero_readings or ())
     if 'tp53_disruption' in filtered:
         value = filtered['tp53_disruption']
         if value is not None and type(value) is not bool and strict:
