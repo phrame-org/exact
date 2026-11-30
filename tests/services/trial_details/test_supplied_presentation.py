@@ -24,7 +24,6 @@ class HostPatient(SimpleNamespace):
     DERIVED_FIELDS_IN_SAVE = (
         'bmi', 'meets_crab', 'meets_slim', 'progression',
         'stem_cell_transplant_history', 'renal_adequacy_status',
-        'hepatic_adequacy_status', 'haematological_adequacy_status',
         'estimated_glomerular_filtration_rate', 'hr_status', 'tnbc_status',
         'tp53_disruption', 'mipi_risk', 'mipi_c_risk',
     )

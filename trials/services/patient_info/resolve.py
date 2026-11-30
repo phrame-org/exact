@@ -325,12 +325,11 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     answer. The CTOMOP adapter and the management commands leave it off —
     there a raise blames the wrong party (see below).
 
-    `named_null_fields` is for a SOURCE that names a derived field but has no
-    column for it. A PROMOP record never carries an adequacy column, so its
-    missing inputs must read as "unknown" instead of the legacy False that
-    means "not adequate" (#5483, #621). Each name is included as an explicit
-    null (so the derivation sees a stated unknown) while a supplied value still
-    wins. Callers that do not pass it keep the legacy behaviour exactly.
+    `named_null_fields` is for a SOURCE that names a field it may not carry.
+    Each name is included as an explicit null while a supplied value still
+    wins. The PROMOP row adapter uses it for the qualitative adequacy answers
+    (#5483, #621): an absent answer is Unknown, not the legacy False that means
+    "not adequate". Callers that do not pass it keep their legacy behaviour.
     """
     from trials.services.patient_info.patient_info import PatientInfo
     from trials.models import PreExistingConditionCategory

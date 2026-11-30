@@ -355,6 +355,11 @@ export interface TrialDetailResponse {
    *  Python matcher, so `not_eligible` really does arrive here
    *  (`TrialDetailSerializer.to_representation`). `null` without a patient. */
   matchingType?: MatchingType | null;
+  /** Present on the typed runtime response; the legacy detail serializer
+   *  leaves it empty. When set, it is authoritative for the host's
+   *  Missing Attributes panel. */
+  schema?: string;
+  attributesToFillIn?: AttributeToFillIn[];
   details: Record<string, TrialDetailField[]>;
   groupNames: GroupName[];
   /** Detail view only, and only with a patient. Null for a trial that gates on

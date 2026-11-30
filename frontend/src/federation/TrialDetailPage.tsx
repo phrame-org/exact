@@ -51,6 +51,14 @@ import { resolveEditor, toEditability } from "./editorResolver";
 import type { WritableFields } from "./writable";
 import type { ExplicitAnswerAdapter } from "./state";
 
+/** Qualitative adequacy answers (cb#5986) in either wire spelling. */
+const ADEQUACY_UFIELDS = new Set([
+  "hepaticAdequacyStatus",
+  "hepatic_adequacy_status",
+  "haematologicalAdequacyStatus",
+  "haematological_adequacy_status",
+]);
+
 /** Everything the two writing controls need, as plain values and callbacks.
  *
  *  The page never sees the `state` adapter itself: `TrialMatches` owns the
@@ -1168,10 +1176,25 @@ export function TrialDetailPage({
   const mismatchesShown = eligibility.some((f) => f.matchingType === "not_matched");
   // The trial asks for something the patient has not supplied. That is what
   // the host's Missing Attributes panel exists for; with nothing missing the
-  // affordance would open an empty list.
-  const hasMissingAttributes = eligibility.some(
-    (f) => f.matchingType === "unknown",
-  );
+  // affordance would open an empty list. cb#5986: a qualitative adequacy
+  // answer of No is an answered "unknown" verdict (`uvalue: false`), not a
+  // missing input, so the panel must stay shut for it. Only those two fields
+  // may be read this way — an empty list or a zero on another unknown row is
+  // still a value the patient has to enter.
+  const isAnsweredAdequacyNo = (f: TrialDetailField) =>
+    ADEQUACY_UFIELDS.has(f.ufield ?? "") && f.uvalue === false;
+  // The typed runtime already answers "what is still missing" and reports it
+  // with its schema; its rows carry `uvalue: null` by design, so the row
+  // heuristic cannot see an answered No there. Prefer the server list when it
+  // is the typed response; legacy responses keep the row-based fallback.
+  const typedFillIns =
+    data?.schema != null ? (data.attributesToFillIn ?? []) : null;
+  const hasMissingAttributes =
+    typedFillIns != null
+      ? typedFillIns.length > 0
+      : eligibility.some(
+          (f) => f.matchingType === "unknown" && !isAnsweredAdequacyNo(f),
+        );
   const registerTextId = useId();
 
   return (

@@ -73,8 +73,29 @@ def _languages_open(trial, patient_info):
     return language_verdict(required, held, asked) == 'unknown'
 
 
+def _answered_false(service, name):
+    meta = USER_TO_TRIAL_ATTRS_MAPPING.get(name, {})
+    return bool(meta.get('false_is_an_answer')) and not service.is_answer_missing(name)
+
+
+def answered_false_is_not_missing(names, patient_info):
+    """Drop `false_is_an_answer` attributes the patient already answered No.
+
+    cb#5986: the verdict for a required qualitative adequacy stays `unknown`
+    (POTENTIAL) when the answer is No, but No is a complete answer — it must
+    not be offered as a fill-in. Shared with the typed runtime and the backend,
+    which build their lists from verdicts rather than from this mapper.
+    """
+    if patient_info is None:
+        return list(names)
+    service = PatientInfoAttributes(patient_info)
+    return [name for name in names if not _answered_false(service, name)]
+
+
 class UserToTrialAttrsMapper:
     def potential_attrs_for_trial(self, trial, counts, patient_info=None):
+        service = PatientInfoAttributes(patient_info) if patient_info is not None else None
+
         def item(trial_attribute_name, user_attribute_name, trial_obj, cnt):
             # Emptiness is judged on the column matching reads; the label keeps the
             # config name (only languages_skills differs, see _trial_column).
@@ -83,6 +104,12 @@ class UserToTrialAttrsMapper:
                 return
             if (trial_attr_meta.get("false_is_not_a_restriction")
                     and getattr(trial_obj, value_attribute_name) is False):
+                return
+
+            # #5986: an explicit No is an answer, not a blank to fill in. The
+            # trial still stays POTENTIAL for matching; only the UI list drops
+            # the row. Matching/counts keep reading No as blank via is_attr_blank.
+            if service is not None and _answered_false(service, user_attribute_name):
                 return
 
             if value_attribute_name in TRIAL_ATTRS_JSON_AS_A_LIST:

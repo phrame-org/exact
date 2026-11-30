@@ -63,7 +63,8 @@ class TrialSerializer(serializers.ModelSerializer):
             result = evaluation.result_for(instance.pk)
             from trials.services.matching.typed_runtime import missing_attributes
             response.update(result.summary())
-            response['attributesToFillIn'] = missing_attributes(result, counts)
+            response['attributesToFillIn'] = missing_attributes(
+                result, counts, evaluation.patient_info)
             response['matchReasons'] = evaluation.explanations(instance.pk) if self.context.get('explain') else None
             # Presentation only; no legacy clinical status or missing-attr inference.
             locations = instance.sorted_locations_by_distance(
@@ -135,19 +136,31 @@ class TrialSerializer(serializers.ModelSerializer):
         # the omission are the same judgement.
         unmatched = self.context.get('unmatched_trial_ids') or frozenset()
         not_eligible = patient_info is not None and instance.id in unmatched
-        response['matchingType'] = (
-            'not_eligible'
-            if not_eligible
-            else ('eligible' if not attrs_to_fill_in else 'potential')
-        )
-
-        # And the score that goes with that verdict. `match_score` here is the
-        # SQL annotation counting which criteria could be EVALUATED; it never
-        # compares values, so a trial the patient conflicts with still scores
-        # 100. `0`, not `null`: `match_score_and_status` returns the pair
-        # `(0, 'not_eligible')` unconditionally, and it is what the detail
-        # endpoint sends for the same trial.
+        # Use the matcher's authoritative 3-state verdict, as CB does (#4814):
+        # an empty fill-in list is a completeness signal, not a verdict. After
+        # cb#5986 a required adequacy answered No is a complete answer with an
+        # `unknown` verdict, so the old "empty list means eligible" heuristic
+        # painted the card eligible while the detail said potential.
         if not_eligible:
+            matching_type = 'not_eligible'
+        elif patient_info is not None:
+            matching_type = instance.matching_type(patient_info)
+        else:
+            matching_type = None
+        response['matchingType'] = matching_type
+        # KNOWN RESIDUAL (#4832): the badge now agrees with the detail matcher,
+        # but `attributesToFillIn` and eligible-tab membership still follow the
+        # SQL potential-count. A potential-badged row can therefore sit inside
+        # the SQL-filtered eligible tab with an empty fill-in list; reconciling
+        # that needs the count to mirror the matcher verdict.
+
+        # And the score that goes with the FINAL verdict, not just the saved-ids
+        # set: the matcher can return not_eligible for a trial the prefilter
+        # kept (e.g. an incomplete therapy history), and a positive
+        # rendered-criteria score beside that badge would contradict it. `0`,
+        # not `null`: `match_score_and_status` returns `(0, 'not_eligible')`
+        # unconditionally, and it is what the detail endpoint sends.
+        if matching_type == 'not_eligible':
             response['matchScore'] = 0
 
         if self.context.get('explain') and patient_info:
@@ -236,7 +249,9 @@ class TrialDetailsSerializer(serializers.ModelSerializer):
             response.update(result.summary())
             response['details'] = presentation['details']
             response['groupNames'] = presentation['group_names']
-            response['attributesToFillIn'] = missing_attributes(result, self.context.get('counts') or {})
+            response['attributesToFillIn'] = missing_attributes(
+                result, self.context.get('counts') or {},
+                getattr(evaluation, 'patient_info', None))
             response['goodnessScore'] = getattr(instance, 'goodness_score', None)
             response['matchReasons'] = evaluation.explanations(instance.pk) if self.context.get('explain') else None
             return response

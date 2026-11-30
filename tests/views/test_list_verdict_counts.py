@@ -73,6 +73,37 @@ def test_an_answered_attribute_keeps_the_list_row_eligible(authed_client):
 
 
 @pytest.mark.django_db
+def test_an_answered_adequacy_no_is_not_a_fill_in_and_not_eligible(authed_client):
+    """cb#5986: No is a complete answer with a POTENTIAL verdict.
+
+    The fill-in list is empty (there is nothing to ask), so the old
+    "empty list means eligible" badge heuristic painted the card eligible while
+    the detail matcher said potential. The badge must come from the verdict.
+    """
+    trial = TrialFactory(
+        disease='Multiple Myeloma',
+        hepatic_adequacy_required=True,
+        haematological_adequacy_required=True,
+    )
+
+    response = authed_client.post(
+        '/trials/match/',
+        {'patient_info': {
+            'disease': 'multiple myeloma',
+            'hepatic_adequacy_status': False,
+            'haematological_adequacy_status': False,
+        }},
+        format='json',
+    )
+
+    assert response.status_code == 200
+    row = _row(response, trial)
+    assert row['matchingType'] == 'potential'
+    assert row['attributesToFillIn'] == []
+    assert row['matchScore'] != 0
+
+
+@pytest.mark.django_db
 def test_a_patient_less_list_returns_no_missing_attributes(authed_client):
     """A list with no patient has no counts to compute, so the lazy context must
     answer `{}` rather than run the aggregate. The verdict itself is a separate,
@@ -106,3 +137,36 @@ def test_list_and_detail_agree_on_a_blank_patient_attribute(authed_client):
     assert detail_response.status_code == 200
     assert _row(list_response, trial)['matchingType'] == 'potential'
     assert detail_response.data['matchingType'] == 'potential'
+
+
+@pytest.mark.django_db
+def test_a_matcher_not_eligible_verdict_zeroes_the_rendered_score():
+    """The score follows the FINAL verdict, not only the saved-ids set.
+
+    The prefilter can keep a trial the aggregate matcher rejects (e.g. an
+    incomplete therapy history). A positive rendered-criteria score beside a
+    `not_eligible` badge would contradict it.
+    """
+    from trials.api.trials_serializers import TrialSerializer
+    from trials.services.patient_info.resolve import _build_in_memory
+
+    trial = TrialFactory(
+        disease='Multiple Myeloma',
+        ecog_performance_status_max=0,
+    )
+    patient = _build_in_memory({
+        'disease': 'multiple myeloma',
+        'ecog_performance_status': 2,
+    })
+    # Annotations the list queryset normally supplies.
+    trial.goodness_score = 80
+    trial.match_score = 50
+    trial.distance = None
+
+    data = TrialSerializer(
+        trial,
+        context={'patient_info': patient, 'search_type': 'all', 'counts': {}},
+    ).data
+
+    assert data['matchingType'] == 'not_eligible'
+    assert data['matchScore'] == 0

@@ -676,6 +676,21 @@ def normalize_promop_row(row: dict) -> dict:
     if 'sct_date' in row:
         row['stem_cell_transplant_date'] = row['sct_date']
 
+    # ── Qualitative adequacy answers (cb#5986) ─────────────────────────
+    # CB names the new physical columns `*_adequacy_answer` (migration 0460),
+    # while the retired `*_adequacy_status` columns keep the frozen lab-derived
+    # verdict for audit. A `SELECT pi.*` row therefore carries BOTH, and the
+    # stale name is a model field here, so without this it wins. The answer
+    # column wins even when NULL (an unanswered answer is Unknown, not the old
+    # lab verdict). The HTTP payload sends the answer under the plain field
+    # name and has no answer column, so it passes through untouched.
+    for _column, _field in (
+        ('hepatic_adequacy_answer', 'hepatic_adequacy_status'),
+        ('haematological_adequacy_answer', 'haematological_adequacy_status'),
+    ):
+        if _column in row:
+            row[_field] = row.pop(_column)
+
     # ── Viral status: the record stores the positive answer ─────────────
     # The trial text is "No Hepatitis B required", and that is what the row
     # asks; `no_hiv_status` is the negated view of `hiv_status`, not a column.
@@ -1002,9 +1017,10 @@ def normalize_promop_row(row: dict) -> dict:
     return row
 
 
-#: Fields a PROMOP record NAMES but has no column for. CB's
-#: `PromopMatchingSurface._provided_fields` lists the same two: a patient
-#: without the supporting labs is undecided, not "not adequate" (#5483, #621).
+#: Adequacy answers are PatientRecord columns since cb#5986 / promop#2957; a row
+#: that carries one supplies it (the supplied value wins over this default).
+#: Older rows/endpoints without the column read as an explicit Unknown rather
+#: than the legacy lab-derived False (#5483, #621).
 PROMOP_NAMED_NULL_FIELDS = ('hepatic_adequacy_status', 'haematological_adequacy_status')
 
 
@@ -1048,8 +1064,9 @@ def build_patient_info_from_promop_row(row: dict):
         cleaned[col] = val
 
     # _build_in_memory handles snake_case→PatientInfo + normalize_patient_info.
-    # The adequacy fields are named even though PROMOP has no column for them,
-    # so missing liver/blood labs stay unknown instead of becoming a refusal.
+    # The adequacy answers are record columns since promop#2957; naming them
+    # keeps an absent key an explicit Unknown instead of the legacy lab-derived
+    # False (belt-and-braces now that the payload default is None).
     patient = _build_in_memory(
         cleaned,
         named_null_fields=PROMOP_NAMED_NULL_FIELDS,

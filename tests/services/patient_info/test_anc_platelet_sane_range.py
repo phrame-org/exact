@@ -4,8 +4,9 @@ CB guards the ANC and platelet min/max comparison with a canonical cells/µL
 band, so a trial threshold still stored on the old scale is treated as "no
 constraint" rather than compared on the wrong scale. The band and the guard
 were closed as EXACT #380, but were absent from the audited baseline; these
-tests pin the restoration and its interaction with the trial-aware adequacy
-port from #630.
+tests pin the restoration. The trial-aware adequacy pass those tests also
+covered was removed in cb#5986: adequacy is a qualitative patient answer now,
+not a lab verdict.
 
 WBC is deliberately NOT guarded here: EXACT compares WBC on cells/L while CB's
 band is cells/µL, so a host on CB's contract injects both through
@@ -143,34 +144,6 @@ def test_mixed_valid_and_invalid_bounds_use_only_the_valid_one():
     # Same pair, but the patient misses the valid minimum.
     low = _patient(**_readings(absolute_neutrophile_count=1200))
     assert not _in_pool(trial, low)
-
-
-@pytest.mark.django_db
-@override_settings(EXACT_OMOP_THERAPY=False, EXACT_OMOP_LANGUAGES=False)
-@pytest.mark.parametrize('fields', [
-    {'absolute_neutrophile_count_min': 1_000_000},
-    {'absolute_neutrophile_count_max': 0},
-    {'platelet_count_min': 2_500_000},
-    {'platelet_count_max': 400},
-])
-def test_trial_aware_adequacy_ignores_an_old_scale_bound(fields):
-    """#630's adequacy pass reads the same sane_range metadata."""
-    patient = _patient(**_readings())
-    trial = Trial.objects.create(disease=MM, haematological_adequacy_required=True, **fields)
-    assert UserToTrialAttrMatcher(trial, patient).attr_match_status(
-        'haematological_adequacy_status') == 'matched'
-    assert _in_pool(trial, patient)
-
-
-@pytest.mark.django_db
-@override_settings(EXACT_OMOP_THERAPY=False, EXACT_OMOP_LANGUAGES=False)
-def test_adequacy_still_rejects_a_genuinely_low_reading():
-    """The guard must not swallow in-band limits or the defaults."""
-    patient = _patient(**_readings(absolute_neutrophile_count=800))
-    trial = Trial.objects.create(disease=MM, haematological_adequacy_required=True)
-    assert UserToTrialAttrMatcher(trial, patient).attr_match_status(
-        'haematological_adequacy_status') == 'not_matched'
-    assert not _in_pool(trial, patient)
 
 
 @pytest.mark.django_db

@@ -55,9 +55,16 @@ class TrialResult:
     score: int | None
     attributes: tuple[AttributeResult, ...]
     criteria: tuple[CriterionResult, ...]
+    #: Unknown verdicts that still need input. Populated by RequestEvaluation
+    #: from its patient snapshot: an explicit qualitative No is unknown for the
+    #: verdict but is NOT missing (cb#5986). None on a hand-built result, where
+    #: `missing_attributes` falls back to the verdict filter.
+    actionable_missing: tuple[str, ...] | None = None
 
     @property
     def missing_attributes(self):
+        if self.actionable_missing is not None:
+            return self.actionable_missing
         return tuple(item.attribute for item in self.attributes if item.status == 'patient_unknown')
 
     @property
@@ -165,6 +172,10 @@ class RequestEvaluation:
             self.patient_info = deepcopy(patient_info)
         except Exception as error:
             raise ContractError('patient_snapshot') from error
+        from .user_to_trial_attrs_mapper import answered_false_is_not_missing
+        adequacy = ('hepatic_adequacy_status', 'haematological_adequacy_status')
+        self._answered_adequacy = frozenset(adequacy) - frozenset(
+            answered_false_is_not_missing(adequacy, self.patient_info))
         self._batch_reader = batch_reader
         self._max_trials = max_trials
         self._groups = _groups()
@@ -309,7 +320,10 @@ class RequestEvaluation:
             score = int(100 * sum(item.status in ('satisfied', 'unconstrained') for item in attributes)
                         / len(attributes)) if attributes else 0
             status = 'potential' if any(item.status == 'patient_unknown' for item in attributes) else 'eligible'
-        return TrialResult(trial.pk, self.context_id, status, score, tuple(attributes), tuple(fields.values()))
+        unknown = tuple(item.attribute for item in attributes if item.status == 'patient_unknown')
+        actionable = tuple(name for name in unknown if name not in self._answered_adequacy)
+        return TrialResult(trial.pk, self.context_id, status, score, tuple(attributes),
+                           tuple(fields.values()), actionable_missing=actionable)
 
 
 class EvaluatedTrials:

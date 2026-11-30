@@ -23,10 +23,38 @@ the queryset's own defaults, so a host that hasn't populated them yet still gets
 a well-defined (uniform) score rather than a crash.
 """
 from __future__ import annotations
+import inspect
+
 from django.conf import settings
 from django.db.models import QuerySet
 
 from exact_matching import __version__
+
+
+def _has_qualitative_answers(patient_info):
+    """Whether the host's schema stores the answers (cb#5986), not lab verdicts.
+
+    Pre-0460 CB models keep `BooleanField(default=False)` for these names, so a
+    counts-only fallback must not read that lab verdict as an answered No.
+    """
+    try:
+        field = patient_info.__class__._meta.get_field('hepatic_adequacy_status')
+    except Exception:
+        return False
+    return getattr(field, 'default', object()) is None
+
+
+def _accepts_patient_info(method):
+    """Whether a host's `Trial.attrs_to_fill_in` takes the cb#6025 argument."""
+    try:
+        parameters = inspect.signature(method).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        parameter.name == 'patient_info'
+        or parameter.kind is inspect.Parameter.VAR_KEYWORD
+        for parameter in parameters
+    )
 
 #: goodness-score weight fields read off `prefs`, in the queryset's positional order.
 _WEIGHT_FIELDS = (
@@ -101,17 +129,25 @@ class ExactMatcher:
     def attrs_to_fill_in(self, trial, patient, counts: dict):
         if self._evaluation is not None:
             self._require_patient_binding(patient)
-            return list(self._evaluation.evaluate([trial])[0].missing_attributes)
-        # Off the OMOP path the call stays exactly what it was: CB's
-        # Trial.attrs_to_fill_in(self, counts) takes no patient_info, so passing
-        # one would raise TypeError in a CB host. Consequence: via this backend,
-        # the legacy path does not narrow "languages" by verdict; EXACT's own views
-        # pass the patient to Trial.attrs_to_fill_in directly (#605).
-        from exact_matching.omop.languages_match_profile import omop_languages_enabled
-        if not omop_languages_enabled():
-            return trial.attrs_to_fill_in(counts)
+            result = self._evaluation.evaluate([trial])[0]
+            # The result records the actionable set against the evaluation's
+            # patient snapshot, so an answer cleared on the live source after
+            # evaluation cannot re-open the question.
+            return list(result.missing_attributes)
+        # CB's Trial.attrs_to_fill_in grew the optional patient_info in cb#6025
+        # (an answered qualitative adequacy No is not a fill-in). CB `dev` has
+        # it; CB `promop` (and any host older than cb#6025) still takes counts
+        # only, so pass the patient only when the signature accepts it.
         patient_info = patient.as_patient_info() if patient is not None else None
-        return trial.attrs_to_fill_in(counts, patient_info=patient_info)
+        if _accepts_patient_info(trial.attrs_to_fill_in):
+            return trial.attrs_to_fill_in(counts, patient_info=patient_info)
+        # A counts-only host cannot see the answer, so drop the keys whose
+        # qualitative answer is already No (cb#5986); Unknown stays a question.
+        if patient_info is not None and _has_qualitative_answers(patient_info):
+            from exact_matching.user_to_trial_attrs_mapper import answered_false_is_not_missing
+            keep = set(answered_false_is_not_missing(list(counts), patient_info))
+            counts = {name: value for name, value in counts.items() if name in keep}
+        return trial.attrs_to_fill_in(counts)
 
     def high_risk_breakdown(self, trial, patient):
         if self._evaluation is not None:

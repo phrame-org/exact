@@ -1,13 +1,9 @@
-"""A PROMOP record names the adequacy verdicts but has no column for them (#621).
+"""Hepatic/haematological adequacy answers on the PROMOP and inline paths.
 
-CB's `PromopMatchingSurface._provided_fields` names hepatic and haematological
-adequacy, so a patient without the supporting labs is UNDECIDED rather than
-"not adequate". EXACT's PROMOP adapter dropped the nulls before provenance was
-captured and then derived False, which reaches `not_matched` and removes the
-trial from the patient's results.
-
-The inline payload keeps its legacy behaviour: there, an unnamed aggregate is
-still False, and only a caller that states null gets unknown (#5483).
+Since cb#5986 they are qualitative Yes/No/Unknown patient facts, never derived
+from the labs. A missing answer is Unknown: a trial requiring adequacy stays
+POTENTIAL instead of the old lab-derived False that reached `not_matched` and
+removed it from the patient's results (#5483, #621).
 """
 import pytest
 from django.test import override_settings
@@ -51,29 +47,57 @@ def test_missing_labs_read_unknown_on_the_promop_path(attr):
     assert attr in patient._provided_fields
 
 
+@pytest.mark.parametrize('attr,retired', [
+    ('hepatic_adequacy_status', True),
+    ('haematological_adequacy_status', False),
+])
+@pytest.mark.parametrize('answer', [True, False, None])
+def test_the_answer_column_wins_over_the_retired_lab_verdict(attr, retired, answer):
+    """cb#5986/promop#2957: `SELECT pi.*` carries BOTH columns.
+
+    The retired `<field>_adequacy_status` keeps the frozen lab-derived verdict;
+    the answer lives in `<field>_adequacy_answer`. The row adapter must take the
+    answer (even NULL = Unknown) and drop the stale one.
+    """
+    answer_column = {
+        'hepatic_adequacy_status': 'hepatic_adequacy_answer',
+        'haematological_adequacy_status': 'haematological_adequacy_answer',
+    }[attr]
+    patient = build_patient_info_from_promop_row({
+        'disease': MM,
+        attr: retired,
+        answer_column: answer,
+    })
+    assert getattr(patient, attr) is answer
+
+
 @pytest.mark.parametrize('attr,labs', [
     ('hepatic_adequacy_status', HEPATIC_LABS),
     ('haematological_adequacy_status', HAEM_LABS),
 ])
-def test_supplied_labs_still_produce_a_definite_verdict(attr, labs):
-    patient = build_patient_info_from_promop_row({'disease': MM, **labs})
+def test_supplied_answer_wins_and_labs_do_not_decide(attr, labs):
+    patient = build_patient_info_from_promop_row({'disease': MM, attr: True, **labs})
     assert getattr(patient, attr) is True
+
+    patient = build_patient_info_from_promop_row({'disease': MM, **labs})
+    assert getattr(patient, attr) is None
 
 
 @pytest.mark.parametrize('attr,labs', [
     ('hepatic_adequacy_status', dict(HEPATIC_LABS, liver_enzyme_levels_ast=120)),
     ('haematological_adequacy_status', {**HAEM_LABS, 'platelet_count': 50000}),
 ])
-def test_abnormal_labs_are_a_definite_negative_even_on_promop(attr, labs):
+def test_abnormal_labs_do_not_decide_the_answer(attr, labs):
     patient = build_patient_info_from_promop_row({'disease': MM, **labs})
+    assert getattr(patient, attr) is None, 'labs must not turn the answer into No'
+    patient = build_patient_info_from_promop_row({'disease': MM, attr: False, **labs})
     assert getattr(patient, attr) is False
 
 
-def test_inline_payload_without_the_aggregate_keeps_legacy_false():
-    """Only the PROMOP source names the field; inline does not (#5483)."""
+def test_inline_payload_without_the_answer_is_unknown():
     patient = _build_in_memory({'disease': MM})
-    assert patient.hepatic_adequacy_status is False
-    assert patient.haematological_adequacy_status is False
+    assert patient.hepatic_adequacy_status is None
+    assert patient.haematological_adequacy_status is None
 
 
 def test_inline_payload_can_still_name_unknown_explicitly():
@@ -99,14 +123,13 @@ def test_missing_labs_keep_a_requiring_trial_potential(attr, required_field):
 
 @pytest.mark.django_db
 @override_settings(EXACT_OMOP_THERAPY=False, EXACT_OMOP_LANGUAGES=False)
-def test_inline_missing_labs_still_reject_a_requiring_trial():
-    """Guard the legacy contract: only the PROMOP source becomes undecided."""
+def test_inline_unknown_keeps_a_requiring_trial_potential():
     patient = _build_in_memory({'disease': MM})
     trial = Trial.objects.create(disease=MM, haematological_adequacy_required=True)
     assert UserToTrialAttrMatcher(trial, patient).attr_match_status(
-        'haematological_adequacy_status') == 'not_matched'
+        'haematological_adequacy_status') == 'unknown'
     pool, _ = Trial.objects.filter_by_patient_info(patient)
-    assert not pool.filter(pk=trial.pk).exists()
+    assert pool.filter(pk=trial.pk).exists()
 
 
 @pytest.mark.django_db
