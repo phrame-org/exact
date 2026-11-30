@@ -116,14 +116,11 @@ class ExactMatcher:
     def attrs_to_fill_in(self, trial, patient, counts: dict):
         if self._evaluation is not None:
             self._require_patient_binding(patient)
-            from exact_matching.user_to_trial_attrs_mapper import answered_false_is_not_missing
             result = self._evaluation.evaluate([trial])[0]
-            # The evaluation snapshot, not the live source: an answer that was
-            # No when this request evaluated the trial may have been cleared on
-            # the source since, and the serializer already filters against the
-            # snapshot.
-            return list(answered_false_is_not_missing(
-                result.missing_attributes, self._evaluation.patient_info))
+            # The result records the actionable set against the evaluation's
+            # patient snapshot, so an answer cleared on the live source after
+            # evaluation cannot re-open the question.
+            return list(result.missing_attributes)
         # CB's Trial.attrs_to_fill_in grew the optional patient_info in cb#6025
         # (an answered qualitative adequacy No is not a fill-in). CB `dev` has
         # it; CB `promop` (and any host older than cb#6025) still takes counts
@@ -131,6 +128,12 @@ class ExactMatcher:
         patient_info = patient.as_patient_info() if patient is not None else None
         if _accepts_patient_info(trial.attrs_to_fill_in):
             return trial.attrs_to_fill_in(counts, patient_info=patient_info)
+        # A counts-only host cannot see the answer, so drop the keys whose
+        # qualitative answer is already No (cb#5986); Unknown stays a question.
+        if patient_info is not None:
+            from exact_matching.user_to_trial_attrs_mapper import answered_false_is_not_missing
+            keep = set(answered_false_is_not_missing(list(counts), patient_info))
+            counts = {name: value for name, value in counts.items() if name in keep}
         return trial.attrs_to_fill_in(counts)
 
     def high_risk_breakdown(self, trial, patient):

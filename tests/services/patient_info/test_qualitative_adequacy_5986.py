@@ -180,22 +180,39 @@ def test_the_legacy_backend_passes_the_patient_to_the_fill_in_filter():
 
 
 def test_the_legacy_backend_tolerates_a_counts_only_host():
-    """CB `promop` still defines `attrs_to_fill_in(self, counts)`."""
+    """CB `promop` still defines `attrs_to_fill_in(self, counts)`.
+
+    Without the patient argument the host cannot filter, so the backend drops
+    the answered-No key from the counts it hands over; Unknown stays.
+    """
     from exact_matching.backend import ExactMatcher
 
     seen = {}
+    patient = _build_in_memory({
+        'disease': MM,
+        'hepatic_adequacy_status': False,
+        'haematological_adequacy_status': None,
+    })
 
     class _Patient:
         def as_patient_info(self):
-            return _build_in_memory({'disease': MM})
+            return patient
 
     class _Trial:
         def attrs_to_fill_in(self, counts):
             seen['counts'] = counts
             return []
 
-    assert ExactMatcher().attrs_to_fill_in(_Trial(), _Patient(), {'x': 1}) == []
-    assert seen['counts'] == {'x': 1}
+    counts = {
+        'hepatic_adequacy_status': 1,
+        'haematological_adequacy_status': 1,
+        'patient_age': 2,
+    }
+    assert ExactMatcher().attrs_to_fill_in(_Trial(), _Patient(), counts) == []
+    assert seen['counts'] == {
+        'haematological_adequacy_status': 1,
+        'patient_age': 2,
+    }
 
 
 def test_the_typed_backend_filters_against_the_evaluation_snapshot():
@@ -218,7 +235,8 @@ def test_the_typed_backend_filters_against_the_evaluation_snapshot():
             return patient_info is live
 
         def evaluate(self, trials):
-            return [SimpleNamespace(missing_attributes=('hepatic_adequacy_status',))]
+            # RequestEvaluation records the actionable set against the snapshot.
+            return [SimpleNamespace(missing_attributes=())]
 
     assert ExactMatcher(evaluation=_Evaluation()).attrs_to_fill_in(
         object(), _Patient(), {}) == []

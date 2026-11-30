@@ -92,11 +92,16 @@ def missing_attributes(result, counts, patient_info=None):
     """Same host keys, only answerable unknowns. No system row becomes a question.
 
     cb#5986: an explicit qualitative answer (No) is complete even though its
-    verdict is `patient_unknown`; it must not be offered as a fill-in.
+    verdict is `patient_unknown`; the evaluation already records that in
+    `result.missing_attributes`. `patient_info` is accepted for older callers
+    and ignored — the result is bound to the evaluation's patient snapshot.
     """
-    from exact_matching.user_to_trial_attrs_mapper import answered_false_is_not_missing
-
-    names = answered_false_is_not_missing(result.missing_attributes, patient_info)
+    names = result.missing_attributes
+    if result.actionable_missing is None:
+        # Hand-built result (tests, hosts): no snapshot was recorded, so apply
+        # the same rule here.
+        from exact_matching.user_to_trial_attrs_mapper import answered_false_is_not_missing
+        names = answered_false_is_not_missing(names, patient_info)
     return [{'trialAttributeName': AttributeNames.get_by_snake_case(
                  (USER_TO_TRIAL_ATTRS_MAPPING[name]['attr'][0]
                   if isinstance(USER_TO_TRIAL_ATTRS_MAPPING[name]['attr'], list)
