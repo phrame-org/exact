@@ -209,6 +209,14 @@ export function controlFor(
   // number box into a select would start sending "3" where the column had
   // been getting 3. A picker there may well be the better control; it is a
   // different change from this one.
+  // A boolean COLUMN never reaches this fallback: `kindControl` answers it
+  // above, and a row cannot downgrade a descriptor's kind. That matters for
+  // the tri-state rows (#788), whose `utype: "tri_boolean"` options name the
+  // three ANSWERS with string values ('true'/'false'/''): a select would
+  // submit those strings into a boolean column, while the boolean control
+  // coerces them back to a real boolean (or null). Descriptor OPTIONS still
+  // win for a boolean field (the "options posing as yes/no" refusal in the
+  // negated dialog depends on it), which is why this is not an early return.
   if (fromKind === "text" && optionsOf(row).length > 0) {
     // `entry.multiple` is the descriptor's statement about the column's
     // shape and outranks the row's guess at the widget. PROMOP cannot emit

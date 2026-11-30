@@ -75,7 +75,7 @@ def test_the_legacy_row_does_not_repeat_the_trial_side_as_tri_state(attr, requir
     assert row['options'] is None
 
 
-def _typed_rows(patient):
+def _typed_payload(patient):
     trial = TrialFactory(disease='Multiple Myeloma')
 
     def load(identities):
@@ -84,9 +84,11 @@ def _typed_rows(patient):
 
     evaluation = RequestEvaluation(context(), [], patient, load)
     evaluation.evaluate([trial])
-    payload = typed_details(evaluation, trial)
-    return {row['ufield']: row
-            for row in payload['details']['trialEligibilityAttributes']}
+    return typed_details(evaluation, trial)['details']['trialEligibilityAttributes']
+
+
+def _typed_rows(patient):
+    return {row['ufield']: row for row in _typed_payload(patient)}
 
 
 @pytest.mark.parametrize('attr, required_field', ROWS)
@@ -98,6 +100,11 @@ def test_the_typed_row_names_the_three_answers(attr, required_field, answer):
     assert row['utype'] == 'tri_boolean'
     assert [option['label'] for option in row['uoptions']] == LABELS
     assert row['uvalue'] is answer
+    # Exactly the two qualitative answers, not every row: the type is a
+    # vocabulary for three ANSWERS, and no other row has a third one.
+    assert {item['ufield'] for item in _typed_payload(PatientInfo(disease=MM))
+            if item['utype'] == 'tri_boolean'} == {
+        'hepaticAdequacyStatus', 'haematologicalAdequacyStatus'}
 
 
 @pytest.mark.parametrize('answer', STATES)

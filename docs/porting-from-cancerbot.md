@@ -136,6 +136,13 @@ These already differ from CB on purpose. Leave them; do not try to re-sync them 
 - `expand_receptor_values()` for ER/PR/HR (EXACT only).
 - Parent-stage regex matching (EXACT only).
 - DB routing / read-only trials DB / OMOP fields (EXACT only).
+- **`tri_boolean` coverage (#788).** CB presents roughly forty patient answers
+  with CB's `tri_boolean` type and Yes/No/Unknown options (its
+  `TRI_BOOLEAN_FIELDS`); EXACT presents two of them —
+  `hepaticAdequacyStatus` / `haematologicalAdequacyStatus` — and the rest as
+  plain `boolean`. Those two are ported as-is (the row carries the type, the
+  options and the nullable `uvalue`); widening the vocabulary to the remaining
+  answers is separate presentation work, not matching drift.
 - **Patient language pairs are built by EXACT** (`trials/services/omop/patient_languages.py`,
   no CB counterpart on purpose). An exception to golden rule 5: PROMOP serves
   `english_*`/`spanish_*` capability booleans and EXACT turns them into

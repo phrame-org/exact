@@ -101,6 +101,18 @@ describe("choosing the control", () => {
     expect(controlFor(entry({ value_kind: "quantity" }))).toBe("text");
     expect(controlFor(entry())).toBe("text");
   });
+
+  it("keeps a boolean column boolean when the ROW names three answers", () => {
+    // The tri-state rows (#788) carry Yes/No/Unknown options whose VALUES are
+    // strings ('true'/'false'/''), because they name the answers. The row's
+    // list must not turn a boolean column into a select that would submit
+    // those strings; the boolean control coerces them back to a real boolean
+    // (or null), so the type is presentation only.
+    expect(controlFor(
+      entry({ value_kind: "boolean" }),
+      { type: "tri_boolean", options: [{ value: "true", label: "Yes" }] },
+    )).toBe("boolean");
+  });
 });
 
 describe("deciding whether a row may be edited", () => {
