@@ -88,15 +88,22 @@ def attribute_counts(trials, evaluation):
     return dict(Counter(attr for row in trials for attr in evaluation.result_for(row.pk).missing_attributes))
 
 
-def missing_attributes(result, counts):
-    """Same host keys, only answerable unknowns. No system row becomes a question."""
+def missing_attributes(result, counts, patient_info=None):
+    """Same host keys, only answerable unknowns. No system row becomes a question.
+
+    cb#5986: an explicit qualitative answer (No) is complete even though its
+    verdict is `patient_unknown`; it must not be offered as a fill-in.
+    """
+    from exact_matching.user_to_trial_attrs_mapper import answered_false_is_not_missing
+
+    names = answered_false_is_not_missing(result.missing_attributes, patient_info)
     return [{'trialAttributeName': AttributeNames.get_by_snake_case(
                  (USER_TO_TRIAL_ATTRS_MAPPING[name]['attr'][0]
                   if isinstance(USER_TO_TRIAL_ATTRS_MAPPING[name]['attr'], list)
                   else USER_TO_TRIAL_ATTRS_MAPPING[name]['attr'])),
              'userAttributeName': AttributeNames.get_by_snake_case(name),
              'userAttributeTitle': AttributeNames.humanize(AttributeNames.get_by_snake_case(name)),
-             'count': counts.get(name, 0)} for name in result.missing_attributes]
+             'count': counts.get(name, 0)} for name in names]
 
 
 def details(evaluation, trial, template=None):

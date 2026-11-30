@@ -1168,9 +1168,13 @@ export function TrialDetailPage({
   const mismatchesShown = eligibility.some((f) => f.matchingType === "not_matched");
   // The trial asks for something the patient has not supplied. That is what
   // the host's Missing Attributes panel exists for; with nothing missing the
-  // affordance would open an empty list.
+  // affordance would open an empty list. cb#5986: a qualitative adequacy
+  // answer of No is an answered "unknown" verdict (`uvalue: false`), not a
+  // missing input, so the panel must stay shut for it.
   const hasMissingAttributes = eligibility.some(
-    (f) => f.matchingType === "unknown",
+    (f) =>
+      f.matchingType === "unknown" &&
+      (f.uvalue === null || f.uvalue === undefined),
   );
   const registerTextId = useId();
 

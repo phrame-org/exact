@@ -269,8 +269,9 @@ def test_non_ascii_digits_are_not_concept_ids(value):
 
 @pytest.mark.parametrize('flag', [False, True])
 def test_backend_passes_the_patient_and_tolerates_none(settings, flag):
-    # Off the OMOP path the host call is unchanged (CB's attrs_to_fill_in takes no
-    # patient_info); on it, the patient is passed and a missing one is tolerated.
+    # Both paths pass patient_info now: CB's Trial.attrs_to_fill_in gained the
+    # optional argument in cb#6025 so a host can drop an answered adequacy No.
+    # A missing patient is tolerated.
     from exact_matching.backend import ExactMatcher
     settings.EXACT_OMOP_LANGUAGES = flag
     trial = _trial('speak__en')
@@ -282,4 +283,4 @@ def test_backend_passes_the_patient_and_tolerates_none(settings, flag):
             return None
     ExactMatcher().attrs_to_fill_in(trial, _Patient(), {'languages_skills': 1})
     ExactMatcher().attrs_to_fill_in(trial, None, {'languages_skills': 1})
-    assert seen == ([True] if flag else [])
+    assert seen == [True]

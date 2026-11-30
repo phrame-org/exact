@@ -132,3 +132,48 @@ def test_an_answered_no_does_not_raise_the_profile_completeness_twice():
     assert attributes.is_answer_missing('hepatic_adequacy_status') is False
     assert attributes.is_answer_missing('haematological_adequacy_status') is False
     assert attributes.is_attr_blank('hepatic_adequacy_status') is True
+
+
+def test_the_typed_missing_attribute_list_drops_an_answered_no():
+    """The typed runtime builds its list from verdicts, not from the mapper."""
+    from exact_matching.request_evaluation import AttributeResult, TrialResult
+    from trials.services.matching.typed_runtime import missing_attributes
+
+    patient = _build_in_memory({
+        'disease': MM,
+        'hepatic_adequacy_status': False,
+        'haematological_adequacy_status': None,
+    })
+    result = TrialResult(
+        trial_id=1, context_id='ctx', status='potential', score=None,
+        attributes=(
+            AttributeResult('hepatic_adequacy_status', 'patient_unknown'),
+            AttributeResult('haematological_adequacy_status', 'patient_unknown'),
+        ),
+        criteria=(),
+    )
+
+    names = {item['userAttributeName'] for item in missing_attributes(result, {}, patient)}
+
+    assert 'hepaticAdequacyStatus' not in names
+    assert 'haematologicalAdequacyStatus' in names
+
+
+def test_the_legacy_backend_passes_the_patient_to_the_fill_in_filter():
+    """The published backend must not re-ask an answered No (#605, cb#6025)."""
+    from exact_matching.backend import ExactMatcher
+
+    patient_info = _build_in_memory({'disease': MM, 'hepatic_adequacy_status': False})
+    seen = {}
+
+    class _Patient:
+        def as_patient_info(self):
+            return patient_info
+
+    class _Trial:
+        def attrs_to_fill_in(self, counts, patient_info=None):
+            seen['patient'] = patient_info
+            return []
+
+    assert ExactMatcher().attrs_to_fill_in(_Trial(), _Patient(), {}) == []
+    assert seen['patient'] is patient_info

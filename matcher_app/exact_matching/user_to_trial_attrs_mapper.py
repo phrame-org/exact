@@ -73,6 +73,26 @@ def _languages_open(trial, patient_info):
     return language_verdict(required, held, asked) == 'unknown'
 
 
+def answered_false_is_not_missing(names, patient_info):
+    """Drop `false_is_an_answer` attributes the patient already answered No.
+
+    cb#5986: the verdict for a required qualitative adequacy stays `unknown`
+    (POTENTIAL) when the answer is No, but No is a complete answer — it must
+    not be offered as a fill-in. Shared with the typed runtime and the backend,
+    which build their lists from verdicts rather than from this mapper.
+    """
+    if patient_info is None:
+        return list(names)
+    service = PatientInfoAttributes(patient_info)
+    kept = []
+    for name in names:
+        meta = USER_TO_TRIAL_ATTRS_MAPPING.get(name, {})
+        if meta.get('false_is_an_answer') and not service.is_answer_missing(name):
+            continue
+        kept.append(name)
+    return kept
+
+
 class UserToTrialAttrsMapper:
     def potential_attrs_for_trial(self, trial, counts, patient_info=None):
         service = PatientInfoAttributes(patient_info) if patient_info is not None else None

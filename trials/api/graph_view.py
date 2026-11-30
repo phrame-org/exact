@@ -163,7 +163,7 @@ class TrialsGraphViewSet(TrialsViewSet):
                 from trials.services.matching.typed_runtime import details, missing_attributes
                 result = evaluation.result_for(trial.pk)
                 node.update(result.summary())
-                node['attributesToFillIn'] = missing_attributes(result, counts)
+                node['attributesToFillIn'] = missing_attributes(result, counts, patient_info)
                 node['match'] = _bucket_by_matching_type(details(evaluation, trial)['details'])
                 trial_nodes.append(node)
                 continue

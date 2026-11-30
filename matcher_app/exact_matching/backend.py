@@ -101,15 +101,14 @@ class ExactMatcher:
     def attrs_to_fill_in(self, trial, patient, counts: dict):
         if self._evaluation is not None:
             self._require_patient_binding(patient)
-            return list(self._evaluation.evaluate([trial])[0].missing_attributes)
-        # Off the OMOP path the call stays exactly what it was: CB's
-        # Trial.attrs_to_fill_in(self, counts) takes no patient_info, so passing
-        # one would raise TypeError in a CB host. Consequence: via this backend,
-        # the legacy path does not narrow "languages" by verdict; EXACT's own views
-        # pass the patient to Trial.attrs_to_fill_in directly (#605).
-        from exact_matching.omop.languages_match_profile import omop_languages_enabled
-        if not omop_languages_enabled():
-            return trial.attrs_to_fill_in(counts)
+            from exact_matching.user_to_trial_attrs_mapper import answered_false_is_not_missing
+            result = self._evaluation.evaluate([trial])[0]
+            return list(answered_false_is_not_missing(
+                result.missing_attributes,
+                patient.as_patient_info() if patient is not None else None))
+        # CB's Trial.attrs_to_fill_in grew the optional patient_info in cb#6025
+        # (an answered qualitative adequacy No is not a fill-in), so the legacy
+        # path can pass it too; the OMOP path already did (#605).
         patient_info = patient.as_patient_info() if patient is not None else None
         return trial.attrs_to_fill_in(counts, patient_info=patient_info)
 

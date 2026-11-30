@@ -92,6 +92,31 @@ describe("host-owned detail actions", () => {
     expect(onAuthorHighRiskMcl).toHaveBeenCalledWith(1);
   });
 
+  it("hides Missing attributes when the only unknown is an answered No", async () => {
+    // cb#5986: qualitative adequacy answered No keeps an `unknown` verdict but
+    // is a complete answer; the host panel would open an empty list.
+    const api = fakeApi();
+    api.setDetail(
+      detail([
+        row(),
+        row({
+          name: "hepaticAdequacyRequired",
+          label: "Hepatic Adequacy",
+          matchingType: "unknown",
+          uvalue: false,
+        }),
+      ]),
+    );
+    const onOpenMissingAttributes = vi.fn();
+    renderTrialMatches(api, { onOpenMissingAttributes });
+
+    await open();
+
+    expect(
+      screen.queryByRole("button", { name: "Missing attributes" }),
+    ).toBeNull();
+  });
+
   it("draws none of them without a callback", async () => {
     const api = fakeApi();
     api.setDetail(

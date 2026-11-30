@@ -73,6 +73,37 @@ def test_an_answered_attribute_keeps_the_list_row_eligible(authed_client):
 
 
 @pytest.mark.django_db
+def test_an_answered_adequacy_no_is_not_a_fill_in_and_not_eligible(authed_client):
+    """cb#5986: No is a complete answer with a POTENTIAL verdict.
+
+    The fill-in list is empty (there is nothing to ask), so the old
+    "empty list means eligible" badge heuristic painted the card eligible while
+    the detail matcher said potential. The badge must come from the verdict.
+    """
+    trial = TrialFactory(
+        disease='Multiple Myeloma',
+        hepatic_adequacy_required=True,
+        haematological_adequacy_required=True,
+    )
+
+    response = authed_client.post(
+        '/trials/match/',
+        {'patient_info': {
+            'disease': 'multiple myeloma',
+            'hepatic_adequacy_status': False,
+            'haematological_adequacy_status': False,
+        }},
+        format='json',
+    )
+
+    assert response.status_code == 200
+    row = _row(response, trial)
+    assert row['matchingType'] == 'potential'
+    assert row['attributesToFillIn'] == []
+    assert row['matchScore'] != 0
+
+
+@pytest.mark.django_db
 def test_a_patient_less_list_returns_no_missing_attributes(authed_client):
     """A list with no patient has no counts to compute, so the lazy context must
     answer `{}` rather than run the aggregate. The verdict itself is a separate,
