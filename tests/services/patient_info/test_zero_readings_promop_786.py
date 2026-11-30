@@ -108,3 +108,40 @@ def test_an_inline_payload_without_the_marker_keeps_the_legacy_reading():
 
     kept, _ = Trial.objects.filter_by_patient_info(patient)
     assert trial.id in set(kept.values_list('id', flat=True))
+
+
+@pytest.mark.parametrize('source, lab', [
+    ('anc_thousand_per_ul', 'absolute_neutrophile_count'),
+    ('platelet_count_thousand_per_ul', 'platelet_count'),
+    ('hemoglobin_g_dl', 'hemoglobin_level'),
+])
+@pytest.mark.parametrize('value', ['0.0', '0', '0.00', '-0'])
+def test_a_decimal_string_zero_is_the_same_reading(source, lab, value):
+    """The row is untyped JSON: PROMOP sends decimals as strings too.
+
+    The adapter parses those strings a few lines later, so the proof must not
+    depend on which spelling the wire used.
+    """
+    row = normalize_promop_row(dict(ROW, **{source: value}))
+
+    assert row['_confirmed_zero_readings'] == [lab]
+
+
+@pytest.mark.parametrize('value', ['', '  ', 'abc', 'nan', 'inf', True, []])
+def test_a_value_that_is_not_a_reading_proves_nothing(value):
+    row = normalize_promop_row(dict(ROW, hemoglobin_g_dl=value))
+
+    assert '_confirmed_zero_readings' not in row
+
+
+@pytest.mark.parametrize('edited', [[{}], 'anc_thousand_per_ul', {'a': 1}, 42])
+def test_malformed_edit_metadata_does_not_break_normalisation(edited):
+    """`user_edited_fields` is untyped JSON; a bad shape must not 500 the row.
+
+    The source column still decides on its own, so the malformed half cannot
+    suppress usable evidence either.
+    """
+    row = normalize_promop_row(dict(ROW, user_edited_fields=edited,
+                                    hemoglobin_g_dl=0))
+
+    assert row['_confirmed_zero_readings'] == ['hemoglobin_level']

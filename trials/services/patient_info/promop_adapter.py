@@ -627,10 +627,42 @@ PROMOP_ZERO_SOURCES = {
 
 
 def _is_measured_zero(value):
-    """True for a numeric 0 that arrived as a reading (never a JSON bool)."""
-    if isinstance(value, bool) or value is None:
+    """True for a zero that arrived as a reading, not "no value".
+
+    The row is untyped JSON: a canonical column routinely arrives as the decimal
+    STRING `"0.0"` (the adapter parses it a few lines later, which is why this
+    must too — otherwise the proof is lost for one wire spelling of the same
+    measurement). Booleans, blanks, non-finite and unparseable values are not
+    readings.
+    """
+    if value is None or isinstance(value, bool):
         return False
-    return isinstance(value, (int, float, Decimal)) and value == 0
+    if isinstance(value, (int, float, Decimal)):
+        return value == 0
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return False
+        try:
+            number = Decimal(text)
+        except (DecimalException, ValueError):
+            return False
+        return number.is_finite() and number == 0
+    return False
+
+
+def _edited_zero_fields(row):
+    """`user_edited_fields` as a set of field names, tolerating any shape.
+
+    It is untyped JSON on the row: a malformed value must not raise out of
+    `/normalize-promop-row/` (a 500 on a row whose labs are perfectly usable),
+    and a non-string entry cannot name a source column.
+    """
+    edited = row.get('user_edited_fields')
+    if isinstance(edited, str) or not isinstance(
+            edited, (list, tuple, set, frozenset)):
+        return frozenset()
+    return frozenset(name for name in edited if isinstance(name, str))
 
 
 def capture_confirmed_zero_readings(row):
@@ -641,7 +673,7 @@ def capture_confirmed_zero_readings(row):
     is a reading. A legacy seed zero has neither, so it stays Unknown and must
     not exclude a patient from an authored minimum.
     """
-    edited = set(row.get('user_edited_fields') or ())
+    edited = _edited_zero_fields(row)
     confirmed = set()
     for name, sources in PROMOP_ZERO_SOURCES.items():
         if edited & set(sources):
