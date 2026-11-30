@@ -37,8 +37,13 @@ creatinine fallback enables a fresh eGFR calculation. Both the server-side
 PROMOP builder and normalize-promop-row -> inline federation use this DTO
 boundary. Without a valid source eGFR, existing derivation still runs.
 Ordinary legacy inline payloads without those canonical renal-source columns
-retain their existing normalization behavior. No private/trusted marker is
-accepted from a client; source values remain ordinary untrusted clinical input.
+retain their existing normalization behavior. On this renal path no
+private/trusted marker is accepted from a client; source values remain ordinary
+untrusted clinical input. (The one provenance key a payload may carry,
+`_confirmed_zero_readings`, is scoped in
+[`porting-from-cancerbot.md`](porting-from-cancerbot.md) and proves only which
+stored zeros are answers — the same client already sends every clinical value
+itself, so it grants no visibility it did not have.)
 
 The preserved value is the **published** eGFR, which the direct
 `estimatedGlomerularFiltrationRateMin/Max` criteria read. The aggregate

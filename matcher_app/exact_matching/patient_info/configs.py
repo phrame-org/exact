@@ -999,6 +999,12 @@ USER_TO_TRIAL_ATTRS_MAPPING = {
     "absolute_neutrophile_count": {
         "type": "min_max_value",
         "searchable": True,
+        # #5986/#786: a measured 0 is a real (worst-case) reading, not "not
+        # entered". The retired adequacy filter used to hide this; with
+        # qualitative adequacy it no longer does, so an explicit ANC minimum
+        # must still exclude an agranulocytic 0 — once the host has proven the
+        # value is an answer (see `patient_info.zero_readings`).
+        "zero_is_a_reading": True,
         "attr": "absolute_neutrophile_count",
         "units_convertor": BaseConvertor,
         # Canonical is cells/µL (CB #4764), matching the model's CELLS/UL
@@ -1014,6 +1020,8 @@ USER_TO_TRIAL_ATTRS_MAPPING = {
     "platelet_count": {
         "type": "min_max_value",
         "searchable": True,
+        # #5986/#786: a measured 0 is a reading, not "not entered" (see ANC).
+        "zero_is_a_reading": True,
         "attr": "platelet_count",
         "units_convertor": BaseConvertor,
         # Canonical is cells/µL (CB #4764), matching the model's CELLS/UL
@@ -1091,6 +1099,8 @@ USER_TO_TRIAL_ATTRS_MAPPING = {
     "hemoglobin_level": {
         "type": "min_max_value",
         "searchable": True,
+        # #5986/#786: a measured 0 is a reading, not "not entered" (see ANC).
+        "zero_is_a_reading": True,
         "attr": "hemoglobin_level",
         "units_convertor": BaseConvertor,
         "default_unit": "g/dL",

@@ -614,6 +614,29 @@ def _marker_assessment(value, model_name, aliases=None):
     return ','.join(codes)
 
 
+def capture_confirmed_zero_readings(row):
+    """Which blood-count zeros in a PROMOP row are recorded answers (cb#5986).
+
+    The row-dict form of the package's `record_confirmed_zero_readings`: an
+    edit in `user_edited_fields`, or a populated PROMOP source column, proves
+    the zero is a reading. A legacy seed zero has neither, so it stays Unknown
+    and must not exclude a patient from an authored minimum.
+    """
+    from exact_matching.patient_info.zero_readings import (
+        PROMOP_ZERO_SOURCES, edited_field_names, is_measured_zero,
+    )
+
+    edited = edited_field_names(row.get('user_edited_fields'))
+    confirmed = set()
+    for name, sources in PROMOP_ZERO_SOURCES.items():
+        if edited & set(sources):
+            confirmed.add(name)
+            continue
+        if any(is_measured_zero(row.get(source)) for source in sources):
+            confirmed.add(name)
+    return frozenset(confirmed)
+
+
 def _normalize_canonical_labs(row):
     # These counts' populated legacy aliases can themselves be thousands/µL
     # (WBC, ANC) or were filled without the ×1000 (ALC). When the canonical
@@ -670,6 +693,15 @@ def normalize_promop_row(row: dict) -> dict:
         # body it is handed.
         if any(entry['available'] for entry in sources.values()):
             row['_negated_sources'] = sources
+
+    # Which zero blood counts are recorded answers (cb#5986, #786), captured
+    # before `_normalize_canonical_labs` below rewrites the target fields.
+    # Same idempotency rule as `_negated_sources`: a second pass keeps what the
+    # first one proved, and the federated host posts it back inline.
+    if '_confirmed_zero_readings' not in row:
+        confirmed_zeros = capture_confirmed_zero_readings(row)
+        if confirmed_zeros:
+            row['_confirmed_zero_readings'] = sorted(confirmed_zeros)
 
     # PROMOP owns the source name; translate before the DTO drops unknown keys.
     # Explicit null also wins over a stale internal alias supplied alongside it.
@@ -1038,6 +1070,8 @@ def build_patient_info_from_promop_row(row: dict):
     row = normalize_promop_row(row)
     # Recorded by `normalize_promop_row` before it popped the positive fields.
     negated_sources = row.pop('_negated_sources', None)
+    # Which zero blood counts the row proves are readings (cb#5986, #786).
+    confirmed_zero_readings = row.pop('_confirmed_zero_readings', None)
     # Language booleans -> legacy codes/asked and OMOP pairs BEFORE the None-stripping
     # below: an all-NULL row must still drop PROMOP's display string and, on the OMOP
     # path, become [] (asked about nothing), not vanish.
@@ -1071,6 +1105,7 @@ def build_patient_info_from_promop_row(row: dict):
         cleaned,
         named_null_fields=PROMOP_NAMED_NULL_FIELDS,
         negated_sources=negated_sources,
+        confirmed_zero_readings=confirmed_zero_readings,
     )
     # OMOP mode normalises the therapy line to its concept id for matching;
     # the reader-facing name travels beside it as `*_display`. It is not a

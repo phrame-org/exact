@@ -105,6 +105,21 @@ Keep it thin: an operations profile with the items above, two concrete profiles,
 - Authoring-level symmetry: trial fields (CB-authored) and patient concepts (consumer-supplied) must
   use the same OMOP leveling, especially for exclusions — an over-broad patient set can spuriously
   trigger `*_excluded`.
+- **A stored 0 is "not entered" unless the host proves it is a reading.** ANC, platelets and
+  haemoglobin carry `zero_is_a_reading` (cb#5986, EXACT #786), but the proof — CB's
+  `zero_is_confirmed_answer` over `user_confirmed_fields` / the PROMOP record — is host state, and
+  the package holds no record. CB's `_narrow_for_zero_readings` pre-filter is therefore **not**
+  ported; the package reads a marker the host sets on the patient (`_confirmed_zero_readings`,
+  see `exact_matching/patient_info/zero_readings.py`). EXACT's PROMOP row adapter derives it from a
+  populated source column or a `user_edited_fields` edit; an inline payload may name it, and its own
+  lab value cannot prove itself (the retired seed wrote the same 0). A host that has not adopted the
+  contract keeps the legacy behaviour, so this is not a port to "fix" by adding a second filter.
+  **CB must set this marker in the same change that deletes its pre-filter** — otherwise its
+  confirmed zeros fall back to Unknown on the next package bump. The confirmed zero also feeds the
+  clinical derivations that read the raw value (a haemoglobin of 0 meets CRAB's anaemia criterion,
+  which moves `meets_crab` and `progression`); that is CB parity, not drift. A floor outside the
+  attribute's `sane_range` is still nullified as "not in the canonical unit yet", for a confirmed
+  zero too — CB's pre-filter applies the same band.
 
 ## Port workflow (do this every time)
 1. Identify the CB commit/diff range to port.

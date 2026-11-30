@@ -16,6 +16,7 @@ from exact_matching.patient_info.convertors.base_convertor import BaseConvertor
 from exact_matching.patient_info.convertors.serum_calcium_convertor import SerumCalciumConvertor
 from exact_matching.patient_info.convertors.egfr_calculator import EgfrCalculator
 from exact_matching.patient_info.convertors.serum_creatinine_convertor import SerumCreatinineConvertor
+from exact_matching.patient_info.zero_readings import is_zero_reading
 from exact_matching.trial_details.configs import *
 from exact_matching.therapies_mapper import *
 from exact_matching.user_to_trial_attrs_mapper import *
@@ -284,11 +285,19 @@ class PatientInfoAttributes:
                 is_blank = True
             if user_attr_type in ['str', models.fields.CharField] and user_attr_value == '':
                 is_blank = True
-            if user_attr_type in ['int', models.fields.IntegerField] and user_attr_value == 0:
-                is_blank = True
-            if user_attr_type in ['float', models.fields.DecimalField] and user_attr_value == 0:
-                is_blank = True
-            if user_attr_type in ['float', models.fields.FloatField] and user_attr_value == 0:
+            # #5986/#786: for the flagged blood counts a measured 0 is a real
+            # reading (a life-threatening count), not "not entered" — but only
+            # when the host has proven the stored 0 is an answer. Without the
+            # marker it stays Unknown, so a former `create_missing_info` seed
+            # (or an unproven web-form zero) cannot exclude a patient from an
+            # authored minimum.
+            numeric_zero = user_attr_value == 0 and user_attr_type in (
+                'int', models.fields.IntegerField,
+                'float', models.fields.DecimalField,
+                'float', models.fields.FloatField,
+            )
+            if numeric_zero and not is_zero_reading(
+                    trial_attr_meta, self.patient_info, attr_name):
                 is_blank = True
             if is_under_user_control and user_attr_value is not True:
                 is_blank = True
