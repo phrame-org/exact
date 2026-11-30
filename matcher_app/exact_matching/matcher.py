@@ -39,6 +39,7 @@ from exact_matching.patient_info.configs import (
     ATTR_MAPPING_TYPE_COMPUTED, SCT_HISTORY_EXCLUDED_MAPPING,
     sct_value_is_none,
 )
+from exact_matching import stage_hierarchy
 from exact_matching.omop.genomic_findings import genomic_mutation_state
 from exact_matching.omop.genomic_markers import genomic_marker_state
 from exact_matching.omop.genomics import omop_genomics_enabled
@@ -1161,6 +1162,11 @@ class UserToTrialAttrMatcher:
             uvalue = []
         else:
             uvalue = [uvalue]
+
+        if trial_subattr_name in stage_hierarchy.FIELD_BY_TRIAL_ATTR:
+            # #6026: a criterion above the patient's code is met, one below it is
+            # only possible — the flat overlap below would call it a definite miss.
+            return stage_hierarchy.verdict(uvalue, tr_attr_value, is_exclude)
 
         if is_exclude:
             if len(get_overlap(uvalue, tr_attr_value)) > 0:

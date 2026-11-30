@@ -280,16 +280,6 @@ _CLINICAL_NODE_CODES = (
     | _CLINICAL_NODE_ANATOMICAL_CODES
 )
 
-#: The generic category a lettered or qualified option sits under. An imported
-#: description emits the option WITH its parent, because the matcher compares
-#: flat codes: without it, a `cT4a` patient would fail a trial that requires T4.
-_STAGE_PARENTS = {
-    't1mi': 't1', 't1a': 't1', 't1b': 't1', 't1c': 't1',
-    't4a': 't4', 't4b': 't4', 't4c': 't4', 't4d': 't4',
-    'n1mi': 'n1',
-    'm0(i_plus)': 'm0',
-}
-
 #: A pathological M0 does not exist in AJCC breast staging (absence of distant
 #: metastasis is a clinical assessment), so a `p` axis on the M0 codes is not a
 #: readable value.
@@ -348,43 +338,42 @@ def _lettered_letters(generic, options):
     }
 
 
-def _described_node_codes(code, axis, options):
-    """The node codes an imported description establishes, most specific first.
+def _described_node_code(code, axis, options):
+    """The node code an imported description establishes, or None.
 
-    Every clinical description establishes its bare category (`n2`), the claim
-    trials are authored on; a clinical letter names fixation and level, which no
-    option expresses, so only the anatomical ones are carried (with their
-    category). A pathological letter is the loader's own definition, except
-    `_PATHOLOGICAL_NODE_CATEGORY_ONLY`, and is carried with its category. A
-    letter the vocabulary has no option for makes the value unreadable rather
-    than its category.
+    A clinical description establishes its bare category (`n2`); the lettered
+    clinical subcategories stay unknown unless the option states the same
+    anatomical finding, because the letter describes fixation and level. A
+    pathological letter is the loader's own definition, except
+    `_PATHOLOGICAL_NODE_CATEGORY_ONLY`. The parent category is no longer emitted
+    with the code: `stage_hierarchy` matches a category criterion for a
+    subcategory record (#6026).
     """
     if axis == 'c':
         if code not in _CLINICAL_NODE_CODES:
-            return ()
-        if _lettered(code):
-            return (code[:-1], code)
-        parent = _STAGE_PARENTS.get(code)
-        return (parent, code) if parent else (code,)
+            return None
+        return code
     if not _lettered(code):
-        parent = _STAGE_PARENTS.get(code)
-        return (parent, code) if parent else (code,)
+        return code
     generic, letter = code[:-1], code[-1]
     if generic not in options or letter not in _lettered_letters(generic, options):
-        return ()
-    keeps_letter = code not in _PATHOLOGICAL_NODE_CATEGORY_ONLY
-    return (generic, code) if keeps_letter else (generic,)
+        return None
+    if code in _PATHOLOGICAL_NODE_CATEGORY_ONLY:
+        return generic
+    return code
 
 
-def _is_emitted_pair(parent, child, options):
-    """Whether `parent,child` is a pair this coder emits, both real options."""
-    if parent not in options or child not in options:
-        return False
-    if _STAGE_PARENTS.get(child) == parent:
-        return True
+def _is_canonical_pair(parent, child, options):
+    """Whether `parent,child` is a pair an earlier release normalized to.
+
+    Kept as input support only: the surface emits a single code now, but a row
+    normalized before the change must not lose its value on a second pass.
+    """
+    from exact_matching.stage_hierarchy import PARENTS
+
     return (
-        _lettered(child) and child[:-1] == parent
-        and child not in _PATHOLOGICAL_NODE_CATEGORY_ONLY
+        parent in options and child in options
+        and PARENTS.get(child) == parent
     )
 
 
@@ -395,11 +384,10 @@ def tnm_stage_code(field, value):
     strips the AJCC concept decoration and the clinical/pathological prefix
     (`American Joint Committee on Cancer cT4 (qualifier value)` → `t4`), and
     normalises `+` to `_plus` so the `M0(i+)` title lands on the loader's
-    `m0(i_plus)` code. An imported description also carries the parent category
-    of a lettered code, because the matcher compares flat codes, and the result
-    is idempotent (the parent/child pair is accepted as already normalized); a
-    bare code or loader title still round-trips to its exact option. Anything
-    unrecognised is unknown, never passed through.
+    `m0(i_plus)` code. The surface emits a single code: `stage_hierarchy` matches
+    a category criterion for a subcategory record (#6026). A bare code or loader
+    title still round-trips to its exact option. Anything unrecognised is
+    unknown, never passed through.
     """
     if value is None:
         return None
@@ -408,27 +396,22 @@ def tnm_stage_code(field, value):
         return None
     options = TNM_STAGE_CODES[field]
     if ',' in text and ':' not in text and ' ' not in text:
-        # This coder's own canonical output: a parent and the child it emits
-        # for it. Normalizing a normalized row must not lose it, and an
-        # arbitrary combination (`m0,m1`, `n3,n3b`) is a contradiction, not a
-        # value. A comma inside a display title is not a pair.
+        # A pair normalized by an earlier release (only `parent,child` forms this
+        # coder emitted then). The surface emits a single code now (#6026), so a
+        # second pass must not lose such a stored value; an arbitrary
+        # combination (`m0,m1`) is a contradiction, not a value.
         parts = [part.casefold() for part in text.split(',')]
-        if len(parts) == 2 and _is_emitted_pair(parts[0], parts[1], options):
+        if len(parts) == 2 and _is_canonical_pair(parts[0], parts[1], options):
             return ','.join(parts)
         return None
     code, decorated, axis = _stage_token(text)
     if axis == 'p' and field == 'distant_metastasis_stage' and code in _UNSTAGED_AXIS_CODES:
         return None
-    if not decorated:
-        codes = (code,)
-    elif field == 'nodes_stage':
-        codes = _described_node_codes(code, axis, options)
-    else:
-        parent = _STAGE_PARENTS.get(code)
-        codes = (parent, code) if parent else (code,)
-    if not codes or any(part not in options for part in codes):
-        return None
-    return ','.join(codes)
+    if decorated and field == 'nodes_stage':
+        code = _described_node_code(code, axis, options)
+        if code is None:
+            return None
+    return code if code in options else None
 
 
 #: FL grade vocabulary: PROMOP normalises to `1`/`2`/`3`/`3A`/`3B` (and can
