@@ -340,10 +340,12 @@ def test_canonical_platelets_do_not_introduce_false_adequacy(disease, builder):
         'absolute_neutrophile_count': 2000, 'hemoglobin_level': 12,
     })
     assert patient.platelet_count == 50000
-    assert patient.haematological_adequacy_status is False
+    # cb#5986: a low platelet count does not decide the qualitative answer; it
+    # only feeds the explicit lab thresholds. Unknown stays a candidate.
+    assert patient.haematological_adequacy_status is None
     assert UserToTrialAttrMatcher(
         Trial(haematological_adequacy_required=True), patient,
-    ).attr_match_status('haematological_adequacy_status') == 'not_matched'
+    ).attr_match_status('haematological_adequacy_status') == 'unknown'
 
 
 @pytest.mark.parametrize('disease', DISEASES)

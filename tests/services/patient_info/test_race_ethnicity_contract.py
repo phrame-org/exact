@@ -65,17 +65,19 @@ class TestUlnCalculators:
         assert attributes.get_uln_value('liver_enzyme_levels_alt') == pytest.approx(78 / 32)
         assert attributes.get_uln_value('liver_enzyme_levels_ast') == pytest.approx(80 / 33)
         assert attributes.get_uln_value('serum_bilirubin_level_total') == pytest.approx(1.9 / 1.3)
-        assert attributes.hepatic_adequacy_status is True
+        # cb#5986: the adequacy answer is patient data, never derived from these
+        # labs. The ULN ratios stay available to the explicit lab thresholds.
+        assert attributes.get_value('hepatic_adequacy_status') is None
 
-    def test_omop_ethnicity_alone_leaves_adequacy_unresolved(self):
+    def test_omop_ethnicity_alone_leaves_the_answer_unresolved(self):
         patient = _patient(ethnicity='Hispanic or Latino', **self._labs)
         attributes = PatientInfoAttributes(patient)
 
         assert patient.ethnicity is None
         assert attributes.get_uln_value('liver_enzyme_levels_alt') is None
-        # The PROMOP adapter names the adequacy fields, so missing inputs are
-        # unresolved (None), not the legacy False that means "not adequate".
-        assert attributes.hepatic_adequacy_status is None
+        # The qualitative answer is not derived from the ULN inputs at all, so
+        # it stays Unknown (None) rather than becoming a lab verdict.
+        assert attributes.get_value('hepatic_adequacy_status') is None
 
 
 class TestSubformRaceInput:

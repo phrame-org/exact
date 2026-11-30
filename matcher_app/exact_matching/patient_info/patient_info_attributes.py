@@ -21,22 +21,9 @@ from exact_matching.therapies_mapper import *
 from exact_matching.user_to_trial_attrs_mapper import *
 
 
-# Default hepatic adequacy thresholds (ratio to ULN). Used when the trial does
-# not specify its own thresholds for the related laboratory attributes.
-HEPATIC_ADEQUACY_BILIRUBIN_TOTAL_ULN_MAX = 1.5
-HEPATIC_ADEQUACY_AST_ULN_MAX = 2.5
-HEPATIC_ADEQUACY_ALT_ULN_MAX = 2.5
-# Per-trial override: patient lab -> trial ULN maximum column -> default used
-# when the trial states no maximum for that lab (ported from CB, #630).
-HEPATIC_ADEQUACY_TRIAL_LIMITS = (
-    ('serum_bilirubin_level_total', 'serum_bilirubin_total_level_uln_max',
-     HEPATIC_ADEQUACY_BILIRUBIN_TOTAL_ULN_MAX),
-    ('liver_enzyme_levels_ast', 'liver_enzyme_level_ast_uln_max', HEPATIC_ADEQUACY_AST_ULN_MAX),
-    ('liver_enzyme_levels_alt', 'liver_enzyme_level_alt_uln_max', HEPATIC_ADEQUACY_ALT_ULN_MAX),
-)
 # ULN maximum columns are DecimalFields with max_digits=10. Match their bound
 # parameter precision before comparing ratios so float calculator noise cannot
-# split SQL filtering, Python matching, and the per-trial hepatic verdict.
+# split SQL filtering and Python matching.
 ULN_RATIO_CONTEXT = Context(prec=10)
 
 
@@ -46,14 +33,6 @@ def normalize_uln_ratio(value):
     if isinstance(value, Decimal):
         return ULN_RATIO_CONTEXT.create_decimal(value)
     return ULN_RATIO_CONTEXT.create_decimal_from_float(float(value))
-
-# CB #4392 / #5378 defaults, in the units returned by get_value(): ANC and
-# platelets in cells/µL, hemoglobin in g/dL. The old platelet cutoff of 100
-# belonged to a thousands/µL scale and cannot be applied to cells/µL readings.
-# Trial-specific overrides are separate work (#630).
-HAEMATOLOGICAL_ADEQUACY_ANC_MIN = 1000
-HAEMATOLOGICAL_ADEQUACY_PLATELET_MIN = 75000
-HAEMATOLOGICAL_ADEQUACY_HEMOGLOBIN_MIN = 9
 
 # Fixed LDH ULN used by the MIPI scores when the patient carries no usable
 # per-lab ULN (mirrors CB's MIPI_LDH_ULN). See _mipi_inputs.
@@ -155,8 +134,6 @@ _NOT_SUPPLIED = object()
 # corpus measurement of its own.
 EXPLICIT_UNKNOWN_FIELDS = frozenset({
     'renal_adequacy_status',
-    'hepatic_adequacy_status',
-    'haematological_adequacy_status',
     'tnbc_status',
     'metastatic_status',
 })
@@ -172,9 +149,9 @@ def explicitly_unknown(patient_info, name):
     — so a caller saying "we do not know" silently DELETED trials from the
     patient's results.
 
-    Consulted by those five derivations AND by the two `bool_restriction`
+    Consulted by those three derivations AND by the two `bool_restriction`
     handlers in the matcher, which see every attribute of that type; the name
-    list above is what keeps the seam to the five.
+    list above is what keeps the seam to the three.
 
     Keyed on provenance rather than on the value. Twelve other
     `bool_restriction` attributes already sit at None for any patient who simply
@@ -182,16 +159,12 @@ def explicitly_unknown(patient_info, name):
 
     One known gap, inert today: `_coerce_numerics`/`_coerce_dates` write None
     for unparseable input before provenance is captured, so `platelet_count:
-    "abc"` would read as caller-asserted null. None of the five is a numeric or
+    "abc"` would read as caller-asserted null. None of the three is a numeric or
     date column, so nothing reaches it.
 
     A wrapper surface may expose `_provenance_value` so this reads the underlying
-    record instead of the surface's own derivation. Deriving here re-enters the
-    derivation that asked: `PatientRecordSurface` routes a null
-    `hepatic_adequacy_status` back into `PatientInfoAttributes`, whose
-    "could not work it out" branch landed here, and the second pass recursed
-    until Python's limit. CB carries the same guard in its copy of this module;
-    without it the packaged engine cannot run behind the packaged surface.
+    record instead of the surface's own derivation, which would otherwise
+    re-enter the derivation that asked.
     """
     if name not in EXPLICIT_UNKNOWN_FIELDS:
         return False
@@ -947,97 +920,6 @@ class PatientInfoAttributes:
         return True
 
     @cached_property
-    def hepatic_adequacy_status(self):
-        bilirubin_total_uln = self.get_uln_value('serum_bilirubin_level_total')
-        ast_uln = self.get_uln_value('liver_enzyme_levels_ast')
-        alt_uln = self.get_uln_value('liver_enzyme_levels_alt')
-
-        if bilirubin_total_uln is None or ast_uln is None or alt_uln is None:
-            return self._unknown_or_false('hepatic_adequacy_status')
-
-        return (
-            bilirubin_total_uln <= HEPATIC_ADEQUACY_BILIRUBIN_TOTAL_ULN_MAX
-            and ast_uln <= HEPATIC_ADEQUACY_AST_ULN_MAX
-            and alt_uln <= HEPATIC_ADEQUACY_ALT_ULN_MAX
-        )
-
-    def hepatic_adequacy_status_for_trial(self, trial):
-        """Use explicit trial ULN maxima, falling back to defaults per lab."""
-        values = []
-        # Match the aggregate's completeness policy before comparing any lab;
-        # a high early value must not hide a later missing input.
-        for patient_attr, trial_attr, default_max in HEPATIC_ADEQUACY_TRIAL_LIMITS:
-            value_uln = normalize_uln_ratio(self.get_uln_value(patient_attr))
-            if value_uln is None:
-                return self._unknown_or_false('hepatic_adequacy_status')
-            values.append((value_uln, trial_attr, default_max))
-
-        for value_uln, trial_attr, default_max in values:
-            trial_max = getattr(trial, trial_attr, None)
-            max_uln = normalize_uln_ratio(default_max if trial_max is None else trial_max)
-            if value_uln > max_uln:
-                return False
-
-        return True
-
-    @cached_property
-    def haematological_adequacy_status(self):
-        anc = self.get_value('absolute_neutrophile_count')
-        platelet_count = self.get_value('platelet_count')
-        hemoglobin = self.get_value('hemoglobin_level')
-
-        if anc is None or platelet_count is None or hemoglobin is None:
-            return self._unknown_or_false('haematological_adequacy_status')
-
-        return (
-            float(anc) >= HAEMATOLOGICAL_ADEQUACY_ANC_MIN
-            and float(platelet_count) >= HAEMATOLOGICAL_ADEQUACY_PLATELET_MIN
-            and float(hemoglobin) >= HAEMATOLOGICAL_ADEQUACY_HEMOGLOBIN_MIN
-        )
-
-    def haematological_adequacy_status_for_trial(self, trial):
-        """Evaluate the Trial Details verdict with trial cutoffs overriding defaults."""
-        labs = (
-            ('absolute_neutrophile_count', HAEMATOLOGICAL_ADEQUACY_ANC_MIN),
-            ('platelet_count', HAEMATOLOGICAL_ADEQUACY_PLATELET_MIN),
-            ('hemoglobin_level', HAEMATOLOGICAL_ADEQUACY_HEMOGLOBIN_MIN),
-        )
-
-        values = []
-        # Resolve completeness before comparing any cutoff: otherwise a low ANC
-        # could return False before the missing platelets are seen, while the
-        # same missing-input set in another order would remain unknown.
-        for attr, default_min in labs:
-            # `is_attr_blank` treats a zero as blank for numeric fields, which
-            # would call a real (worst-case) reading "not entered". The verdict
-            # below compares it against the trial's cutoffs, as the queryset does.
-            value = self.get_value(attr)
-            if value is None:
-                return self._unknown_or_false('haematological_adequacy_status')
-            values.append((attr, value, default_min))
-
-        for attr, value, default_min in values:
-            trial_min = getattr(trial, f'{attr}_min', None)
-            trial_max = getattr(trial, f'{attr}_max', None)
-            sane_range = self.mapping[attr].get('sane_range')
-            if sane_range is not None:
-                low, high = sane_range
-                if trial_min is not None and not low <= trial_min <= high:
-                    trial_min = None
-                if trial_max is not None and not low <= trial_max <= high:
-                    trial_max = None
-            if trial_min is None and trial_max is None:
-                trial_min = default_min
-
-            value = float(value)
-            if trial_min is not None and value < float(trial_min):
-                return False
-            if trial_max is not None and value > float(trial_max):
-                return False
-
-        return True
-
-    @cached_property
     def refractory_status_from_therapy_lines(self):
         refractory_outcome_ids = ('MRD', 'SD', 'PD')
 
@@ -1139,6 +1021,20 @@ class PatientInfoAttributes:
         """
         return None
 
+    def is_answer_missing(self, attr_name):
+        """Answer-missing for completeness / fill-in, not for matching.
+
+        A `false_is_an_answer` attribute (#5986, the qualitative adequacy
+        answers) is ANSWERED when the patient said No. It still leaves a trial
+        requiring it at POTENTIAL, so `is_attr_blank` must keep reading No as
+        blank for matching/counts — but the profile report and the fill-in list
+        must not keep asking a question the patient already answered.
+        """
+        meta = self.mapping.get(attr_name, {})
+        if meta.get('false_is_an_answer') and self.get_value(attr_name) is False:
+            return False
+        return self.is_attr_blank(attr_name)
+
     def profile_completeness(self) -> int | None:
         disease_code = self.disease_code
         relevant_attrs = []
@@ -1152,7 +1048,7 @@ class PatientInfoAttributes:
                     relevant_attrs.append(attr_name)
         if not relevant_attrs:
             return None
-        filled = sum(1 for attr in relevant_attrs if not self.is_attr_blank(attr))
+        filled = sum(1 for attr in relevant_attrs if not self.is_answer_missing(attr))
         return round(filled / len(relevant_attrs) * 100)
 
     def cleanup(self):

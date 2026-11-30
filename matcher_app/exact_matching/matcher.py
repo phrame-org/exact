@@ -490,12 +490,6 @@ class UserToTrialAttrMatcher:
         meta = self.mapping[patient_info_attr]
         prior_therapy = self.patient_info_attr.get_value('prior_therapy')
         attr_value = self.patient_info_attr.get_value(patient_info_attr)
-        if patient_info_attr == 'hepatic_adequacy_status':
-            # The stored patient-level boolean uses default thresholds. A trial
-            # can override each ULN maximum, so matching must use the same
-            # per-trial verdict as Trial Details rather than the stored default
-            # (ported from CB, #630).
-            attr_value = self.patient_info_attr.hepatic_adequacy_status_for_trial(self.trial)
         ctx = _AttrMatchCtx(
             name=patient_info_attr,
             value=attr_value,
@@ -1210,23 +1204,14 @@ class UserToTrialAttrMatcher:
     def _match_type_bool_restriction(self, ctx):
         under_user_control = "under_user_control" in ctx.meta and ctx.meta["under_user_control"] is True
         trial_attr_value = getattr(self.trial, ctx.trial_attr_name)
-        if ctx.name == 'haematological_adequacy_status':
-            # A trial can state its own ANC/platelet/Hb cutoffs; the stored
-            # patient-level boolean only encodes the defaults (ported from CB,
-            # #630, so the verdict matches Trial Details).
-            if trial_attr_value is not True:
-                return 'matched'
-            adequacy = self.patient_info_attr.haematological_adequacy_status_for_trial(self.trial)
-            if adequacy is None:
-                return 'unknown'
-            return 'matched' if adequacy else 'not_matched'
         if trial_attr_value is None:
             trial_attr_value = False
         # NOTE on the explicit-unknown seam (dev #502): `explicitly_unknown` is
         # NOT consulted here, and that is deliberate rather than an omission.
         # #4832 below already answers this case, and it answers it for EVERY
         # bool_restriction: an unresolved value is `unknown`, not `not_matched`.
-        # Measured over an AST truth table across the five `EXPLICIT_UNKNOWN_FIELDS`
+        # Measured over an AST truth table across the five fields
+        # `EXPLICIT_UNKNOWN_FIELDS` held at the time (three since cb#5986)
         # x {trial requires True/False/None} x {value None/False/True} x {named
         # or not} — 36 rows — an `explicitly_unknown` guard here changed the
         # verdict in ZERO of them, because a named null and an un-named null both

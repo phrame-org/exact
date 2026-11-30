@@ -157,8 +157,10 @@ _FIELDS = [
     _f(BooleanField, 'meets_crab'),
     _f(IntegerField, 'estimated_glomerular_filtration_rate'),
     _f(BooleanField, 'renal_adequacy_status', default=False),
-    _f(BooleanField, 'hepatic_adequacy_status', default=False),
-    _f(BooleanField, 'haematological_adequacy_status', default=False),
+    # #5986: qualitative Yes/No/Unknown answers; NULL is Unknown, so an omitted
+    # answer must not read as an explicit No.
+    _f(BooleanField, 'hepatic_adequacy_status', default=None),
+    _f(BooleanField, 'haematological_adequacy_status', default=None),
     _f(IntegerField, 'liver_enzyme_levels_ast'),
     _f(IntegerField, 'liver_enzyme_levels_alt'),
     _f(IntegerField, 'liver_enzyme_levels_alp'),

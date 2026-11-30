@@ -23,10 +23,8 @@ from tests.factories import TrialFactory
 
 pytestmark = pytest.mark.django_db
 
-FIVE = [
+THREE = [
     ('renal_adequacy_status', {'disease': 'multiple myeloma'}),
-    ('hepatic_adequacy_status', {'disease': 'multiple myeloma'}),
-    ('haematological_adequacy_status', {'disease': 'multiple myeloma'}),
     ('tnbc_status', {'disease': 'breast cancer'}),
     ('metastatic_status', {'disease': 'breast cancer'}),
 ]
@@ -50,7 +48,7 @@ def test_a_blank_input_is_missing_input_not_a_negative_one(field, inputs, blank)
     assert getattr(pi, field) is None
 
 
-@pytest.mark.parametrize('field,base', FIVE)
+@pytest.mark.parametrize('field,base', THREE)
 def test_an_explicit_null_is_unknown_not_a_negative(field, base):
     pi = _build_in_memory(dict(base, **{field: None}))
 
@@ -59,7 +57,7 @@ def test_an_explicit_null_is_unknown_not_a_negative(field, base):
     )
 
 
-@pytest.mark.parametrize('field,base', FIVE)
+@pytest.mark.parametrize('field,base', THREE)
 def test_an_absent_key_keeps_the_legacy_false(field, base):
     """Deliberately unchanged.
 
@@ -301,8 +299,9 @@ class TestTheSeamStaysOnTheFiveFields:
         assert (UserToTrialAttrMatcher(trial, echoed).match_score_and_status()
                 == UserToTrialAttrMatcher(trial, lean).match_score_and_status())
 
-    def test_the_five_are_exactly_what_the_seam_covers(self):
+    def test_the_three_are_exactly_what_the_seam_covers(self):
+        # Hepatic/haematological adequacy left this set in cb#5986: they are
+        # qualitative record answers, not derivations that can fail.
         assert EXPLICIT_UNKNOWN_FIELDS == {
-            'renal_adequacy_status', 'hepatic_adequacy_status',
-            'haematological_adequacy_status', 'tnbc_status', 'metastatic_status',
+            'renal_adequacy_status', 'tnbc_status', 'metastatic_status',
         }

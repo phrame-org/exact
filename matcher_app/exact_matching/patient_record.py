@@ -806,24 +806,16 @@ _FIELD_MAPS = {
 
 
 #: §6 Group D (#4803): CB-derived matcher fields that PROMOP does NOT derive (no column, or a NULL
-#: column) even on `dev`. Rather than re-implement CB's derivation formulas (MIPI scoring, the ULN-based
-#: adequacy checks) and risk divergence, the surface re-runs **CB's own** `PatientInfoAttributes` over
-#: itself — the derivations read only input fields (age/ECOG/WBC/LDH/ANC/platelet/bilirubin/AST/ALT/…),
-#: which the surface supplies (with the §6 Group U/R maps applied), and none read the derived field
-#: itself, so there is no recursion. `progression` is not on `PatientInfoAttributes` (CB computes it in
-#: `PatientInfo.save`) and is handled explicitly below.
+#: column) even on `dev`. Rather than re-implement CB's derivation formulas (MIPI scoring) and risk
+#: divergence, the surface re-runs **CB's own** `PatientInfoAttributes` over itself — the derivations
+#: read only input fields (age/ECOG/WBC/LDH/…), which the surface supplies (with the §6 Group U/R maps
+#: applied), and none read the derived field itself, so there is no recursion. `progression` is not on
+#: `PatientInfoAttributes` (CB computes it in `PatientInfo.save`) and is handled explicitly below.
 #:
-#: **KNOWN INTERIM (hepatic_adequacy_status):** its ULN calculators key on `patient_info.ethnicity`
-#: using CB's *race* vocabulary (`caucasian_or_european`/`asian`/…). CB conflates race into its single
-#: `ethnicity` field; PROMOP splits ethnicity (OMOP "Hispanic or Latino"/"Not…") from `race` (OMOP race
-#: labels), neither of which matches CB's codes. So the ULN lookup misses and hepatic currently
-#: **fails closed to `False`** (conservative — never falsely includes). Making it return `True` needs a
-#: race-vocabulary conversion (`ethnicity ← mapped(record.race)`), a genuine meaning-differs deferred
-#: with `red_blood_cell_count` / `supportive_therapies` (see the _FIELD_MAPS deferred note + #4803).
-#: The other four Group-D fields (MIPI, haematological, progression) do NOT depend on ethnicity and are
-#: fully live.
+#: Hepatic and haematological adequacy are NOT derived since cb#5986: they are qualitative patient
+#: answers stored on the PatientRecord (PROMOP #2957), read directly through `__getattr__`.
 _DERIVED_VIA_ATTRIBUTES = frozenset({
-    'mipi_risk', 'mipi_c_risk', 'hepatic_adequacy_status', 'haematological_adequacy_status',
+    'mipi_risk', 'mipi_c_risk',
 })
 
 #: PROMOP's marker for an asserted line whose composition it cannot name (#1924).
@@ -908,13 +900,11 @@ def _later_line_identities(record):
 
 class PatientRecordSurface:
     #: Fields this surface NAMES but derives itself. A null derivation then means
-    #: "unknown", not "the caller never supplied it": PROMOP has no adequacy
-    #: column, so a patient without the labs is undecided, not "not adequate"
-    #: (#5483, via `explicitly_unknown`). Only the adequacy fields; widening this
-    #: to tnbc/metastatic is the open half of #502.
-    _provided_fields = frozenset({
-        'hepatic_adequacy_status', 'haematological_adequacy_status',
-    })
+    #: "unknown", not "the caller never supplied it" (#5483, via
+    #: `explicitly_unknown`). Hepatic/haematological adequacy left this set in
+    #: cb#5986: they are record columns now, so a null is the patient's Unknown
+    #: answer, not a failed derivation.
+    _provided_fields = frozenset()
 
     #: Class-level schema the matcher reads as `patient.__class__.<attr>`. It is the matcher's
     #: field vocabulary (every classified attribute, including the ones `PatientRecord` does not
@@ -1058,7 +1048,7 @@ class PatientRecordSurface:
             return _FIELD_MAPS[name](record)
         if name in _DERIVED_VIA_ATTRIBUTES:
             # Group D: re-run CB's own derivation over this surface (prefer a directly-populated value
-            # if PROMOP ever adds one). The adequacy/MIPI fields have no PatientRecord column → None →
+            # if PROMOP ever adds one). These MIPI fields have no PatientRecord column → None →
             # compute. No recursion: the derivations read input fields, never the derived field itself.
             direct = getattr(record, name, None)
             return direct if direct is not None else getattr(self._attributes_service(), name)

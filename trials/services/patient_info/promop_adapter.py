@@ -1002,9 +1002,10 @@ def normalize_promop_row(row: dict) -> dict:
     return row
 
 
-#: Fields a PROMOP record NAMES but has no column for. CB's
-#: `PromopMatchingSurface._provided_fields` lists the same two: a patient
-#: without the supporting labs is undecided, not "not adequate" (#5483, #621).
+#: Adequacy answers are PatientRecord columns since cb#5986 / promop#2957; a row
+#: that carries one supplies it (the supplied value wins over this default).
+#: Older rows/endpoints without the column read as an explicit Unknown rather
+#: than the legacy lab-derived False (#5483, #621).
 PROMOP_NAMED_NULL_FIELDS = ('hepatic_adequacy_status', 'haematological_adequacy_status')
 
 

@@ -75,6 +75,8 @@ def _languages_open(trial, patient_info):
 
 class UserToTrialAttrsMapper:
     def potential_attrs_for_trial(self, trial, counts, patient_info=None):
+        service = PatientInfoAttributes(patient_info) if patient_info is not None else None
+
         def item(trial_attribute_name, user_attribute_name, trial_obj, cnt):
             # Emptiness is judged on the column matching reads; the label keeps the
             # config name (only languages_skills differs, see _trial_column).
@@ -83,6 +85,16 @@ class UserToTrialAttrsMapper:
                 return
             if (trial_attr_meta.get("false_is_not_a_restriction")
                     and getattr(trial_obj, value_attribute_name) is False):
+                return
+
+            # #5986: an explicit No is an answer, not a blank to fill in. The
+            # trial still stays POTENTIAL for matching; only the UI list drops
+            # the row. Matching/counts keep reading No as blank via is_attr_blank.
+            if (
+                service is not None
+                and trial_attr_meta.get("false_is_an_answer")
+                and not service.is_answer_missing(user_attribute_name)
+            ):
                 return
 
             if value_attribute_name in TRIAL_ATTRS_JSON_AS_A_LIST:
