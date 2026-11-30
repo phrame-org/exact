@@ -114,6 +114,10 @@ Keep it thin: an operations profile with the items above, two concrete profiles,
   populated source column or a `user_edited_fields` edit; an inline payload may name it, and its own
   lab value cannot prove itself (the retired seed wrote the same 0). A host that has not adopted the
   contract keeps the legacy behaviour, so this is not a port to "fix" by adding a second filter.
+  **CB must set this marker in the same change that deletes its pre-filter** — otherwise its
+  confirmed zeros fall back to Unknown on the next package bump. The confirmed zero also feeds the
+  clinical derivations that read the raw value (a haemoglobin of 0 meets CRAB's anaemia criterion,
+  which moves `meets_crab` and `progression`); that is CB parity, not drift.
 
 ## Port workflow (do this every time)
 1. Identify the CB commit/diff range to port.

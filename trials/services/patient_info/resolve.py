@@ -365,8 +365,10 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     # CALLER named it — the field's own 0 cannot prove itself, because CB's
     # retired seed wrote the same value.
     if confirmed_zero_readings is None:
-        confirmed_zero_readings = (
-            data.pop('_confirmed_zero_readings', None) if isinstance(data, dict) else None)
+        # From the snake-cased copy, like every inbound key this builder
+        # accepts: the federated host posts the normalized row back verbatim,
+        # and a caller that spells it camelCase must not silently lose it.
+        confirmed_zero_readings = snake_data.pop('_confirmed_zero_readings', None)
     # PROMOP's language booleans -> legacy codes/asked languages and, on the OMOP
     # path, concept pairs, before the field filter below drops them (#605, CB #5350).
     snake_data = translate_language_capabilities(snake_data)
@@ -436,9 +438,12 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     # reading as caller assertions.
     pi._provided_fields = frozenset(filtered)
     pi._negated_sources = negated_sources
-    # Read by `exact_matching.patient_info.zero_readings`: an empty marker keeps
-    # the legacy "a 0 is not entered" reading for every blood count.
-    pi._confirmed_zero_readings = frozenset(confirmed_zero_readings or ())
+    # Read by `exact_matching.patient_info.zero_readings`. Coerced by the
+    # module that owns the contract: the value is caller data and any shape
+    # must degrade to "no zero is a reading" (the legacy behaviour) rather
+    # than raise out of the shared builder as a 500.
+    from exact_matching.patient_info.zero_readings import as_field_names
+    pi._confirmed_zero_readings = as_field_names(confirmed_zero_readings)
     if 'tp53_disruption' in filtered:
         value = filtered['tp53_disruption']
         if value is not None and type(value) is not bool and strict:

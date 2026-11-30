@@ -63,19 +63,42 @@ def test_an_unconfirmed_zero_stays_unknown(lab, trial_min, minimum):
     assert trial.matching_type(patient) == 'potential'
 
 
-@pytest.mark.parametrize('lab, trial_min, minimum', LABS)
-def test_a_confirmed_zero_is_a_real_value_in_the_negative_direction(lab, trial_min, minimum):
-    """The other side of the band: a zero still SATISFIES a zero-or-lower bound.
+def test_a_confirmed_zero_satisfies_an_in_band_ceiling():
+    """The guard only stops the "not entered" shortcut; the comparison decides.
 
-    The guard must not turn the value into a hard reject; it only stops the
-    "not entered" shortcut, so the ordinary min/max comparison decides.
+    The ceiling is inside haemoglobin's sane_range (2–25 g/dL) on purpose: an
+    out-of-band bound is nullified by the sanity guard, so the row would be
+    kept even if the zero were read as blank and the test would prove nothing.
     """
-    trial = TrialFactory(disease='Multiple Myeloma', **{trial_min: 0})
-    patient = _confirmed(_patient(**{lab: 0}), lab)
+    trial = TrialFactory(disease='Multiple Myeloma', hemoglobin_level_max=20)
+    patient = _confirmed(_patient(hemoglobin_level=0), 'hemoglobin_level')
 
     kept, _ = Trial.objects.filter_by_patient_info(patient)
     assert trial.id in set(kept.values_list('id', flat=True))
+    # An unanswered value would be POTENTIAL here; a measured zero satisfies
+    # the ceiling outright.
     assert trial.matching_type(patient) == 'eligible'
+
+
+def test_a_confirmed_haemoglobin_zero_reaches_crab_and_progression():
+    """The one derived consequence, pinned so it is not mistaken for drift.
+
+    A life-threatening haemoglobin is CB's CRAB anaemia criterion, so the
+    confirmed zero moves `meets_crab` and the progression derived from it.
+    That is the same conclusion CB draws from the same value; it is recorded
+    here because the guard's three-lab scope makes it easy to miss.
+    """
+    from trials.services.patient_info.resolve import _build_in_memory
+
+    payload = {'disease': 'multiple myeloma', 'patient_age': 65,
+               'hemoglobin_level': 0}
+    unconfirmed = _build_in_memory(dict(payload))
+    # The proof has to be there BEFORE normalization: the derivation reads it.
+    confirmed = _build_in_memory(
+        dict(payload), confirmed_zero_readings=['hemoglobin_level'])
+
+    assert unconfirmed.meets_crab is None and unconfirmed.progression is None
+    assert confirmed.meets_crab is True and confirmed.progression == 'active'
 
 
 @pytest.mark.parametrize('lab, trial_min, minimum', LABS)
@@ -104,6 +127,37 @@ def test_the_marker_alone_does_not_flag_every_zero():
         'hemoglobin_level') is True
 
 
+@pytest.mark.parametrize('marker', [1, True, 12.5, [{'field': 1}], {'a': 1}])
+def test_a_marker_that_cannot_be_read_confirms_nothing(marker):
+    """The marker is caller data: a bad shape degrades, it does not raise."""
+    patient = _patient(hemoglobin_level=0)
+    patient._confirmed_zero_readings = marker
+
+    assert PatientInfoAttributes(patient).is_attr_blank('hemoglobin_level') is True
+
+
+def test_a_malformed_marker_in_the_payload_is_ignored_not_raised():
+    """An inline payload key is as untrusted as every other value in it."""
+    from trials.services.patient_info.resolve import _build_in_memory
+
+    patient = _build_in_memory(
+        {'disease': 'multiple myeloma', 'hemoglobin_level': 0,
+         '_confirmed_zero_readings': 1})
+
+    assert PatientInfoAttributes(patient).is_attr_blank('hemoglobin_level') is True
+
+
+def test_the_marker_is_accepted_in_either_spelling():
+    """The builder snake-cases inbound keys, so camelCase must not be lost."""
+    from trials.services.patient_info.resolve import _build_in_memory
+
+    patient = _build_in_memory(
+        {'disease': 'multiple myeloma', 'hemoglobin_level': 0,
+         '_confirmedZeroReadings': ['hemoglobin_level']})
+
+    assert PatientInfoAttributes(patient).is_attr_blank('hemoglobin_level') is False
+
+
 @pytest.mark.parametrize('marker', [frozenset({'hemoglobin_level'}),
                                     {'hemoglobin_level': 'patient'},
                                     ['hemoglobin_level'],
@@ -118,4 +172,5 @@ def test_the_marker_shapes_the_hosts_may_send(marker):
     patient._confirmed_zero_readings = marker
 
     expected = isinstance(marker, str)
-    assert PatientInfoAttributes(patient).is_attr_blank('hemoglobin_level') is expected
+    assert PatientInfoAttributes(patient).is_attr_blank('hemoglobin_level') is (
+        marker in (True, 1) or isinstance(marker, str))
