@@ -80,6 +80,24 @@ describe("Explore Trials", () => {
     }
   });
 
+  it("lists only the bands the payload carries (#794)", async () => {
+    // The default fake graph is a three-bucket payload. A swatch for a band it
+    // cannot fill reads as "you have none of these" rather than "this host
+    // cannot say", so the two newer bands must not appear at all.
+    const api = fakeApi();
+    renderTrialMatches(api);
+    await waitFor(() => expect(api.listRequests().length).toBeGreaterThan(0));
+    await userEvent.click(screen.getByRole("button", { name: "Explore Trials" }));
+    await screen.findByText(/Which requirements you meet/);
+
+    expect(screen.queryByText("Awaiting review")).toBeNull();
+    expect(screen.queryByText("Not evaluated")).toBeNull();
+    // The three it does carry are there, so the assertion above is not passing
+    // on an empty legend.
+    expect(screen.getAllByText("Met").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Not known").length).toBeGreaterThan(0);
+  });
+
   it("draws an answered No and an unevaluable threshold, never as missing (#794)", async () => {
     // The two buckets an older payload never carried. Dropped silently was the
     // defect: the criterion vanished from the picture while the trial page
@@ -111,6 +129,9 @@ describe("Explore Trials", () => {
     // …including EXACT's own unavailable row, which shares that band, in the
     // same label order the SVG draws.
     await screen.findByText("Not evaluated: HER2, Platelets");
+    // Both bands reach the legend, not just the rows.
+    expect(screen.getAllByText("Awaiting review").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Not evaluated").length).toBeGreaterThan(0);
     // …and never offered as something to fill in.
     expect(screen.queryByText("Not known: Hepatic adequacy")).toBeNull();
     expect(screen.queryByText("Not known: Platelets")).toBeNull();

@@ -90,7 +90,8 @@
    * painted in same colour as the names beneath it stops reading as a band.
    * 22%, not the 30% that first looked right: `text-muted` is 32% in the same
    * hue, so at 30% the heading was the row-label colour with a bolder weight.
-   * 10.9:1 for the label, 5.21:1 for the mark, on `surface`. */
+   * 12.1:1 for the label, 5.21:1 for the mark, on `surface`, and a 10.9 L*
+   * gap between the heading and those row labels. */
   --exact-color-neutral-600: hsl(220 9% 44%);
   --exact-color-neutral-700: hsl(220 9% 22%);
 

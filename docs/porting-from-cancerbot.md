@@ -190,7 +190,10 @@ These already differ from CB on purpose. Leave them; do not try to re-sync them 
   call sites feed the helper this matcher's own rows, and it treats an out-of-band threshold as no
   constraint and reports it `matched`; CB's guarded reporting (cb#4881) is not ported. The key is
   part of the shared renderer contract and exists for a future port, not because a producer fills
-  it.
+  it. `answeredReview` is narrower than CB's too: the typed inventory
+  (`exact_matching.contracts.inventory.CRITERIA`, 55 fields) does not include the two adequacy
+  answers, so only the legacy templates produce such a row today. The helper is shape-agnostic, so
+  a typed adequacy criterion will land in the same bucket without a graph change.
   EXACT additionally emits **`systemUnavailable`** for a row whose patient field is
   `unavailable`/`unsupported` in the typed runtime (a system gap, not a missing answer). CB has no
   such bucket; a CB-fed payload simply never fills it, so a renderer must treat it as optional. The
