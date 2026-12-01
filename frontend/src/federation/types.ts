@@ -296,9 +296,15 @@ export interface GraphMatchItem {
   dependencies_labels?: string[];
 }
 
-/** One trial node from `/trials-graph/graph/`. The three buckets describe the
- *  PATIENT against this trial's requirements: met, contradicted, and not
- *  known. An attribute the trial never constrained is in none of them. */
+/** One trial node from `/trials-graph/graph/`. The buckets describe the
+ *  PATIENT against this trial's requirements: met, contradicted, not known,
+ *  answered but still awaiting a verdict, and not evaluable by the trial.
+ *  An attribute the trial never constrained is in none of them.
+ *
+ *  The last two are optional because a host may still send the three-bucket
+ *  payload: CB emitted `notEvaluated` since cb#4881 and `answeredReview` since
+ *  cb#6044, while an older EXACT answers neither (#794). A renderer that reads
+ *  them as `[]` behaves exactly as it did before they existed. */
 export interface GraphTrialNode {
   nodeId: string;
   trialId: number;
@@ -314,6 +320,16 @@ export interface GraphTrialNode {
     matched: GraphMatchItem[];
     notMatched: GraphMatchItem[];
     missing: GraphMatchItem[];
+    /** Answered — a qualitative adequacy No — but the matcher keeps the
+     *  verdict `unknown`, so the row is a review item, never a fill-in. */
+    answeredReview?: GraphMatchItem[];
+    /** The trial authored a limit nothing could interpret, so nothing was
+     *  compared. Trial-side gap, not a missing patient answer. */
+    notEvaluated?: GraphMatchItem[];
+    /** EXACT's own bucket, never sent by CB: the typed runtime could not read
+     *  the patient field at all. Drawn with `notEvaluated` — in both cases
+     *  nothing was compared — so a row here is not silently dropped. */
+    systemUnavailable?: GraphMatchItem[];
   };
 }
 

@@ -74,6 +74,26 @@
   --exact-color-error-200: hsl(5 86% 89%);
   --exact-color-error-700: hsl(5 79% 40%);
 
+  /* "Awaiting review" — the patient answered, the matcher has not ruled. Teal,
+   * so it is distinguishable from both the amber of "not known" and the red of
+   * "not met" without a label, and distinct from the free-text `primary` blue
+   * the patient node uses. Hue and saturation are CB's own answered ramp
+   * (cb#6044). 5.87:1 for the 11px band label, 3.65:1 for the node mark, both
+   * on `surface` — the label passes AA, the mark the 3:1 a meaning-carrying
+   * mark is held to (#794). */
+  --exact-color-answered-600: hsl(175 84% 32%);
+  --exact-color-answered-700: hsl(175 84% 24%);
+
+  /* "Not evaluated" — nothing was compared. Own tokens rather than the body
+   * neutrals (`text-muted` / `muted`) the row labels use: a host theming body
+   * copy must not move a meaning-carrying verdict mark, and a band heading
+   * painted in same colour as the names beneath it stops reading as a band.
+   * 22%, not the 30% that first looked right: `text-muted` is 32% in the same
+   * hue, so at 30% the heading was the row-label colour with a bolder weight.
+   * 10.9:1 for the label, 5.21:1 for the mark, on `surface`. */
+  --exact-color-neutral-600: hsl(220 9% 44%);
+  --exact-color-neutral-700: hsl(220 9% 22%);
+
   /* "View Trial" CTA. `on-brand` is the label color that sits on the green
    * fill; tokenized so a host that themes the CTA to a light color can keep
    * the text readable.

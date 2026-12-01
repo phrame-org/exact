@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
+
+if TYPE_CHECKING:
+    from trials.services.patient_info.patient_info import PatientInfo
 
 from django.conf import settings
 from rest_framework import status
@@ -72,23 +75,76 @@ def _normalize_item_for_ui(item: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _drop_answered_from_missing(node: Dict[str, Any]) -> Dict[str, Any]:
-    """Keep only the rows the fill-in list still asks for.
+def _answered_without_verdict(
+    patient_field: Optional[str], patient_info: Optional['PatientInfo'],
+) -> bool:
+    """Whether a rendered row's field is an answer the matcher still calls `unknown`.
 
-    A required qualitative adequacy answered No has an `unknown` verdict but is
-    not missing (cb#5986); the verdict bucket would otherwise tell the patient
-    the opposite of `attributesToFillIn` on the same node.
+    The rule itself lives on `PatientInfoAttributes.is_answered_without_verdict`,
+    next to `is_answer_missing`; this is the single-row entry point for a
+    consumer keyed by the row's camelCase field name (cb#5986, cb#6044).
     """
-    asked = {item.get('trialAttributeName') for item in (node.get('attributesToFillIn') or [])}
-    match = node.get('match') or {}
-    match['missing'] = [row for row in match.get('missing', [])
-                        if row.get('trialField') in asked]
-    node['match'] = match
-    return node
+    if not patient_field or patient_info is None:
+        return False
+    from trials.services.patient_info.patient_info_attributes import PatientInfoAttributes
+
+    return PatientInfoAttributes(patient_info).is_answered_without_verdict(
+        AttributeNames.get_by_camel_case(str(patient_field))
+    )
 
 
-def _bucket_by_matching_type(details: Dict[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
-    buckets: Dict[str, List[Dict[str, Any]]] = {"matched": [], "notMatched": [], "missing": []}
+def _bucket_by_matching_type(
+    details: Dict[str, Any], *, patient_info: Optional['PatientInfo'],
+) -> Dict[str, List[Dict[str, Any]]]:
+    """Split the trial's rendered criteria into the graph's status buckets.
+
+    Ported from CancerBot's helper of the same name (cb#6044) so a host cannot
+    tell the two payloads apart (EXACT #794). Two adaptations, both recorded in
+    `docs/porting-from-cancerbot.md`: EXACT's `systemUnavailable` branch, which
+    CB does not have, and the answered-without-verdict predicate inlined below,
+    because EXACT has no `trials/matching/explain` module to hold it. The bucket
+    vocabulary itself is CB's:
+
+    - `matched`        the patient satisfies the criterion;
+    - `notMatched`     a definite mismatch;
+    - `missing`        no patient answer yet — the row is still a fill-in question;
+    - `notEvaluated`   the trial states a limit nothing could interpret, so
+                       nothing was compared (never shown as met, cb#4881);
+    - `answeredReview` answered, but the matcher deliberately keeps the verdict
+                       `unknown` (a qualitative adequacy No is
+                       `under_user_control` and never excludes, cb#5986). It is
+                       an answer awaiting review, NOT a missing input.
+
+    `unknown` therefore means "no verdict", which is *not* the same as "missing
+    input": only the `answeredReview` check separates the two. `patient_info`
+    is required: without it every answered No would read as missing again.
+
+    `missing` is deliberately NOT narrowed to the fill-in list. The typed path
+    builds both from one evaluation, and the legacy fill-in list is not a filter
+    over rendered rows; the removed `_drop_answered_from_missing` assumed it was
+    and compared trial-column names to patient-attribute names, so it emptied
+    the bucket instead. CB's helper has the same shape since cb#6044.
+
+    `notEvaluated` is unreachable through this helper today: both call sites
+    feed it EXACT's own matcher, which treats an out-of-band threshold as no
+    constraint and reports it `matched`, and the guarded reporting CB added in
+    cb#4881 is a known divergence not yet ported (`matcher.py`). The key exists
+    for the shared renderer and a future port, not because anything here emits
+    it — federation runs the other way (EXACT's payload is rendered by the
+    host), so there is no "CB-fed backend payload" to fill it either.
+
+    Two things are EXACT's own and stay: `systemUnavailable` collects rows whose
+    patient field is unsupported or unavailable upstream (the typed runtime's
+    system gaps), and a payload whose `matchingType` is none of the above still
+    lands in `missing`, as it always did.
+    """
+    buckets: Dict[str, List[Dict[str, Any]]] = {
+        "matched": [],
+        "notMatched": [],
+        "missing": [],
+        "notEvaluated": [],
+        "answeredReview": [],
+    }
 
     for raw in (details.get("trialEligibilityAttributes") or []):
         item = _normalize_item_for_ui(raw)
@@ -101,6 +157,13 @@ def _bucket_by_matching_type(details: Dict[str, Any]) -> Dict[str, List[Dict[str
             buckets["matched"].append(item)
         elif mt in {"not matched", "not_matched", "not-matched", "notmatched"}:
             buckets["notMatched"].append(item)
+        elif mt == "not_evaluated":
+            # The trial authored this threshold, sane_range judged it
+            # uninterpretable, and nothing was compared. It is not a missing
+            # patient answer and must not be shown as met (cb#4881).
+            buckets["notEvaluated"].append(item)
+        elif _answered_without_verdict(item.get("patientField"), patient_info):
+            buckets["answeredReview"].append(item)
         else:
             buckets["missing"].append(item)
 
@@ -179,8 +242,9 @@ class TrialsGraphViewSet(TrialsViewSet):
                 result = evaluation.result_for(trial.pk)
                 node.update(result.summary())
                 node['attributesToFillIn'] = missing_attributes(result, counts, patient_info)
-                node['match'] = _bucket_by_matching_type(details(evaluation, trial)['details'])
-                _drop_answered_from_missing(node)
+                node['match'] = _bucket_by_matching_type(
+                    details(evaluation, trial)['details'], patient_info=patient_info,
+                )
                 trial_nodes.append(node)
                 continue
 
@@ -192,8 +256,7 @@ class TrialsGraphViewSet(TrialsViewSet):
             tt = TrialTemplates(trial, patient_info)
             details = tt.potential_attributes_first_view(attrs_to_fill_in=attrs_to_fill_in)
 
-            node["match"] = _bucket_by_matching_type(details)
-            _drop_answered_from_missing(node)
+            node["match"] = _bucket_by_matching_type(details, patient_info=patient_info)
             trial_nodes.append(node)
 
         return Response({

@@ -13,7 +13,7 @@
 // each pair is painted; a new pair is a line here.
 
 import { readFileSync } from "node:fs";
-import { BAND_LABEL_COLOR } from "./graphLayout";
+import { BAND_LABEL_COLOR, STATUS_COLOR } from "./graphLayout";
 
 import { describe, expect, it } from "vitest";
 
@@ -296,6 +296,8 @@ describe("the palette, in the pairs the page paints", () => {
   const band = {
     eligible: contrast(token(labelToken("matched")), token("--exact-color-surface")),
     potential: contrast(token(labelToken("missing")), token("--exact-color-surface")),
+    answered: contrast(token(labelToken("answeredReview")), token("--exact-color-surface")),
+    notEvaluated: contrast(token(labelToken("notEvaluated")), token("--exact-color-surface")),
     notEligible: contrast(token(labelToken("notMatched")), token("--exact-color-surface")),
   };
 
@@ -311,8 +313,54 @@ describe("the palette, in the pairs the page paints", () => {
     expect(band.potential, `potential (${shown(band.potential)})`).toBeGreaterThanOrEqual(AA);
   });
 
+  it("reads Awaiting review as a band label", () => {
+    expect(band.answered, `answered-700 (${shown(band.answered)})`).toBeGreaterThanOrEqual(AA);
+  });
+
+  it("reads Not evaluated as a band label", () => {
+    expect(
+      band.notEvaluated,
+      `${labelToken("notEvaluated")} (${shown(band.notEvaluated)})`,
+    ).toBeGreaterThanOrEqual(AA);
+  });
+
   it("reads Not met as a band label", () => {
     expect(band.notEligible, `not-eligible (${shown(band.notEligible)})`).toBeGreaterThanOrEqual(AA);
+  });
+
+  // From the map the graph paints with, not a hand-copied token name: a node
+  // repointed at body-copy grey has to fail here rather than pass on a token
+  // nobody draws — the same rule `labelToken` above exists for.
+  const markToken = (status: keyof typeof STATUS_COLOR) =>
+    STATUS_COLOR[status].replace(/^var\((--[\w-]+)\)$/, "$1");
+
+  it("reads every verdict mark the graph paints", () => {
+    // The nodes, not the labels: a mark that carries its meaning as colour is
+    // held to 3:1 on the card. All five, because two of them are new colours
+    // and the map is what the component actually reads (#794).
+    for (const status of Object.keys(STATUS_COLOR) as Array<keyof typeof STATUS_COLOR>) {
+      const name = markToken(status);
+      // `potential` is the tracked #562 failure, measured in its own `it.fails`
+      // below; a loop that re-asserted it here would fail on the known defect
+      // instead of on a regression.
+      if (name === "--exact-color-potential") continue;
+      const measured = contrast(token(name), token("--exact-color-surface"));
+      expect(measured, `${name} mark on the card (${shown(measured)})`).toBeGreaterThanOrEqual(MARK);
+    }
+  });
+
+  it("gives Not evaluated its own tokens, and a heading the rows cannot swallow", () => {
+    // The band heading used `text-muted` and its mark `muted` — the two tokens
+    // that paint every row label and trial title in the same SVG, so a host
+    // theming body copy could recolour a verdict (#794). Identity alone is not
+    // enough: the heading must also be visibly darker than the row labels, or
+    // it is body copy with a bolder weight.
+    expect(labelToken("notEvaluated")).not.toBe("--exact-color-text-muted");
+    expect(markToken("notEvaluated")).not.toBe("--exact-color-muted");
+    const heading = lightness(token(labelToken("notEvaluated")));
+    const rows = lightness(token("--exact-color-text-muted"));
+    expect(rows - heading, `L* gap heading vs rows (${(rows - heading).toFixed(1)})`)
+      .toBeGreaterThanOrEqual(6);
   });
 
   const amberMark = contrast(token("--exact-color-potential"), token("--exact-color-surface"));

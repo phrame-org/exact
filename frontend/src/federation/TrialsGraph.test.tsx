@@ -41,23 +41,80 @@ describe("Explore Trials", () => {
     await screen.findByText(/Not known: ECOG/);
   });
 
-  it("paints the band labels in their text tones, not the nodes' (#562)", async () => {
+  it("paints every band label in its text tone, not the nodes' (#562)", async () => {
     // `contrast.test.ts` measures `BAND_LABEL_COLOR`; this pins that the
     // labels are actually drawn with it. A label pointed back at the verdict
-    // token (`STATUS_COLOR`) reads at 3.30:1 / 2.15:1 as text.
+    // token (`STATUS_COLOR`) reads at 3.30:1 / 2.15:1 as text. All five
+    // statuses, because a new band drawn in the node colour fails the same way
+    // the original three did.
     const api = fakeApi();
+    api.setGraph([
+      {
+        trialId: 1,
+        match: {
+          matched: [{ patientField: "disease", label: "Disease" }],
+          missing: [{ patientField: "ecog", label: "ECOG" }],
+          notMatched: [{ patientField: "age", label: "Age" }],
+          answeredReview: [{ patientField: "hepaticAdequacyStatus", label: "Hepatic adequacy" }],
+          notEvaluated: [{ patientField: "plateletCount", label: "Platelets" }],
+        },
+      },
+    ]);
     renderTrialMatches(api);
     await waitFor(() => expect(api.listRequests().length).toBeGreaterThan(0));
     await userEvent.click(screen.getByRole("button", { name: "Explore Trials" }));
     await screen.findByText(/Which requirements you meet/);
 
-    for (const status of ["matched", "missing"] as const) {
+    for (const status of [
+      "matched",
+      "missing",
+      "answeredReview",
+      "notEvaluated",
+      "notMatched",
+    ] as const) {
       const label = screen
         .getAllByText(bandLabel(status))
         .find((el) => el.tagName.toLowerCase() === "text");
       expect(label, `${status} band label`).toBeDefined();
       expect(label!.getAttribute("fill")).toBe(BAND_LABEL_COLOR[status]);
     }
+  });
+
+  it("draws an answered No and an unevaluable threshold, never as missing (#794)", async () => {
+    // The two buckets an older payload never carried. Dropped silently was the
+    // defect: the criterion vanished from the picture while the trial page
+    // showed the answer.
+    const api = fakeApi();
+    api.setGraph([
+      {
+        trialId: 1,
+        match: {
+          matched: [],
+          missing: [],
+          notMatched: [],
+          answeredReview: [
+            { patientField: "hepaticAdequacyStatus", label: "Hepatic adequacy" },
+          ],
+          notEvaluated: [{ patientField: "plateletCountMin", label: "Platelets" }],
+          // EXACT's own sixth bucket, never sent by CB.
+          systemUnavailable: [{ patientField: "her2Status", label: "HER2" }],
+        },
+      },
+    ]);
+    renderTrialMatches(api);
+    await waitFor(() => expect(api.listRequests().length).toBeGreaterThan(0));
+    await userEvent.click(screen.getByRole("button", { name: "Explore Trials" }));
+    await screen.findByText(/Which requirements you meet/);
+
+    // Present, in their own bands…
+    await screen.findByText("Awaiting review: Hepatic adequacy");
+    // …including EXACT's own unavailable row, which shares that band, in the
+    // same label order the SVG draws.
+    await screen.findByText("Not evaluated: HER2, Platelets");
+    // …and never offered as something to fill in.
+    expect(screen.queryByText("Not known: Hepatic adequacy")).toBeNull();
+    expect(screen.queryByText("Not known: Platelets")).toBeNull();
+    expect(screen.queryByText(/Not met: Platelets/)).toBeNull();
   });
 
   it("opens the trial's detail page from the map", async () => {

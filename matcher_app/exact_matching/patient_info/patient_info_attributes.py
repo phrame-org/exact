@@ -1046,6 +1046,18 @@ class PatientInfoAttributes:
             return False
         return self.is_attr_blank(attr_name)
 
+    def is_answered_without_verdict(self, attr_name):
+        """Answered No on a `false_is_an_answer` attribute, verdict still `unknown` (cb#5986).
+
+        The trial stays POTENTIAL, so `attr_match_status` returns the same
+        `unknown` a never asked criterion gets. Consumers that group by verdict
+        — the knowledge graph's buckets (cb#6044, EXACT #794) — must tell the
+        two apart with this, not with the raw verdict. An explicit Yes is NOT
+        this: it matches.
+        """
+        meta = self.mapping.get(attr_name, {})
+        return bool(meta.get('false_is_an_answer')) and self.get_value(attr_name) is False
+
     def profile_completeness(self) -> int | None:
         disease_code = self.disease_code
         relevant_attrs = []

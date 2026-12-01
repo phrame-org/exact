@@ -13,17 +13,12 @@ import { useMemo, useState } from "react";
 import {
   BAND_ORDER,
   BAND_LABEL_COLOR,
+  STATUS_COLOR,
   bandLabel,
+  bucketRows,
   buildGraphLayout,
-  type ConceptStatus,
 } from "./graphLayout";
 import type { GraphMatchItem, GraphTrialNode } from "./types";
-
-const STATUS_COLOR: Record<ConceptStatus, string> = {
-  matched: "var(--exact-color-eligible)",
-  missing: "var(--exact-color-potential)",
-  notMatched: "var(--exact-color-not-eligible)",
-};
 
 /** How many trials are drawn at once, and listed beneath. Drawing fifty
  *  produces a picture nobody can read, which is the only thing this view is
@@ -36,15 +31,6 @@ function scoreOf(trial: GraphTrialNode): number {
 
 const labelOf = (item: GraphMatchItem): string =>
   String(item.label || item.trialField || item.patientField || "");
-
-/** One trial's own answer for a band — `match` buckets are per trial, while
- *  the graph's banding is across all of them. */
-function bucketFor(trial: GraphTrialNode, status: ConceptStatus): GraphMatchItem[] {
-  const buckets = trial.match ?? { matched: [], missing: [], notMatched: [] };
-  if (status === "matched") return buckets.matched ?? [];
-  if (status === "missing") return buckets.missing ?? [];
-  return buckets.notMatched ?? [];
-}
 
 export function TrialsGraph({
   trials,
@@ -90,7 +76,8 @@ export function TrialsGraph({
         <div>
           <h2 className="exact-panel__title">Explore Trials</h2>
           <p className="exact-graph__sub">
-            Which requirements you meet, which are missing, and which trials share
+            Which requirements you meet, which are still missing, which you
+            have answered and are waiting for review, and which trials share
             them.
           </p>
         </div>
@@ -268,8 +255,13 @@ export function TrialsGraph({
       {/* The same content, as text. The picture is the quick read; this is the
           one that works with a screen reader, at any width, and when a
           requirement's label is longer than the space beside its dot. */}
+      {/* Only the bands actually on the page: against a host still sending the
+          three-bucket payload, a swatch for a band that cannot appear reads as
+          "you have none of these" rather than "this host cannot say" (#794). */}
       <ul className="exact-graph__legend">
-        {BAND_ORDER.map((status) => (
+        {BAND_ORDER.filter((status) =>
+          layout.concepts.some((c) => c.status === status),
+        ).map((status) => (
           <li key={status}>
             <span
               className="exact-graph__swatch"
@@ -295,7 +287,7 @@ export function TrialsGraph({
                 // right for the picture and wrong for a line of text under one
                 // trial: it would print "Not met: ECOG" beneath a trial whose
                 // ECOG the patient does meet.
-                const items = bucketFor(t.trial, status);
+                const items = bucketRows(t.trial.match, status);
                 if (!items.length) return null;
                 return (
                   <li key={status}>
