@@ -278,3 +278,27 @@ def test_the_stage_fragments_are_mutually_exclusive():
                 f'SELECT {attrs["tumor_stage"]}, {filled["tumor_stage"]} '
                 f'FROM trials_trial WHERE id = %s', [trial.id])
             assert cursor.fetchone() == expected
+
+
+@pytest.mark.django_db
+def test_only_the_undecided_direction_is_offered():
+    # A satisfied requirement is not a fill-in just because the trial's
+    # exclusion is open (cb#6026).
+    from exact_matching.user_to_trial_attrs_mapper import UserToTrialAttrsMapper
+
+    patient = _patient(tumor_stage='t4')
+    trial = TrialFactory(disease='Breast Cancer', tumor_stages_required=['t4'],
+                         tumor_stages_excluded=['t4a'])
+
+    rows = UserToTrialAttrsMapper().potential_attrs_for_trial(
+        trial, {'tumor_stage': 1}, patient)
+
+    assert [row['trialAttributeName'] for row in rows] == ['tumorStagesExcluded']
+
+
+def test_a_malformed_trial_stage_value_does_not_raise():
+    # A scalar JSONB value is corrupt data, not a crash: a string would be
+    # compared character by character, a bool would be unhashable (cb#6026).
+    assert stage_hierarchy.verdict(['t4'], 't4', is_exclude=False) == 'matched'
+    assert stage_hierarchy.verdict(['t4'], True, is_exclude=True) == 'matched'
+    assert stage_hierarchy.verdict(['t4'], 7, is_exclude=False) == 'not_matched'

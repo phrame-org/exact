@@ -120,17 +120,16 @@ class UserToTrialAttrsMapper:
             if user_attribute_name == 'languages_skills' and not _languages_open(trial_obj, patient_info):
                 return
 
-            # A stage row is a fill-in only when this trial's criterion is
-            # undecided for the record: a trial requiring the parent is settled
-            # for a subcategory record (#6026).
+            # A stage row is a fill-in only when THIS column's criterion is
+            # undecided for the record: a satisfied requirement is not a prompt
+            # just because the trial's exclusion is open (cb#6026).
             if service is not None and user_attribute_name in stage_hierarchy.STAGE_FIELDS:
                 patient_codes = stage_hierarchy.codes(service.get_value(user_attribute_name))
-                required_attr, excluded_attr = stage_hierarchy.STAGE_FIELDS[user_attribute_name]
-                required_open = stage_hierarchy.verdict(
-                    patient_codes, getattr(trial_obj, required_attr) or [], is_exclude=False) == 'unknown'
-                excluded_open = stage_hierarchy.verdict(
-                    patient_codes, getattr(trial_obj, excluded_attr) or [], is_exclude=True) == 'unknown'
-                if not required_open and not excluded_open:
+                is_exclude = '_excluded' in trial_attribute_name
+                verdict = stage_hierarchy.verdict(
+                    patient_codes, getattr(trial_obj, trial_attribute_name) or [],
+                    is_exclude=is_exclude)
+                if verdict != 'unknown':
                     return
 
             return {

@@ -118,7 +118,12 @@ def verdict(patient_codes, criteria, is_exclude):
     patient = set(codes(patient_codes))
     if not patient:
         return 'unknown'
-    criteria = {str(criterion) for criterion in criteria}
+    # A trial column is contracted to be a list, but a malformed scalar must not
+    # crash a request (a string would otherwise be compared character by
+    # character): the matcher wraps scalars the same way (cb#6026).
+    if not isinstance(criteria, (list, tuple, set, frozenset)):
+        criteria = [criteria]
+    criteria = {str(criterion) for criterion in criteria if criterion is not None}
     definite = bool(criteria & set(ancestors(list(patient))))
     possible = bool(criteria & set(descendants(list(patient))))
     undecided = not_assessed(list(patient))
