@@ -261,18 +261,26 @@ def test_typed_list_preserves_geography_keys_without_reading_legacy_stage(runtim
     assert item['closestLocationGeoPoint'] == {'longitude': -96.8, 'latitude': 32.8}
 
 
-def test_the_graph_missing_bucket_follows_the_fill_in_list():
-    """cb#5986: an answered adequacy No is unknown to the verdict but not missing."""
-    from trials.api.graph_view import _drop_answered_from_missing
+def test_the_graph_missing_bucket_follows_the_answer_not_the_verdict():
+    """cb#5986/#794: an answered adequacy No is unknown to the verdict but not missing.
 
-    node = {
-        'attributesToFillIn': [{'trialAttributeName': 'hepaticAdequacyRequired'}],
-        'match': {'matched': [], 'notMatched': [], 'missing': [
-            {'trialField': 'hepaticAdequacyRequired'},
-            {'trialField': 'haematologicalAdequacyRequired'},
+    It used to be removed from `missing` by narrowing that bucket to the fill-in
+    list, which left it in no bucket at all. It now has its own one, next to the
+    unanswered criterion that stays a fill-in question.
+    """
+    from trials.api.graph_view import _bucket_by_matching_type
+    from trials.services.patient_info.resolve import _build_in_memory
+
+    patient = _build_in_memory({'disease': 'Multiple Myeloma', 'hepatic_adequacy_status': False})
+    buckets = _bucket_by_matching_type(
+        {'trialEligibilityAttributes': [
+            {'name': 'hepaticAdequacyRequired', 'ufield': 'hepaticAdequacyStatus',
+             'label': 'Hepatic', 'matchingType': 'unknown'},
+            {'name': 'haematologicalAdequacyRequired', 'ufield': 'haematologicalAdequacyStatus',
+             'label': 'Haematological', 'matchingType': 'unknown'},
         ]},
-    }
+        patient_info=patient,
+    )
 
-    _drop_answered_from_missing(node)
-
-    assert node['match']['missing'] == [{'trialField': 'hepaticAdequacyRequired'}]
+    assert [row['trialField'] for row in buckets['answeredReview']] == ['hepaticAdequacyRequired']
+    assert [row['trialField'] for row in buckets['missing']] == ['haematologicalAdequacyRequired']

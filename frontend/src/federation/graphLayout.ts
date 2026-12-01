@@ -12,8 +12,20 @@
  */
 import type { GraphMatchItem, GraphTrialNode } from "./types";
 
-/** Which of the three answers this attribute got for a given trial. */
-export type ConceptStatus = "matched" | "missing" | "notMatched";
+/** Which of the five answers this attribute got for a given trial.
+ *
+ *  Two of them are not verdicts on the patient: `answeredReview` is the
+ *  patient's own answer (a qualitative adequacy No) whose verdict the matcher
+ *  deliberately keeps open, and `notEvaluated` is a trial-side limit nothing
+ *  could interpret. Neither is a missing input, and drawing either as one
+ *  tells the reader to supply something they already did — or something no
+ *  answer can fix (#794). */
+export type ConceptStatus =
+  | "matched"
+  | "missing"
+  | "answeredReview"
+  | "notEvaluated"
+  | "notMatched";
 
 /** The colour of a band's LABEL ("Met", "Not known", "Not met"), as opposed
  *  to its nodes. The label is 11px text, held to AA's 4.5:1; the verdict tokens
@@ -24,8 +36,44 @@ export type ConceptStatus = "matched" | "missing" | "notMatched";
 export const BAND_LABEL_COLOR: Record<ConceptStatus, string> = {
   matched: "var(--exact-color-success-700)",
   missing: "var(--exact-color-warning-700)",
+  answeredReview: "var(--exact-color-answered-700)",
+  notEvaluated: "var(--exact-color-neutral-700)",
   notMatched: "var(--exact-color-not-eligible)",
 };
+
+/** The colour of a band's NODES — marks, held to 3:1 rather than the label's
+ *  4.5:1. Lives here, next to the label map, so `contrast.test.ts` can measure
+ *  the tokens the component actually paints: a hand-copied token name in the
+ *  test would stay green over a node pointed at body-copy grey. */
+export const STATUS_COLOR: Record<ConceptStatus, string> = {
+  matched: "var(--exact-color-eligible)",
+  missing: "var(--exact-color-potential)",
+  // Its own tone, not the amber of "not known": the answer exists, so the
+  // mark must not read as an invitation to supply one (#794).
+  answeredReview: "var(--exact-color-answered-600)",
+  notEvaluated: "var(--exact-color-neutral-600)",
+  notMatched: "var(--exact-color-not-eligible)",
+};
+
+/** The rows one trial has for one band, sorted by label.
+ *
+ *  One helper for both surfaces — the picture's bands and the text list under
+ *  each trial — so the two cannot disagree about which bucket feeds which band
+ *  (EXACT's own `systemUnavailable` shares `notEvaluated`), and so the text
+ *  prints in the same order as the SVG draws.
+ */
+export function bucketRows(
+  match: GraphTrialNode["match"] | undefined,
+  status: ConceptStatus,
+): GraphMatchItem[] {
+  const rows = status === "notEvaluated"
+    ? [...(match?.notEvaluated ?? []), ...(match?.systemUnavailable ?? [])]
+    : match?.[status] ?? [];
+  return [...rows].sort((a, b) => labelOf(a).localeCompare(labelOf(b)));
+}
+
+const labelOf = (item: GraphMatchItem): string =>
+  String(item.label || item.trialField || item.patientField || "");
 
 export interface ConceptNode {
   /** The TRIAL's field, not the patient's. Both are stable across trials, so
@@ -38,10 +86,11 @@ export interface ConceptNode {
    *  excludes the patient. */
   id: string;
   label: string;
-  /** The worst answer across the trials on screen: a contradicted requirement
-   *  outranks a missing one, which outranks a met one. Banding on the best
-   *  answer would put an attribute that rules the patient out of one trial in
-   *  with the ones they meet. */
+  /** The worst answer across the trials on screen, by `SEVERITY`: a
+   *  contradicted requirement outranks a missing one, which outranks an
+   *  answered-but-unresolved one, which outranks an unevaluable one, which
+   *  outranks a met one. Banding on the best answer would put an attribute
+   *  that rules the patient out of one trial in with the ones they meet. */
   status: ConceptStatus;
   /** Trial ids that ask about this attribute, in the order they are drawn. */
   trialIds: number[];
@@ -79,16 +128,46 @@ export interface GraphLayout {
   shared: boolean;
 }
 
-/** Worst-first, which is also the order the bands run down the page. */
-const SEVERITY: ConceptStatus[] = ["notMatched", "missing", "matched"];
+/** Worst-first rank, for merging one attribute's answers across trials.
+ *
+ *  A definite mismatch outranks everything. Below it, "missing" outranks both
+ *  buckets that are not missing, so a host payload naming one concept
+ *  differently per trial cannot hide a fill-in question behind an answered or
+ *  unevaluable row. Kept as a guard: the two adequacy answers are one patient
+ *  value, so this service cannot put the same concept in both.
+ *
+ *  A `Record`, not an array: with `indexOf` a status added to `ConceptStatus`
+ *  but forgotten here ranked -1 and silently outranked every answer, where this
+ *  shape fails to compile instead.
+ */
+const SEVERITY: Record<ConceptStatus, number> = {
+  notMatched: 0,
+  missing: 1,
+  answeredReview: 2,
+  notEvaluated: 3,
+  matched: 4,
+};
 
 const BAND_LABEL: Record<ConceptStatus, string> = {
   matched: "Met",
   missing: "Not known",
+  answeredReview: "Awaiting review",
+  notEvaluated: "Not evaluated",
   notMatched: "Not met",
 };
 
-export const BAND_ORDER: ConceptStatus[] = ["matched", "missing", "notMatched"];
+/** How the bands read down the page: what you meet, then what still needs an
+ *  answer, then what you already answered and waits for a review, then what
+ *  the trial could not evaluate, and last what rules you out. Deliberately not
+ *  `SEVERITY` reversed: "Not known" stays beside "Met" because it is the one
+ *  band the reader can act on. */
+export const BAND_ORDER: ConceptStatus[] = [
+  "matched",
+  "missing",
+  "answeredReview",
+  "notEvaluated",
+  "notMatched",
+];
 export const bandLabel = (status: ConceptStatus): string => BAND_LABEL[status];
 
 /** How many attributes are drawn before the least-shared are dropped. Beyond
@@ -100,11 +179,14 @@ const scoreOf = (trial: GraphTrialNode): number =>
   trial.matchScore ?? trial.goodnessScore ?? 0;
 
 function itemsFor(trial: GraphTrialNode): [ConceptStatus, GraphMatchItem][] {
-  const out: [ConceptStatus, GraphMatchItem][] = [];
-  for (const item of trial.match?.matched ?? []) out.push(["matched", item]);
-  for (const item of trial.match?.missing ?? []) out.push(["missing", item]);
-  for (const item of trial.match?.notMatched ?? []) out.push(["notMatched", item]);
-  return out;
+  // Every status the payload can carry, including the ones an older host does
+  // not send: a bucket left out here is a row silently dropped from the
+  // picture, which is the defect #794 exists for.
+  return BAND_ORDER.flatMap((status) =>
+    bucketRows(trial.match, status).map(
+      (item) => [status, item] as [ConceptStatus, GraphMatchItem],
+    ),
+  );
 }
 
 export function buildGraphLayout(
@@ -139,7 +221,7 @@ export function buildGraphLayout(
         continue;
       }
       if (!existing.trialIds.includes(trial.trialId)) existing.trialIds.push(trial.trialId);
-      if (SEVERITY.indexOf(status) < SEVERITY.indexOf(existing.status)) {
+      if (SEVERITY[status] < SEVERITY[existing.status]) {
         existing.status = status;
       }
     }

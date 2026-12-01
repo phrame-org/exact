@@ -285,12 +285,13 @@ views.
 **Response:**
 ```json
 {
-  "trialNodes": [
+  "patient": { "disease": "multiple myeloma" },
+  "trials": [
     {
       "trialId": 1,
       "briefTitle": "A Study of Drug X",
       "matchScore": 85,
-      "attributes": {
+      "match": {
         "matched": [
           { "label": "Age", "trialValue": "18–65", "patientValue": "52" }
         ],
@@ -299,12 +300,37 @@ views.
         ],
         "missing": [
           { "label": "Stem Cell Transplant History", "trialValue": "required", "patientValue": null }
+        ],
+        "answeredReview": [
+          { "label": "Hepatic adequacy", "trialValue": true, "patientValue": false }
+        ],
+        "notEvaluated": [
+          { "label": "Platelets", "trialValue": "≥ 100", "patientValue": null }
         ]
       }
     }
   ]
 }
 ```
+
+`match` buckets one trial's rendered criteria by the answer the matcher gave
+them. The five are CB's contract (cb#4881, cb#5986, cb#6044), so a host may
+proxy either payload:
+
+- `matched` / `notMatched` — a verdict on the patient;
+- `missing` — no patient answer yet; still a fill-in question;
+- `answeredReview` — answered, but the verdict is deliberately kept open (a
+  qualitative adequacy No is POTENTIAL, never an exclusion). Never a fill-in;
+- `notEvaluated` — the trial states a limit nothing could interpret, so nothing
+  was compared. A trial-side gap, not a missing answer. EXACT's own matcher
+  reports such a threshold as `matched` (the guarded reporting cb#4881 added is
+  not ported), so nothing in this service emits the bucket today. The key is
+  part of the shared renderer contract and exists for a future port.
+
+EXACT also emits `systemUnavailable` when the typed runtime cannot read the
+patient field at all; CB does not. The federated remote draws those rows in the
+"Not evaluated" band — nothing was compared in either case — and treats both
+keys as optional.
 
 ---
 

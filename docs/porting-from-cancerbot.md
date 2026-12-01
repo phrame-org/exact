@@ -183,6 +183,26 @@ These already differ from CB on purpose. Leave them; do not try to re-sync them 
   cases over codes. `resolve.translate_language_capabilities` builds the legacy fields first
   (keeping the booleans) and the OMOP pairs second, so both paths have their input whichever the
   readiness snapshot picks. Callers that send codes and no booleans keep the plain overlap.
+- **The graph payload carries five buckets plus one EXACT-only bucket (#794).** `_bucket_by_matching_type`
+  matches CB's helper bucket-for-bucket — `matched`, `notMatched`, `missing`, `notEvaluated`
+  (cb#4881), `answeredReview` (cb#5986/cb#6044) — and the federation frontend draws all five.
+  One asymmetry to know before "fixing" it: nothing in EXACT emits `notEvaluated` today — both
+  call sites feed the helper this matcher's own rows, and it treats an out-of-band threshold as no
+  constraint and reports it `matched`; CB's guarded reporting (cb#4881) is not ported. The key is
+  part of the shared renderer contract and exists for a future port, not because a producer fills
+  it.
+  EXACT additionally emits **`systemUnavailable`** for a row whose patient field is
+  `unavailable`/`unsupported` in the typed runtime (a system gap, not a missing answer). CB has no
+  such bucket; a CB-fed payload simply never fills it, so a renderer must treat it as optional. The
+  federated remote draws it in the "Not evaluated" band, together with `notEvaluated`: in both
+  cases nothing was compared.
+  The two payloads are otherwise interchangeable, which is what lets one vendored remote serve
+  both. Port-level adaptations in `trials/api/graph_view.py` (not drift, not verbatim either):
+  EXACT's graph has no `trials/matching/explain` module, so the answered-without-verdict predicate
+  lives inline in the view rather than as CB's `explain.answered_without_verdict`, and CB's
+  `is_answered_for_fill_in` is not ported because EXACT's fill-in list uses
+  `answered_false_is_not_missing` from the mapper instead. The keyword-only, required
+  `patient_info` signature is CB's own, not an EXACT change.
 Maintain an up-to-date inventory of these so agents can tell *intended* divergence from *drift*.
 
 ## Deploy order: trial columns come from CB

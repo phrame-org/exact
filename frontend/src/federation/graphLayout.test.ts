@@ -104,6 +104,81 @@ describe("buildGraphLayout", () => {
   });
 });
 
+describe("buildGraphLayout — buckets that are not patient answers (#794)", () => {
+  it("keeps an answered adequacy No out of the missing band", () => {
+    // cb#5986/cb#6056: the answer is No, the matcher keeps the trial POTENTIAL.
+    // Showing it under "Not known" tells the patient to answer a question they
+    // already answered.
+    const layout = buildGraphLayout([
+      trial(1, { answeredReview: [item("hepaticAdequacyStatus", "Hepatic adequacy")] }),
+    ]);
+
+    expect(layout.concepts).toHaveLength(1);
+    expect(layout.concepts[0].status).toBe("answeredReview");
+  });
+
+  it("keeps an unevaluable trial threshold out of the missing band", () => {
+    const layout = buildGraphLayout([
+      trial(1, { notEvaluated: [item("plateletCount", "Platelets")] }),
+    ]);
+
+    expect(layout.concepts[0].status).toBe("notEvaluated");
+  });
+
+  it("prefers a missing answer over an answered one for the same attribute", () => {
+    // Synthetic, and kept as a guard rather than as a case the payload can
+    // produce: an answered-without-verdict row is one of the two adequacy
+    // answers, whose value is the patient's single answer, so the same concept
+    // is answered-No for every trial that asks it or for none. A host payload
+    // that named one concept differently per trial would still have to rank the
+    // actionable answer first.
+    const layout = buildGraphLayout([
+      trial(1, { answeredReview: [item("hepaticAdequacyStatus")] }),
+      trial(2, { missing: [item("hepaticAdequacyStatus")] }),
+    ]);
+
+    expect(layout.concepts).toHaveLength(1);
+    expect(layout.concepts[0].status).toBe("missing");
+  });
+
+  it("draws EXACT's systemUnavailable rows in the not-evaluated band", () => {
+    // EXACT's own payload has a sixth bucket CB never sends. Nothing was
+    // compared there either, so it belongs in "Not evaluated"; leaving it out
+    // is the silent drop this change exists to end.
+    const layout = buildGraphLayout([
+      trial(1, { systemUnavailable: [item("her2Status", "HER2")] }),
+    ]);
+
+    expect(layout.concepts).toHaveLength(1);
+    expect(layout.concepts[0].status).toBe("notEvaluated");
+  });
+
+  it("still lets a definite mismatch outrank every other bucket", () => {
+    const layout = buildGraphLayout([
+      trial(1, { answeredReview: [item("ecog")], notEvaluated: [item("ecog")] }),
+      trial(2, { notMatched: [item("ecog")] }),
+    ]);
+
+    expect(layout.concepts[0].status).toBe("notMatched");
+  });
+
+  it("draws all five bands in one picture", () => {
+    const layout = buildGraphLayout([
+      trial(1, {
+        matched: [item("a")],
+        missing: [item("b")],
+        answeredReview: [item("c")],
+        notEvaluated: [item("d")],
+        notMatched: [item("e")],
+      }),
+    ]);
+
+    expect(layout.concepts.map((c) => c.status).sort()).toEqual(
+      ["answeredReview", "matched", "missing", "notEvaluated", "notMatched"].sort(),
+    );
+  });
+});
+
 describe("buildGraphLayout — attributes that share a patient field", () => {
   it("keeps two trial requirements apart even when they ask about one value", () => {
     // `age_low_limit` and `age_high_limit` are both `patient_age`, and four
