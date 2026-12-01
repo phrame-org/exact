@@ -329,8 +329,9 @@ proxy either payload:
 
 EXACT also emits `systemUnavailable` when the typed runtime cannot read the
 patient field at all; CB does not. The federated remote draws those rows in the
-"Not evaluated" band — nothing was compared in either case — and treats both
-keys as optional.
+"Not evaluated" band — nothing was compared in either case. All three of
+`answeredReview`, `notEvaluated` and `systemUnavailable` are optional: an older
+host sends none of them, and a consumer must read each as an empty list.
 
 ---
 

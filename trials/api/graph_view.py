@@ -125,6 +125,12 @@ def _bucket_by_matching_type(
     and compared trial-column names to patient-attribute names, so it emptied
     the bucket instead. CB's helper has the same shape since cb#6044.
 
+    Today `answeredReview` is filled by the legacy templates only: the typed
+    inventory (`exact_matching.contracts.inventory.CRITERIA`) does not include
+    the two adequacy answers, so a typed payload carries no such row. The
+    helper stays shape-agnostic so a typed adequacy criterion, when it exists,
+    lands in the same bucket.
+
     `notEvaluated` is unreachable through this helper today: both call sites
     feed it EXACT's own matcher, which treats an out-of-band threshold as no
     constraint and reports it `matched`, and the guarded reporting CB added in

@@ -17,6 +17,7 @@ import {
   bandLabel,
   bucketRows,
   buildGraphLayout,
+  type ConceptStatus,
 } from "./graphLayout";
 import type { GraphMatchItem, GraphTrialNode } from "./types";
 
@@ -48,6 +49,19 @@ export function TrialsGraph({
   );
   const drawn = showAll ? ranked : ranked.slice(0, DRAWN_TRIALS);
   const layout = useMemo(() => buildGraphLayout(drawn), [drawn]);
+  // Which bands the payload actually carries, taken from the trials rather
+  // than from `layout.concepts`: the layout drops the least-shared concepts
+  // past MAX_CONCEPTS, and a band whose rows were all cut must keep its legend
+  // entry — the per-trial list below still prints those rows.
+  const presentStatuses = useMemo(() => {
+    const present = new Set<ConceptStatus>();
+    for (const trial of drawn) {
+      for (const status of BAND_ORDER) {
+        if (bucketRows(trial.match, status).length) present.add(status);
+      }
+    }
+    return present;
+  }, [drawn]);
   const trialById = useMemo(
     () => new Map(layout.trials.map((t) => [t.trial.trialId, t])),
     [layout],
@@ -259,9 +273,7 @@ export function TrialsGraph({
           three-bucket payload, a swatch for a band that cannot appear reads as
           "you have none of these" rather than "this host cannot say" (#794). */}
       <ul className="exact-graph__legend">
-        {BAND_ORDER.filter((status) =>
-          layout.concepts.some((c) => c.status === status),
-        ).map((status) => (
+        {BAND_ORDER.filter((status) => presentStatuses.has(status)).map((status) => (
           <li key={status}>
             <span
               className="exact-graph__swatch"
