@@ -219,6 +219,26 @@ class TestBiopsyGrade:
 # Outcome mapping — full-text labels → abbreviated IDs
 # ---------------------------------------------------------------------------
 
+# PROMOP's outcome catalog: (code, stored value, display label). Copied from
+# promop omop_core/services/treatment_catalog.py OUTCOMES at origin/dev 141c49f0d.
+PROMOP_OUTCOMES = [
+    ('CR', 'Complete Response', 'Complete Response (CR)'),
+    ('sCR', 'Stringent Complete Response', 'Stringent Complete Response (sCR)'),
+    ('VGPR', 'Very Good Partial Response', 'Very Good Partial Response (VGPR)'),
+    ('PR', 'Partial Response', 'Partial Response (PR)'),
+    ('MRD', 'Minimal Residual Disease Negativity', 'Minimal Residual Disease (MRD) Negativity'),
+    ('SD', 'Stable Disease', 'Stable Disease (SD)'),
+    ('PD', 'Progressive Disease', 'Progressive Disease (PD)'),
+]
+
+
+@pytest.mark.parametrize('code, value, label', PROMOP_OUTCOMES)
+def test_every_promop_outcome_form_maps_to_its_code(code, value, label):
+    # PROMOP stores the value; a missing one read SD and MRD as a response.
+    for form in (value, label):
+        assert _normalize_promop_row(_row(first_line_outcome=form))['first_line_outcome'] == code
+
+
 class TestOutcomeMapping:
     @pytest.mark.parametrize('label, code', [
         ('Complete Response',                        'CR'),

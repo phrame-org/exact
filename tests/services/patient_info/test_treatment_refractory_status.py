@@ -112,3 +112,23 @@ def test_normalize_and_attributes_use_the_formula(outcomes, expected):
     assert PatientInfoAttributes(pi).treatment_refractory_status == expected
     normalize_patient_info(pi)
     assert pi.treatment_refractory_status == expected
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('stored_outcome, expected', [
+    ('Minimal Residual Disease Negativity', None),
+    ('Minimal Residual Disease (MRD) Negativity', None),
+    ('Stable Disease', 'primaryRefractory'),
+])
+def test_promop_outcome_reaches_the_formula_as_a_code(stored_outcome, expected):
+    # PROMOP stores outcome names; the adapter maps them to codes before the
+    # normaliser runs. A name that did not map would read as a response.
+    from trials.services.patient_info.promop_adapter import build_patient_info_from_promop_row
+
+    pi = build_patient_info_from_promop_row({
+        'disease': 'multiple myeloma',
+        'prior_therapy': 'One line',
+        'first_line_outcome': stored_outcome,
+        'treatment_refractory_status': 'Not Refractory',
+    })
+    assert pi.treatment_refractory_status == expected

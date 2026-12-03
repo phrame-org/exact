@@ -403,16 +403,21 @@ REFRACTORY_MAP = {
     'Unknown': None,
 }
 
-# PROMOP stores full-text labels; EXACT's _normalize_treatment_refractory_status
-# compares against abbreviated IDs ('PD', 'SD', 'MRD', …).
+# PROMOP stores an outcome's name ("Stable Disease"); its label ("Stable
+# Disease (SD)") is mapped too. EXACT's _normalize_treatment_refractory_status
+# compares codes ('PD', 'SD', 'MRD', …).
 OUTCOME_MAP = {
     'Complete Response': 'CR',
     'Complete Response (CR)': 'CR',
+    'Stringent Complete Response': 'sCR',
     'Stringent Complete Response (sCR)': 'sCR',
+    'Very Good Partial Response': 'VGPR',
     'Very Good Partial Response (VGPR)': 'VGPR',
     'Partial Response': 'PR',
     'Partial Response (PR)': 'PR',
+    'Minimal Residual Disease Negativity': 'MRD',
     'Minimal Residual Disease (MRD) Negativity': 'MRD',
+    'Stable Disease': 'SD',
     'Stable Disease (SD)': 'SD',
     'Progressive Disease': 'PD',
     'Progressive Disease (PD)': 'PD',
