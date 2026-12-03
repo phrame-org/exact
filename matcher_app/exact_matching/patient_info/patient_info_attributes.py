@@ -16,6 +16,7 @@ from exact_matching.patient_info.convertors.base_convertor import BaseConvertor
 from exact_matching.patient_info.convertors.serum_calcium_convertor import SerumCalciumConvertor
 from exact_matching.patient_info.convertors.egfr_calculator import EgfrCalculator
 from exact_matching.patient_info.convertors.serum_creatinine_convertor import SerumCreatinineConvertor
+from exact_matching.patient_info.treatment_refractory_status import treatment_refractory_status_for
 from exact_matching.patient_info.zero_readings import is_zero_reading
 from exact_matching.trial_details.configs import *
 from exact_matching.therapies_mapper import *
@@ -801,38 +802,7 @@ class PatientInfoAttributes:
 
     @cached_property
     def treatment_refractory_status(self):
-
-        high_level_outcomes_is_a_refractory = [
-            'MRD',  # 'Minimal Residual Disease (MRD) Negativity'
-            'SD',  # 'Stable Disease (SD)'
-            'PD',  # 'Progressive Disease (PD)'
-        ]
-
-        refractory_status_level = [
-             "notRefractory",  # "Not Refractory (progression halted)"
-             "primaryRefractory",  # "Primary Refractory"
-             "secondaryRefractory",  # "Secondary Refractory"
-             "multiRefractory",  # "Multi-Refractory"
-        ]
-
-        if self.patient_info.prior_therapy == 'None':
-            return "notRefractory"
-
-        if self.patient_info.first_line_outcome is None and self.patient_info.second_line_outcome is None and self.patient_info.later_outcome is None:
-            return None
-
-        level = 0
-
-        if self.patient_info.first_line_outcome in high_level_outcomes_is_a_refractory:
-            level = level + 1
-
-        if self.patient_info.second_line_outcome in high_level_outcomes_is_a_refractory:
-            level = level + 1
-
-        if self.patient_info.later_outcome in high_level_outcomes_is_a_refractory:
-            level = level + 1
-
-        return refractory_status_level[level]
+        return treatment_refractory_status_for(self.patient_info)
 
     @cached_property
     def end_date_from_last_therapy_line(self):
@@ -929,36 +899,6 @@ class PatientInfoAttributes:
             return self._unknown_or_false('renal_adequacy_status')
 
         return True
-
-    @cached_property
-    def refractory_status_from_therapy_lines(self):
-        refractory_outcome_ids = ('MRD', 'SD', 'PD')
-
-        if self.patient_info.prior_therapy == 'More than two lines of therapy':
-            if self.patient_info.later_outcome in refractory_outcome_ids:
-                return 'multiRefractory'
-            elif self.patient_info.later_outcome is not None:
-                return 'notRefractory'
-            else:
-                return None
-
-        if self.patient_info.prior_therapy == 'Two lines':
-            if self.patient_info.second_line_outcome in refractory_outcome_ids:
-                return 'secondaryRefractory'
-            elif self.patient_info.second_line_outcome is not None:
-                return 'notRefractory'
-            else:
-                return None
-
-        if self.patient_info.prior_therapy == 'One line':
-            if self.patient_info.first_line_outcome in refractory_outcome_ids:
-                return 'primaryRefractory'
-            elif self.patient_info.first_line_outcome is not None:
-                return 'notRefractory'
-            else:
-                return None
-
-        return None
 
     @cached_property
     def meets_meas_or_bone_status(self):
