@@ -221,6 +221,8 @@ class TestBiopsyGrade:
 
 # PROMOP's outcome catalog: (code, stored value, display label). Copied from
 # promop omop_core/services/treatment_catalog.py OUTCOMES at origin/dev 141c49f0d.
+# Refresh it when PROMOP's OUTCOMES change; a name missing from OUTCOME_MAP
+# reads as a response.
 PROMOP_OUTCOMES = [
     ('CR', 'Complete Response', 'Complete Response (CR)'),
     ('sCR', 'Stringent Complete Response', 'Stringent Complete Response (sCR)'),
@@ -230,6 +232,11 @@ PROMOP_OUTCOMES = [
     ('SD', 'Stable Disease', 'Stable Disease (SD)'),
     ('PD', 'Progressive Disease', 'Progressive Disease (PD)'),
 ]
+
+
+def test_promop_outcome_codes_are_exacts_outcome_codes():
+    from trials.services.value_options import ValueOptions
+    assert {code for code, _, _ in PROMOP_OUTCOMES} == set(ValueOptions().therapy_outcomes)
 
 
 @pytest.mark.parametrize('code, value, label', PROMOP_OUTCOMES)
