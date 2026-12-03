@@ -298,30 +298,9 @@ def _normalize_therapy_lines(pi) -> None:
 
 
 def _normalize_treatment_refractory_status(pi) -> None:
-    high_level_outcomes = {'MRD', 'SD', 'PD'}
-    refractory_levels = [
-        "notRefractory",
-        "primaryRefractory",
-        "secondaryRefractory",
-        "multiRefractory",
-    ]
+    from trials.services.patient_info.treatment_refractory_status import treatment_refractory_status_for
 
-    if pi.prior_therapy == 'None':
-        pi.treatment_refractory_status = "notRefractory"
-        return
-
-    if (pi.first_line_outcome is None
-            and pi.second_line_outcome is None
-            and pi.later_outcome is None):
-        pi.treatment_refractory_status = None
-        return
-
-    level = sum([
-        pi.first_line_outcome in high_level_outcomes,
-        pi.second_line_outcome in high_level_outcomes,
-        pi.later_outcome in high_level_outcomes,
-    ])
-    pi.treatment_refractory_status = refractory_levels[level]
+    pi.treatment_refractory_status = treatment_refractory_status_for(pi)
 
 
 def _normalize_geo_point(pi) -> None:
