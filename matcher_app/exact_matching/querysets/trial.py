@@ -1537,12 +1537,20 @@ class TrialQuerySet(models.QuerySet):
         return scope
 
     def eligible_for_pre_existing_condition(self, pre_existing_conditions: list[str]) -> models.QuerySet:
-        if pre_existing_conditions is None or pre_existing_conditions == []:
+        """Array-only form of the condition overlap.
+
+        `has_any_keys` (`?|`) also matches a top-level JSON *object* key. The
+        matcher and the count SQL treat every non-array as having no criterion,
+        so a malformed object value would drop a trial from search while Trial
+        Details keeps it. `contains` (`@>`) matches an array element only.
+        """
+        if not pre_existing_conditions:
             return self
-
-        pre_existing_conditions = [str(x).strip() for x in pre_existing_conditions]
-
-        return self.exclude(pre_existing_conditions_excluded__has_any_keys=pre_existing_conditions)
+        codes = [str(value).strip() for value in pre_existing_conditions]
+        query = Q()
+        for code in codes:
+            query |= Q(pre_existing_conditions_excluded__contains=[code])
+        return self.exclude(query)
 
     def eligible_for_stem_cell_transplant_history(self, stem_cell_transplant_history) -> models.QuerySet:
         if stem_cell_transplant_history is None or str(stem_cell_transplant_history) == '':
