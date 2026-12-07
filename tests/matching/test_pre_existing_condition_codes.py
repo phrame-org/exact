@@ -76,3 +76,14 @@ def test_an_explicit_negative_answer_clears_the_exclusion():
     matcher = UserToTrialAttrMatcher(trial, _surface(no_pre_existing_conditions=True))
 
     assert matcher.attr_match_status('pre_existing_condition_categories') == 'matched'
+
+
+def test_a_non_array_trial_exclusion_is_not_a_criterion():
+    """A malformed object must not become a Details mismatch search ignores."""
+    trial = TrialFactory(
+        disease='multiple myeloma',
+        pre_existing_conditions_excluded={'infections': True})
+    matcher = UserToTrialAttrMatcher(
+        trial, _surface(_pre_existing_condition_codes_cache=['infections']))
+
+    assert matcher.attr_match_status('pre_existing_condition_categories') == 'matched'

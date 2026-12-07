@@ -631,6 +631,10 @@ class UserToTrialAttrMatcher:
         trial_attr_value = getattr(self.trial, ctx.trial_attr_name)
         if trial_attr_value is None or trial_attr_value == []:
             return 'matched'
+        elif not isinstance(trial_attr_value, (list, tuple)):
+            # A malformed object/scalar is not a condition criterion; the
+            # queryset's array-only overlap already ignores it.
+            return 'matched'
         elif ctx.is_blank:
             return 'unknown'
         elif len(get_overlap(ctx.value, trial_attr_value)) > 0:

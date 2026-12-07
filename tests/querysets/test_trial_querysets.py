@@ -509,6 +509,17 @@ class TestTrialQuerySet:
         assert list(Trial.objects.eligible_for_pre_existing_condition(['Cancer']).order_by('id')) == [t1, t2, t3, t4]
 
     @pytest.mark.django_db
+    def test_a_non_array_condition_value_is_not_a_criterion(self) -> None:
+        """A malformed object is not an array element; do not drop the trial."""
+        empty = TrialFactory(pre_existing_conditions_excluded={})
+        keyed = TrialFactory(
+            pre_existing_conditions_excluded={"Diabetes": True})
+
+        assert list(
+            Trial.objects.eligible_for_pre_existing_condition(['Diabetes']).order_by('id')
+        ) == [empty, keyed]
+
+    @pytest.mark.django_db
     def test_eligible_for_stem_cell_transplant_history(self) -> None:
         t1 = TrialFactory(
             stem_cell_transplant_history_required=False,
