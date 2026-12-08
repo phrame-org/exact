@@ -47,7 +47,9 @@ def _formula_before_this_change(prior_therapy, outcomes):
 
 def _received(prior_therapy, outcomes, lines_recorded):
     declared = DECLARED_LINE_COUNTS.get(prior_therapy, 0)
-    return [i < declared or lines_recorded[i] or not _blank(outcomes[i]) for i in range(3)]
+    evidenced = [i < declared or lines_recorded[i] or not _blank(outcomes[i]) for i in range(3)]
+    # Lines are sequential: a received later line implies the earlier ones.
+    return [any(evidenced[i:]) for i in range(3)]
 
 
 def _status(prior_therapy, outcomes, lines_recorded=NO_LINE_DATA):
@@ -127,6 +129,35 @@ def test_known_exactly_when_every_received_line_has_a_conventional_outcome():
     assert failures == []
 
 
+def test_a_gap_before_a_recorded_outcome_makes_the_status_unknown():
+    # Stated without the formula's own notion of "received": an outcome on a
+    # later slot means the earlier lines happened, so a blank outcome before it
+    # leaves their response unknown.
+    failures = []
+    for prior, outcomes, recorded in ALL_INPUTS:
+        if prior == 'None':
+            continue
+        last = max((i for i, o in enumerate(outcomes) if not _blank(o)), default=-1)
+        if any(_blank(o) for o in outcomes[:last]) and _status(prior, outcomes, recorded) is not None:
+            failures.append((prior, outcomes, recorded))
+    assert failures == []
+
+
+def test_adding_a_line_without_an_outcome_never_keeps_a_known_status():
+    # A known status plus one more recorded line with no outcome is unknown.
+    failures = []
+    for prior, outcomes, recorded in ALL_INPUTS:
+        if prior == 'None' or _status(prior, outcomes, recorded) is None:
+            continue
+        for slot in range(3):
+            if not _blank(outcomes[slot]) or recorded[slot]:
+                continue
+            more = tuple(True if i == slot else r for i, r in enumerate(recorded))
+            if _status(prior, outcomes, more) is not None:
+                failures.append((prior, outcomes, recorded, slot))
+    assert failures == []
+
+
 @pytest.mark.parametrize('prior, outcomes, recorded, expected', [
     # The "Proposed" column the SME confirmed on 2026-12-08.
     ('One line', ('MRD', None, None), (True, False, False), None),
@@ -140,6 +171,11 @@ def test_known_exactly_when_every_received_line_has_a_conventional_outcome():
     # A therapy or a date alone also makes the line received.
     (None, ('CR', None, None), (True, True, False), None),
     (None, ('CR', None, None), (True, False, True), None),
+    # Lines are sequential: an outcome on a later line means the earlier
+    # lines were received, so a missing earlier outcome leaves it unknown.
+    (None, (None, 'PD', None), (False, False, False), None),
+    (None, (None, None, 'PD'), (False, False, False), None),
+    ('One line', ('CR', None, 'PD'), (True, False, False), None),
     # Every received line has an outcome: counted as before.
     ('One line', ('PD', None, None), (True, False, False), 'primaryRefractory'),
     ('Two lines', ('CR', 'PD', None), (True, True, False), 'primaryRefractory'),

@@ -15,8 +15,9 @@ https://github.com/cancerbot-org/cancerbot/issues/5650#issuecomment-7526674455):
 a line the patient received whose outcome is not entered also makes the overall
 status unknown -- "1L CR, 2L outcome not entered" and "1L PD, 2L outcome not
 entered" are both unknown, not notRefractory / primaryRefractory. A line counts
-as received when ``prior_therapy`` declares at least that many lines, or when the
-line itself records anything (therapy, date or outcome). An explicit "no prior
+as received when ``prior_therapy`` declares at least that many lines, when the
+line itself records anything (therapy, date or outcome), or when a later line
+is received (lines are sequential). An explicit "no prior
 therapy" (``prior_therapy == 'None'``) stays notRefractory: the SME confirmed
 that a treatment-naive patient must not match a trial requiring refractory
 disease.
@@ -67,10 +68,14 @@ def compute_treatment_refractory_status(prior_therapy, first_line_outcome, secon
 
     outcomes = (first_line_outcome, second_line_outcome, later_outcome)
     declared = DECLARED_LINE_COUNTS.get(prior_therapy, 0)
-    received = [
+    evidenced = [
         index < declared or bool(recorded) or not _is_blank(outcome)
         for index, (outcome, recorded) in enumerate(zip(outcomes, lines_recorded, strict=True))
     ]
+    # Lines are sequential: a received later line means every earlier one was
+    # received too, whether or not anything was recorded for it.
+    last = max((index for index, flag in enumerate(evidenced) if flag), default=-1)
+    received = [index <= last for index in range(len(outcomes))]
     if not any(received):
         return None
     if any(line_received and _is_blank(outcome) for line_received, outcome in zip(received, outcomes)):
