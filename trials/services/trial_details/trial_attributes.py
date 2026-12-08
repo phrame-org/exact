@@ -70,7 +70,6 @@ class TrialAttributes:
         self.all_options = ValueOptions().all_options()
         self.all_options['languagesSkillsRequired'] = self.all_options['languagesSkills']
         self.all_options['toxicityGradeMax'] = self.all_options['toxicityGrade']
-        self.all_options['flipiScoreOptions'] = self.all_options['flipiScore']
         self.all_options['hrdStatus'] = self.all_options['hrdStatus']
         self.all_options['hrStatuses'] = self.all_options['hrStatus']
         self.all_options['tumorStage'] = self.all_options['tumorStages']
@@ -374,7 +373,10 @@ class TrialAttributes:
         if not type:
             type = self.get_field_type(field)
 
-        uoptions = self.get_options(f'u{user_field}') or self.get_options(user_field)
+        # The computed score is an integer; the legacy factor options must
+        # not turn the row into a select (#3124).
+        uoptions = None if user_field == 'flipiScore' else (
+            self.get_options(f'u{user_field}') or self.get_options(user_field))
         if not utype:
             utype = ATTR_TYPE_MAPPING.get(f'u{user_field}')
         if not utype and uoptions:

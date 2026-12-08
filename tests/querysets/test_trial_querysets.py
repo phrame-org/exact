@@ -1382,8 +1382,7 @@ class TestTrialQuerySet:
             no_pregnancy_or_lactation_status=False,
             pregnancy_test_result=False,
             ecog_performance_status=2,
-            flipi_score=0,
-            flipi_score_options=", age, stage",
+            flipi_score=2,
             tumor_grade=20,
             plasma_cell_leukemia=True,
             progression="active",
@@ -1775,3 +1774,25 @@ class TestTrialQuerySet:
             search_type='all',
         )
         assert qs.count() >= 0
+
+    @pytest.mark.django_db
+    def test_flipi_score_zero_is_a_value_not_blank(self):
+        trial = TrialFactory(
+            disease='follicular lymphoma', flipi_score_min=1, flipi_score_max=3)
+        pi = PatientInfo(disease='follicular lymphoma', flipi_score=2)
+
+        assert Trial.objects.filter_by_patient_info(pi)[0].count() == 1
+
+        pi.flipi_score = 0
+        assert Trial.objects.filter_by_patient_info(pi)[0].count() == 1
+
+        pi._confirmed_zero_readings = {'flipi_score'}
+        assert Trial.objects.filter_by_patient_info(pi)[0].count() == 0
+
+        trial.flipi_score_min = None
+        trial.flipi_score_max = 2
+        trial.save()
+        assert Trial.objects.filter_by_patient_info(pi)[0].count() == 1
+
+        pi.flipi_score = None
+        assert Trial.objects.filter_by_patient_info(pi)[0].count() == 1

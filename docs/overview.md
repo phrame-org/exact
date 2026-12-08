@@ -111,7 +111,7 @@ Pure function (no DB write). Computes all derived fields from raw inputs:
 - Clears downstream therapy fields when `prior_therapy` is reduced
 - Computes treatment refractory status from therapy outcomes
 - Sets `geo_point` from country/postal code or lat/lon
-- Computes FLIPI score (follicular lymphoma)
+- Takes the computed FLIPI score (0–5; legacy checklist fallback, follicular lymphoma)
 - Derives TNBC and HR status from receptor statuses (breast cancer)
 - Derives metastatic status and IMWG measurable-disease criteria (myeloma)
 - Sets `last_treatment` date from the most recent therapy line

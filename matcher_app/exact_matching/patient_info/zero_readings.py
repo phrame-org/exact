@@ -41,6 +41,9 @@ PROMOP_ZERO_SOURCES = {
     'absolute_neutrophile_count': ('anc_thousand_per_ul', 'absolute_neutrophile_count'),
     'platelet_count': ('platelet_count_thousand_per_ul', 'platelet_count'),
     'hemoglobin_level': ('hemoglobin_g_dl', 'hemoglobin_level'),
+    # A computed FLIPI 0 is a Low-risk score, not the retired
+    # create_missing_info seed (#3124). A populated record column proves it.
+    'flipi_score': ('flipi_score',),
 }
 
 

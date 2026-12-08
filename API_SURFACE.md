@@ -99,9 +99,11 @@ request.
 }
 ```
 
-Normalization runs automatically: BMI, `geo_point`, FLIPI score, TNBC/HR
-status, treatment refractory status, and other derived fields are computed
-from the supplied values.
+Normalization runs automatically: BMI, `geo_point`, TNBC/HR status, treatment
+refractory status, and other derived fields are computed from the supplied
+values. The FLIPI score is not computed here: send the PROMOP-computed
+`flipiScore` (0–5, `null`/absent = unknown). `flipiScoreOptions` is a legacy
+fallback used only when the payload carries no score.
 
 ---
 

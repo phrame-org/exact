@@ -89,8 +89,8 @@ RECOMPUTED_WHEN = {
     'first_line_outcome': "cleared when prior therapy is 'None' or blank",
     'first_line_therapy': "cleared when prior therapy is 'None' or blank",
     'flipi_score': (
-        'when at least one recognised FLIPI option is selected — age, stage, '
-        'hemoglobin, nodalAreas or ldh; anything else scores nothing'
+        'only for a payload that carries the legacy checklist and no score; '
+        'a recognised option adds one point and anything else scores nothing'
     ),
     # No issue numbers in here: these strings are shown to a patient. The
     # zero-coordinate defect behind "non-zero" is #470.
@@ -323,6 +323,10 @@ def _normalize_geo_point(pi) -> None:
 
 
 def _normalize_flipi_score(pi) -> None:
+    # A computed score from the patient payload is authoritative; the legacy
+    # checklist only fills a payload that carries no score at all.
+    if pi.flipi_score is not None:
+        return
     score = PatientInfoFlipyScore.scope_by_options(pi.flipi_score_options)
     if score is not None:
         pi.flipi_score = score

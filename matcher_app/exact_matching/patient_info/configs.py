@@ -303,12 +303,17 @@ USER_TO_TRIAL_ATTRS_MAPPING = {
     # MM-specific END
 
     # FL-specific START
-    # gelfCriteriaStatus
-    "flipi_score_options": {
+    # FLIPI is computed from the five individual inputs (#3124), not from a
+    # manual checklist. A calculated 0 is a real Low-risk score only when the
+    # host proves it; an unproven legacy seed 0 stays unknown.
+    "flipi_score": {
         "type": "min_max_value",
         "custom_search": True,
         "searchable": True,
         "disease": "FL",
+        "is_computed_value": True,
+        "computed_value_type": "int",
+        "zero_is_a_reading": True,
         "attr_min": "flipi_score_min",
         "attr_max": "flipi_score_max",
         "attr": ["flipi_score_min", "flipi_score_max"],

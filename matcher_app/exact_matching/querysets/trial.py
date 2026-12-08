@@ -40,7 +40,6 @@ from exact_matching.omop.marker_concepts import MARKER_FIELDS
 from exact_matching.patient_info.language_capability import LanguagesKept, asked_languages
 from exact_matching.omop.languages_verdict import language_verdict_sql
 from exact_matching.patient_info.genetic_mutations import GeneticMutations
-from exact_matching.patient_info.patient_info_flipi_score import PatientInfoFlipyScore
 from exact_matching.patient_info.zero_readings import is_zero_reading
 from exact_matching.trial_details.configs import PHASE_CODE_MAPPING
 from exact_matching.user_to_trial_attrs_mapper import UserToTrialAttrsMapper
@@ -272,7 +271,7 @@ _CUSTOM_SEARCH_DISPATCH = {
     'last_treatment': _filter_last_treatment,
     # Pass-through.
     'stage': lambda s, v, _c: s.eligible_for_stage(v),
-    'flipi_score_options': lambda s, v, _c: s.eligible_for_flipi_score_options(v),
+    'flipi_score': lambda s, v, _c: s.eligible_for_flipi_score(v),
     'genetic_mutations': lambda s, v, _c: s.eligible_for_genetic_mutations(v),
     'plasma_cell_leukemia': lambda s, v, _c: s.eligible_for_plasma_cell_leukemia(v),
     'progression': lambda s, v, _c: s.eligible_for_progression(v),
@@ -1257,11 +1256,13 @@ class TrialQuerySet(models.QuerySet):
 
         return self
 
-    def eligible_for_flipi_score_options(self, flipi_score_options):
+    def eligible_for_flipi_score(self, flipi_score):
         attr_min_name = 'flipi_score_min'
         attr_max_name = 'flipi_score_max'
-        flipi_score = PatientInfoFlipyScore.scope_by_options(flipi_score_options)
-        return self.eligible_for_min_max_value(attr_min_name, attr_max_name, flipi_score)
+        # A calculated 0 is a real Low-risk score, not the retired
+        # create_missing_info seed; it must satisfy a maximum.
+        return self.eligible_for_min_max_value(
+            attr_min_name, attr_max_name, flipi_score, skip_blank=False)
 
     def eligible_for_prior_therapy(self, prior_therapy, count_is_exact=True):
         if prior_therapy is None or prior_therapy == '':
