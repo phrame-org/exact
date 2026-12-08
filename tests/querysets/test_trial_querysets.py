@@ -1784,6 +1784,9 @@ class TestTrialQuerySet:
         assert Trial.objects.filter_by_patient_info(pi)[0].count() == 1
 
         pi.flipi_score = 0
+        assert Trial.objects.filter_by_patient_info(pi)[0].count() == 1
+
+        pi._confirmed_zero_readings = {'flipi_score'}
         assert Trial.objects.filter_by_patient_info(pi)[0].count() == 0
 
         trial.flipi_score_min = None

@@ -546,6 +546,9 @@ class TestFlipiScoreMatcher:
         assert matcher.attr_match_status('flipi_score') == 'matched'
 
         pi.flipi_score = 0
+        assert matcher.attr_match_status('flipi_score') == 'unknown'
+
+        pi._confirmed_zero_readings = {'flipi_score'}
         assert matcher.attr_match_status('flipi_score') == 'not_matched'
 
         trial.flipi_score_min = None
@@ -554,3 +557,42 @@ class TestFlipiScoreMatcher:
 
         pi.flipi_score = None
         assert matcher.attr_match_status('flipi_score') == 'unknown'
+
+    @pytest.mark.django_db
+    def test_score_five_at_the_top_boundary(self):
+        trial = TrialFactory(
+            disease='follicular lymphoma', flipi_score_min=5, flipi_score_max=5)
+        pi = PatientInfo(disease='follicular lymphoma', flipi_score=5)
+        matcher = UserToTrialAttrMatcher(trial, pi)
+
+        assert matcher.attr_match_status('flipi_score') == 'matched'
+
+        trial.flipi_score_max = 4
+        assert matcher.attr_match_status('flipi_score') == 'not_matched'
+
+
+class TestFlipiNormalize:
+    def test_legacy_checklist_fills_a_payload_with_no_score(self):
+        pi = PatientInfo(disease='follicular lymphoma', flipi_score_options='age,stage')
+
+        normalize_patient_info(pi)
+
+        assert pi.flipi_score == 2
+
+    def test_a_supplied_score_wins_over_a_disagreeing_checklist(self):
+        pi = PatientInfo(
+            disease='follicular lymphoma', flipi_score=0,
+            flipi_score_options='age,stage,ldh')
+
+        normalize_patient_info(pi)
+
+        assert pi.flipi_score == 0
+
+    def test_a_nonzero_supplied_score_is_kept(self):
+        pi = PatientInfo(
+            disease='follicular lymphoma', flipi_score=2,
+            flipi_score_options='age,stage,ldh')
+
+        normalize_patient_info(pi)
+
+        assert pi.flipi_score == 2

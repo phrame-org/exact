@@ -136,6 +136,14 @@ Keep it thin: an operations profile with the items above, two concrete profiles,
 These already differ from CB on purpose. Leave them; do not try to re-sync them to CB:
 - EXACT uses **dispatch tables** for custom_search (`trials/querysets/trial.py` `_CUSTOM_SEARCH_*`,
   matcher `_CUSTOM_SEARCH_NAMED_HANDLERS`) vs CB's `if/elif` chain.
+- **FLIPI zero and dispatch (#3124).** The patient payload carries the computed
+  integer `flipi_score`; CB owns the five-input calculation. EXACT keeps a
+  dedicated `flipi_score` dispatch entry and `eligible_for_flipi_score(...,
+  skip_blank=False)` because the generic `min_max_value` helper treats 0 as
+  blank. A zero is a reading only when the host proves it: the record adapter
+  adds `flipi_score` to `_confirmed_zero_readings` when the record column holds
+  0, and `PROMOP_ZERO_SOURCES` carries the same name. `flipi_score_options`
+  survives only as a `normalize` fallback for a payload with no score.
 - **Mutation catalog (#5297).** `trials/services/genetic_mutation_catalog.py` is a verbatim
   copy of CB's module and the loader lists match CB. The EXACT-only parts are:
   `trials/services/loaders/reconcile_genetic_mutations.py` (deletes the codes CB's migrations

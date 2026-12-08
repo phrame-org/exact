@@ -126,7 +126,10 @@ ATTR_DEPS_MAPPING = {
     'treatmentRefractoryStatus': ['priorTherapy', 'firstLineOutcome', 'secondLineOutcome', 'laterOutcome'],
 
     # Computed in pre_save signal
-    'flipiScore': ['flipiScoreOptions'],
+    'flipiScore': [
+        'stage', 'hemoglobinLevel', 'hemoglobinLevelUnits',
+        'lactateDehydrogenaseLevel', 'lactateDehydrogenaseLevelUln',
+    ],
     'measurableDiseaseImwg': ['monoclonalProteinSerum', 'monoclonalProteinUrine', 'kappaFLC', 'lambdaFLC'],
     'lastTreatment': ['laterDate', 'secondLineDate', 'firstLineDate'],
     'geoPoint': ['country', 'postalCode', 'longitude', 'latitude'],
@@ -217,7 +220,7 @@ ATTR_TYPE_MAPPING = {
     'ldtumorGradeMax': 'select',
 
     'ustage': 'select',
-    'uflipiScoreOptions': 'multiselect',
+    'uflipiScore': 'int',
     'upriorTherapy': 'select',
     'uecogPerformanceStatus': 'select',
     'ukarnofskyPerformanceScore': 'select',
@@ -282,6 +285,14 @@ SUBFORM_ATTRS_MAPPING = {
     'bmi': ['weight', 'height'],
     'bmi_min': ['weight', 'height'],
     'bmi_max': ['weight', 'height'],
+    'flipi_score_min': [
+        'stage', 'hemoglobin_level', 'hemoglobin_level_units',
+        'lactate_dehydrogenase_level', 'lactate_dehydrogenase_level_uln',
+    ],
+    'flipi_score_max': [
+        'stage', 'hemoglobin_level', 'hemoglobin_level_units',
+        'lactate_dehydrogenase_level', 'lactate_dehydrogenase_level_uln',
+    ],
     'washout_period_duration': get_treatment_attrs,
     'therapies_required': get_treatment_attrs,
     'therapies_excluded': get_treatment_attrs,

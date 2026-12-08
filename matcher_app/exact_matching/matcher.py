@@ -832,9 +832,9 @@ class UserToTrialAttrMatcher:
         value = ctx.value
         if trial_attr_value_min is None and trial_attr_value_max is None:
             return 'matched'
-        elif value is None:
+        elif ctx.is_blank:
             # Unknown is not a score of zero; a missing assessment must not
-            # satisfy a maximum.
+            # satisfy a maximum. A host-proven computed 0 is not blank.
             return 'unknown'
         elif trial_attr_value_min is not None and value < trial_attr_value_min:
             return 'not_matched'
