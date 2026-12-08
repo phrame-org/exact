@@ -533,3 +533,24 @@ class TestUserToTrialAttrMatcher:
         pi.peripheral_neuropathy_grade = 3
         assert UserToTrialAttrMatcher(trial_max_zero, pi).attr_match_status('peripheral_neuropathy_grade') == 'not_matched'
         assert UserToTrialAttrMatcher(trial_max_two, pi).attr_match_status('peripheral_neuropathy_grade') == 'not_matched'
+
+
+class TestFlipiScoreMatcher:
+    @pytest.mark.django_db
+    def test_computed_score_is_compared_including_zero(self):
+        trial = TrialFactory(
+            disease='follicular lymphoma', flipi_score_min=1, flipi_score_max=3)
+        pi = PatientInfo(disease='follicular lymphoma', flipi_score=2)
+        matcher = UserToTrialAttrMatcher(trial, pi)
+
+        assert matcher.attr_match_status('flipi_score') == 'matched'
+
+        pi.flipi_score = 0
+        assert matcher.attr_match_status('flipi_score') == 'not_matched'
+
+        trial.flipi_score_min = None
+        trial.flipi_score_max = 2
+        assert matcher.attr_match_status('flipi_score') == 'matched'
+
+        pi.flipi_score = None
+        assert matcher.attr_match_status('flipi_score') == 'unknown'

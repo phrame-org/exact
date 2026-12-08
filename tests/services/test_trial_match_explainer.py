@@ -46,14 +46,14 @@ class TestTrialMatchExplainer:
 
     @pytest.mark.django_db
     def test_disease_filtered_attr_excluded(self):
-        """FL-only attrs (flipi_score_options, tumor_grade) are excluded for MM trials."""
+        """FL-only attrs (flipi_score, tumor_grade) are excluded for MM trials."""
         trial = TrialFactory(disease='Multiple Myeloma')
         patient_info = PatientInfo(disease='multiple myeloma')
 
         reasons = TrialMatchExplainer(trial, patient_info).explain()
         attr_names = [r['attr'] for r in reasons]
 
-        assert 'flipi_score_options' not in attr_names
+        assert 'flipi_score' not in attr_names
         assert 'tumor_grade' not in attr_names
 
     @pytest.mark.django_db
@@ -65,7 +65,7 @@ class TestTrialMatchExplainer:
         reasons = TrialMatchExplainer(trial, patient_info).explain()
         attr_names = [r['attr'] for r in reasons]
 
-        assert 'flipi_score_options' in attr_names
+        assert 'flipi_score' in attr_names
         assert 'tumor_grade' in attr_names
 
     @pytest.mark.django_db

@@ -45,7 +45,6 @@ from exact_matching.omop.genomic_markers import genomic_marker_state
 from exact_matching.omop.genomics import omop_genomics_enabled
 from exact_matching.patient_info.genetic_mutations import GeneticMutations
 from exact_matching.patient_info.patient_info_attributes import PatientInfoAttributes, normalize_uln_ratio
-from exact_matching.patient_info.patient_info_flipi_score import PatientInfoFlipyScore
 from exact_matching.utils import disease_attr_applies, get_overlap
 
 
@@ -85,7 +84,7 @@ _CUSTOM_SEARCH_NAMED_HANDLERS = {
     'last_treatment': '_match_last_treatment',
     'treatment_refractory_status': '_match_treatment_refractory_status',
     'tumor_grade': '_match_tumor_grade',
-    'flipi_score_options': '_match_flipi_score_options',
+    'flipi_score': '_match_flipi_score',
     'prior_therapy': '_match_prior_therapy',
     'genetic_mutations': '_match_genetic_mutations',
     'molecular_markers': '_match_molecular_markers',
@@ -826,17 +825,16 @@ class UserToTrialAttrMatcher:
         else:
             return 'matched'
 
-    def _match_flipi_score_options(self, ctx):
+    def _match_flipi_score(self, ctx):
         trial_attr_value_min = getattr(self.trial, 'flipi_score_min')
         trial_attr_value_max = getattr(self.trial, 'flipi_score_max')
 
         value = ctx.value
-        if not ctx.is_blank:
-            value = PatientInfoFlipyScore.scope_by_options(value)
-
         if trial_attr_value_min is None and trial_attr_value_max is None:
             return 'matched'
-        elif ctx.is_blank:
+        elif value is None:
+            # Unknown is not a score of zero; a missing assessment must not
+            # satisfy a maximum.
             return 'unknown'
         elif trial_attr_value_min is not None and value < trial_attr_value_min:
             return 'not_matched'
