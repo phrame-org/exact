@@ -124,17 +124,21 @@ def test_no_adequacy_answer_is_offered_as_a_fill_in():
 
 
 @pytest.mark.django_db
-def test_an_answered_no_counts_as_answered_for_completeness():
-    """A stored No counts as answered for completeness, not as blank (#5986)."""
+@pytest.mark.parametrize('answer, missing', [(True, False), (False, False), (None, True)])
+def test_an_adequacy_answer_is_missing_only_when_absent(answer, missing):
+    """`is_answer_missing` treats a Yes like a No (cb#6155); `is_attr_blank`
+    reads every answer blank, because none resolves the match. Completeness is
+    pinned in `test_adequacy_investigator_assessed_6155.py`."""
     patient = _build_in_memory({
         'disease': MM,
-        'hepatic_adequacy_status': False,
-        'haematological_adequacy_status': False,
+        'hepatic_adequacy_status': answer,
+        'haematological_adequacy_status': answer,
     })
     attributes = PatientInfoAttributes(patient)
-    assert attributes.is_answer_missing('hepatic_adequacy_status') is False
-    assert attributes.is_answer_missing('haematological_adequacy_status') is False
-    assert attributes.is_attr_blank('hepatic_adequacy_status') is True
+    for name in ('hepatic_adequacy_status', 'haematological_adequacy_status'):
+        assert attributes.is_answer_missing(name) is missing
+        assert attributes.is_answered_without_verdict(name) is not missing
+        assert attributes.is_attr_blank(name) is True
 
 
 def test_the_typed_missing_attribute_list_drops_every_adequacy_answer():

@@ -124,8 +124,9 @@ Keep it thin: an operations profile with the items above, two concrete profiles,
   entries carry `investigator_assessed: True`: a trial requiring adequacy is `unknown` (POTENTIAL)
   whatever the patient answered, Yes included; a trial not requiring it is `matched`.
   `is_attr_blank` always reads them blank (so the counts put the trial in the potential tab), no
-  fill-in list ever offers them (mapper, typed runtime, and the backend for hosts older than
-  cb#6155), `profile_completeness` leaves them out, and the graph's `answeredReview` takes a Yes as
+  fill-in list ever offers them (mapper, typed runtime, the backend for hosts older than cb#6155,
+  and the federation detail page's legacy "Missing attributes" row heuristic),
+  `profile_completeness` leaves them out, and the graph's `answeredReview` takes a Yes as
   well as a No. The cb#5986 "answered No is not a fill-in" rule (`false_is_an_answer`) stays in the
   code but no live field relies on it alone.
 

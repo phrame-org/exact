@@ -984,8 +984,15 @@ class PatientInfoAttributes:
         requiring it at POTENTIAL, so `is_attr_blank` must keep reading No as
         blank for matching/counts — but the profile report and the fill-in list
         must not keep asking a question the patient already answered.
+
+        An `investigator_assessed` attribute (cb#6155) reads blank in
+        `is_attr_blank` whatever the answer, because no answer resolves it for
+        matching; here it is missing only when there is no answer at all, the
+        same rule `is_answered_without_verdict` applies.
         """
         meta = self.mapping.get(attr_name, {})
+        if meta.get('investigator_assessed'):
+            return not isinstance(self.get_value(attr_name), bool)
         if meta.get('false_is_an_answer') and self.get_value(attr_name) is False:
             return False
         return self.is_attr_blank(attr_name)

@@ -92,9 +92,14 @@ describe("host-owned detail actions", () => {
     expect(onAuthorHighRiskMcl).toHaveBeenCalledWith(1);
   });
 
-  it("hides Missing attributes when the only unknown is an answered No", async () => {
-    // cb#5986: qualitative adequacy answered No keeps an `unknown` verdict but
-    // is a complete answer; the host panel would open an empty list.
+  it.each([
+    ["No", false],
+    ["Yes", true],
+    ["Unknown", null],
+  ])("hides Missing attributes when the only unknown is adequacy answered %s", async (_label, uvalue) => {
+    // cb#6155: adequacy is assessed by the trial investigator, so its
+    // `unknown` verdict is never a missing input (cb#5986 exempted only No);
+    // the host panel would open an empty list.
     const api = fakeApi();
     api.setDetail(
       detail([
@@ -104,7 +109,7 @@ describe("host-owned detail actions", () => {
           label: "Hepatic Adequacy",
           ufield: "hepaticAdequacyStatus",
           matchingType: "unknown",
-          uvalue: false,
+          uvalue,
         }),
       ]),
     );
@@ -119,7 +124,7 @@ describe("host-owned detail actions", () => {
   });
 
   it("keeps Missing attributes for an empty list that still needs input", async () => {
-    // The answered-No exception is only for the two qualitative adequacy
+    // The adequacy exception is only for the two qualitative adequacy
     // fields; an empty therapy list is still a value the patient must enter.
     const api = fakeApi();
     api.setDetail(
