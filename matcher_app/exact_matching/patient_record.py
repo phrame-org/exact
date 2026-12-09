@@ -790,6 +790,9 @@ _FIELD_MAPS = {
 #: answers stored on the PatientRecord (PROMOP #2957), read directly through `__getattr__`.
 _DERIVED_VIA_ATTRIBUTES = frozenset({
     'mipi_risk', 'mipi_c_risk',
+    # cb#5987 / cb#6083: derived from other answers; PROMOP carries no column
+    # for either, so the surface must re-run CB's derivation when asked.
+    'renal_adequacy_criteria', 'relapsed_or_refractory',
 })
 
 #: PROMOP's marker for an asserted line whose composition it cannot name (#1924).

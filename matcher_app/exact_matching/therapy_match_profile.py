@@ -55,10 +55,23 @@ from django.conf import settings
 class TherapyMatchProfile:
     therapies_required: str = 'therapies_required'
     therapies_excluded: str = 'therapies_excluded'
+    # #6084: "all of" siblings of the any-of required lists. A trial whose
+    # criteria say "prior IMiD and PI and anti-CD38" stores those classes here;
+    # every code is required, not just one. [] and NULL both mean "no
+    # constraint", the same reading the any-of columns take (#5047).
+    #
+    # These columns have no OMOP projection contract yet (CB keeps them out of
+    # the projection registry until the concept-set inventory can express
+    # "subset of the patient's set"), so the OMOP profile below does NOT
+    # override them; the matching paths skip the all-of legs under the OMOP
+    # flag rather than compare concept_ids with legacy codes.
+    therapies_required_all: str = 'therapies_required_all'
     therapy_components_required: str = 'therapy_components_required'
     therapy_components_excluded: str = 'therapy_components_excluded'
+    therapy_components_required_all: str = 'therapy_components_required_all'
     therapy_types_required: str = 'therapy_types_required'
     therapy_types_excluded: str = 'therapy_types_excluded'
+    therapy_types_required_all: str = 'therapy_types_required_all'
     # planned/supportive: the QUERYSET filter reads these via the profile, but the
     # per-trial matcher reads them through USER_TO_TRIAL_ATTRS_MAPPING (the
     # config-driven seam). planned stays legacy; supportive flips in the OMOP

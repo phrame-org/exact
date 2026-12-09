@@ -411,6 +411,9 @@ class Trial(TimeStampMixin):
     no_prior_therapy_text = models.TextField(blank=True, null=True)
     not_refractory_required = models.BooleanField(blank=True, null=True, db_index=True)
     refractory_required = models.BooleanField(blank=True, null=True, db_index=True)
+    # cb#6083: one combined "relapsed or refractory" trial requirement. Written by
+    # CB (migration 0467); EXACT only reads it.
+    relapsed_or_refractory_required = models.BooleanField(blank=True, null=True, db_index=True)
     prior_therapy_lines = models.CharField(max_length=50, blank=True, null=True, choices=PriorTherapyLines.choices)
     therapy_lines_count_min = models.IntegerField(blank=True, null=True)
     therapy_lines_count_max = models.IntegerField(blank=True, null=True)
@@ -420,6 +423,13 @@ class Trial(TimeStampMixin):
     therapy_types_excluded = models.JSONField(blank=True, null=True, default=list)
     therapy_components_required = models.JSONField(blank=True, null=True, default=list)
     therapy_components_excluded = models.JSONField(blank=True, null=True, default=list)
+    # cb#6084: "all of" siblings of the any-of required lists. A trial whose
+    # criteria say "prior IMiD and PI and anti-CD38" writes those classes here;
+    # "prior PI or IMiD" stays in the any-of column. [] and NULL both mean "no
+    # constraint". Written by CB (migration 0465); EXACT only reads them.
+    therapies_required_all = models.JSONField(blank=True, null=True, default=list, db_default=[], help_text="Which therapies must all be present in prior lines?")
+    therapy_types_required_all = models.JSONField(blank=True, null=True, default=list, db_default=[], help_text="Which therapy classes must all be present in prior lines?")
+    therapy_components_required_all = models.JSONField(blank=True, null=True, default=list, db_default=[], help_text="Which therapy components must all be present in prior lines?")
     supportive_therapies_required = models.JSONField(blank=True, null=False, default=list)
     supportive_therapies_excluded = models.JSONField(blank=True, null=False, default=list)
     planned_therapies_required = models.JSONField(blank=True, null=False, default=list)
@@ -550,6 +560,15 @@ class Trial(TimeStampMixin):
     estimated_glomerular_filtration_rate_min = models.IntegerField(blank=True, null=True)
     estimated_glomerular_filtration_rate_max = models.IntegerField(blank=True, null=True)
     renal_adequacy_required = models.BooleanField(blank=True, null=True)
+    # cb#5987: the trial-side renal requirement as an OR list of criteria. The
+    # Boolean above is the legacy fixed-threshold flag; new code reads this
+    # column. Non-null with a database default so an older writer that inserts a
+    # trial without the column cannot fail the not-null constraint. Written by CB
+    # (migration 0459); EXACT only reads it.
+    renal_adequacy_criteria_required = models.JSONField(
+        blank=True, default=list, db_default=[],
+        help_text="Renal adequacy criteria (alternatives, OR). Empty = no grouped renal requirement.",
+    )
     hepatic_adequacy_required = models.BooleanField(blank=True, null=True, help_text="Is a hepatic adequacy required?")
     haematological_adequacy_required = models.BooleanField(blank=True, null=True, help_text="Is a haematological adequacy required?")
     liver_enzyme_level_ast_abs_min = models.DecimalField(decimal_places=2, max_digits=10, blank=True, null=True)
@@ -753,6 +772,9 @@ class Trial(TimeStampMixin):
             GinIndex(fields=['omop_languages_skills_required'], name='idx_omop_lang_skills_req_gin', opclasses=['jsonb_ops']),
             GinIndex(fields=['concomitant_medications_excluded'], name='idx_conc_med_excluded_gin', opclasses=['jsonb_ops']),
             GinIndex(fields=['stages'], name='idx_stages_gin', opclasses=['jsonb_ops']),
+            # cb#5987 mirrors CB 0459: the renal OR filter uses `?|`
+            # (`has_any_keys`), which this opclass accelerates.
+            GinIndex(fields=['renal_adequacy_criteria_required'], name='idx_renal_adequacy_gin', opclasses=['jsonb_ops']),
             GinIndex(fields=['pre_existing_conditions_excluded'], name='idx_pre_ex_cond_excluded_gin', opclasses=['jsonb_ops']),
             GinIndex(fields=['stem_cell_transplant_history_excluded'], name='idx_scth_excluded_gin', opclasses=['jsonb_ops']),
             GinIndex(fields=['histologic_types_required'], name='idx_hist_types_required_gin', opclasses=['jsonb_ops']),

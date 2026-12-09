@@ -42,6 +42,26 @@ REFRACTORY_STATUS_LEVELS = (
     'multiRefractory',      # "Multi-Refractory"
 )
 
+#: The stored "not refractory" spellings. The stage/level is a closed domain but
+#: legacy rows still carry the display labels, so both forms answer the same.
+#: Ported from CancerBot (cb#6083).
+NOT_REFRACTORY_STATUSES = frozenset({
+    'notRefractory',
+    'Not Refractory (progression halted)',
+})
+
+
+def is_refractory_status(status) -> bool:
+    """Whether an answered refractory status means refractory disease.
+
+    The refractory matcher has always read every answered value other than the
+    "not refractory" spellings as refractory. Keep that rule in one place so
+    the derived combined criterion cannot drift from the narrower verdict.
+    Ported from CancerBot (cb#6083).
+    """
+    text = str(status or '').strip()
+    return bool(text) and text not in NOT_REFRACTORY_STATUSES
+
 #: Lines a ``prior_therapy`` answer declares; 'More than two lines of therapy'
 #: means the "later" line slot was used too.
 DECLARED_LINE_COUNTS = {

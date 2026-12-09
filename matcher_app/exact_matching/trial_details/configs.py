@@ -44,6 +44,7 @@ ATTR_FALSE_VALUE_IS_BLANK = [
     'tnbcStatus',
     'refractoryRequired',
     'notRefractoryRequired',
+    'relapsedOrRefractoryRequired',
     'tp53DisruptionRequired',
     'tp53DisruptionExcluded',
     'btkInhibitorRefractoryRequired',
@@ -64,6 +65,17 @@ ATTR_SKIP_FOR_MALE = [
 ]
 
 ATTR_LABEL_MAPPING = {
+    # cb#6084: the "all of" therapy rows sit beside their any-of siblings on the
+    # same Treatment group. Spelled without the word "Required" because
+    # get_label() strips it from every label, explicit ones included. Both keys:
+    # `therapies()` asks with the snake column name, `get_field()` with the camel.
+    'therapiesRequiredAll': 'Therapies (All of)',
+    'therapyTypesRequiredAll': 'Therapy Types (All of)',
+    'therapyComponentsRequiredAll': 'Therapy Components (All of)',
+    'therapies_required_all': 'Therapies (All of)',
+    'therapy_types_required_all': 'Therapy Types (All of)',
+    'therapy_components_required_all': 'Therapy Components (All of)',
+    'relapsedOrRefractoryRequired': 'Relapsed or Refractory',
     'kappaFLC': 'Kappa FLC',
     'lambdaFLC': 'Lambda FLC',
     'meetsCRAB': 'Meets CRAB Criteria',
@@ -165,6 +177,11 @@ PATIENT_ONLY_TRI_BOOLEAN_UFIELDS = tuple(
 ATTR_TYPE_MAPPING = {
     'myelomaRelatedDisordersExcluded': 'multiselect',
     'umyelomaRelatedDisorders': 'multiselect',
+    'therapiesRequiredAll': 'multiselect',
+    'therapyTypesRequiredAll': 'multiselect',
+    'therapyComponentsRequiredAll': 'multiselect',
+    'urelapsedOrRefractory': 'tri_boolean',
+    'urenalAdequacyCriteria': 'multiselect',
     'plannedTherapiesRequired': 'multiselect',
     'plannedTherapiesExcluded': 'multiselect',
     'plannedTherapies': 'multiselect',
@@ -285,6 +302,12 @@ SUBFORM_ATTRS_MAPPING = {
     'bmi': ['weight', 'height'],
     'bmi_min': ['weight', 'height'],
     'bmi_max': ['weight', 'height'],
+    # Both sources are disabled when the patient has no prior therapy, so do
+    # not offer the edit through Trial Details either.
+    'relapsed_or_refractory': lambda pi: (
+        [] if pi.prior_therapy == 'None'
+        else ['relapse_count', 'treatment_refractory_status']
+    ),
     'flipi_score_min': [
         'stage', 'hemoglobin_level', 'hemoglobin_level_units',
         'lactate_dehydrogenase_level', 'lactate_dehydrogenase_level_uln',
@@ -298,6 +321,14 @@ SUBFORM_ATTRS_MAPPING = {
     'therapies_excluded': get_treatment_attrs,
     'therapy_types_required': get_treatment_attrs,
     'therapy_types_excluded': get_treatment_attrs,
+    'therapies_required_all': get_treatment_attrs,
+    'therapy_types_required_all': get_treatment_attrs,
+    'therapy_components_required_all': get_treatment_attrs,
+    # The #5987 OR-list criterion has its own input set, including ethnicity.
+    'renal_adequacy_criteria': [
+        'patient_age', 'gender', 'serum_creatinine_level', 'creatinine_clearance_rate',
+        'ethnicity',
+    ],
     'therapy_components_required': get_treatment_attrs,
     'therapy_components_excluded': get_treatment_attrs,
     'serum_creatinine_level_uln_min': ['serum_creatinine_level', 'gender', 'ethnicity'],
@@ -533,6 +564,10 @@ ATTR_GROUP_MAPPING = {
     'relapseCountMax': 'treatment',
     'refractoryRequired': 'treatment',
     'notRefractoryRequired': 'treatment',
+    'relapsedOrRefractoryRequired': 'treatment',
+    'therapiesRequiredAll': 'treatment',
+    'therapyTypesRequiredAll': 'treatment',
+    'therapyComponentsRequiredAll': 'treatment',
 
     'therapiesRequired': 'treatment',
     'therapiesExcluded': 'treatment',

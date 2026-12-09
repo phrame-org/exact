@@ -1,5 +1,5 @@
 import datetime as dt
-from decimal import Context, Decimal
+from decimal import Context, Decimal, InvalidOperation
 from math import isfinite, log10
 
 import inflection
@@ -16,7 +16,21 @@ from exact_matching.patient_info.convertors.base_convertor import BaseConvertor
 from exact_matching.patient_info.convertors.serum_calcium_convertor import SerumCalciumConvertor
 from exact_matching.patient_info.convertors.egfr_calculator import EgfrCalculator
 from exact_matching.patient_info.convertors.serum_creatinine_convertor import SerumCreatinineConvertor
-from exact_matching.patient_info.treatment_refractory_status import treatment_refractory_status_for
+from exact_matching.patient_info.treatment_refractory_status import (
+    NOT_REFRACTORY_STATUSES,
+    is_refractory_status,
+    treatment_refractory_status_for,
+)
+from exact_matching.patient_info.renal_adequacy import (
+    CODES_BY_KIND,
+    CRCL,
+    EGFR,
+    QUALITATIVE,
+    RENAL_ADEQUACY_CRITERIA,
+    SCR_MG_DL,
+    SCR_ULN,
+    SCR_UNITS,
+)
 from exact_matching.patient_info.zero_readings import is_zero_reading
 from exact_matching.trial_details.configs import *
 from exact_matching.therapies_mapper import *
@@ -247,6 +261,14 @@ class PatientInfoAttributes:
             # Legacy path with PROMOP's asked set known (#605): a patient asked about a
             # language has answered, even when the answer holds no speak/write code.
             return False
+        # Renal adequacy is a derived OR set (cb#5987). A patient who entered a
+        # renal measurement but satisfies no criterion has an empty derived CSV,
+        # yet the answer is usable (a definite failure for every code they could
+        # have met) — not "unanswered". Blankness is therefore "no source
+        # measurement", which is also what keeps the search filter running for
+        # that patient.
+        if attr_name == 'renal_adequacy_criteria':
+            return not self.renal_adequacy_has_inputs
         # cb#6155: an investigator-assessed answer never satisfies a trial, so for
         # matching and the eligible/potential counts it is always unresolved.
         if self.mapping.get(attr_name, {}).get('investigator_assessed'):
@@ -456,12 +478,14 @@ class PatientInfoAttributes:
         return uln_user_attr_value
 
     def get_user_therapies(self):
+        # `therapy_codes` accepts both stored shapes — a `{'therapy': ...}` row
+        # and a bare code — exactly like CB's reader (#4951). Indexing `.get`
+        # here raised on a CB host whose rows are bare strings.
+        from exact_matching.patient_info.therapy_rows import therapy_codes
+
         out = []
         if not self.is_attr_blank('supportive_therapies'):
-            for item in self.get_value('supportive_therapies'):
-                therapy_code = item.get('therapy')
-                if therapy_code:
-                    out.append(therapy_code)
+            out.extend(therapy_codes(self.get_value('supportive_therapies')))
 
         line_identities = self._omop_regimen_identities()
         if line_identities is not None:
@@ -469,10 +493,7 @@ class PatientInfoAttributes:
             return list(set(out))
 
         if not self.is_attr_blank('later_therapies'):
-            for item in self.get_value('later_therapies'):
-                therapy_code = item.get('therapy')
-                if therapy_code:
-                    out.append(therapy_code)
+            out.extend(therapy_codes(self.get_value('later_therapies')))
 
         for attr in THERAPY_LINES_ATTRS_UNDERSCORED:
             if attr != 'later_therapies' and not self.is_attr_blank(attr):
@@ -508,13 +529,10 @@ class PatientInfoAttributes:
         get_user_therapies(), which mixes supportive codes into the prior-lines
         bag (legacy behaviour, intentionally left unchanged here).
         """
-        out = []
-        if not self.is_attr_blank('supportive_therapies'):
-            for item in self.get_value('supportive_therapies'):
-                therapy_code = item.get('therapy')
-                if therapy_code:
-                    out.append(therapy_code)
-        return list(set(out))
+        if self.is_attr_blank('supportive_therapies'):
+            return []
+        from exact_matching.patient_info.therapy_rows import therapy_codes
+        return list(set(therapy_codes(self.get_value('supportive_therapies'))))
 
     def get_user_therapy_component_ids(self):
         """Return the patient's component concept_ids (PROMOP-supplied, OMOP mode only).
@@ -903,6 +921,147 @@ class PatientInfoAttributes:
             return self._unknown_or_false('renal_adequacy_status')
 
         return True
+
+    # ------------------------------------------------------------------
+    # Renal adequacy as an OR list of criteria (cb#5987)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _renal_decimal(value):
+        if value is None:
+            return None
+        try:
+            return Decimal(str(value))
+        except (InvalidOperation, ValueError, TypeError):
+            return None
+
+    @cached_property
+    def _renal_measurements(self):
+        """Patient inputs for the criteria, in each source's canonical unit.
+
+        A serum-creatinine value is usable only with a known unit and a
+        positive number: a blank unit leaves the raw number unconverted (so a
+        µmol/L value would look like mg/dL), and a zero creatinine is not a
+        measurement. Zero eGFR/CrCl is a real anuria reading, not "missing".
+        """
+        unit = (getattr(self.patient_info, 'serum_creatinine_level_units', None) or '').upper()
+        # PROMOP's record adapter carries the SI unit as `UMOL/L`; CB's form
+        # stores `MICROMOLES/L`. They are the same unit to the convertor.
+        if unit in ('UMOL/L', 'µMOL/L', 'ΜMOL/L'):
+            unit = 'MICROMOLES/L'
+        # The eGFR derivation reads the creatinine pair, so it is only usable
+        # when the unit is one the form can store: leaving a blank/unknown unit
+        # to the convertor would treat a µmol/L value as mg/dL.
+        derived_egfr = (
+            self._renal_decimal(EgfrCalculator.call(self.patient_info))
+            if unit in SCR_UNITS else None
+        )
+        supplied_egfr = self._renal_decimal(
+            self.get_value('estimated_glomerular_filtration_rate'))
+        # #5331: take the worse of a supplied and a freshly derived value. A
+        # stale higher value must not confirm eligibility.
+        egfr_values = [v for v in (supplied_egfr, derived_egfr) if v is not None]
+        egfr = min(egfr_values) if egfr_values else None
+        crcl = self._renal_decimal(self.get_value('creatinine_clearance_rate'))
+
+        scr_mg_dl = None
+        if unit in SCR_UNITS:
+            candidate = self._renal_decimal(self.get_value('serum_creatinine_level'))
+            if candidate is not None and candidate > 0:
+                scr_mg_dl = candidate
+
+        scr_uln = None
+        if scr_mg_dl is not None:
+            scr_uln = normalize_uln_ratio(self.get_uln_value('serum_creatinine_level'))
+
+        return {
+            EGFR: egfr,
+            CRCL: crcl,
+            SCR_MG_DL: scr_mg_dl,
+            SCR_ULN: scr_uln,
+        }
+
+    @property
+    def renal_adequacy_has_inputs(self):
+        measurements = self._renal_measurements
+        # Presence is `is not None`, never truthiness: eGFR/CrCl 0 is a real
+        # anuria measurement, not a missing one (#4391).
+        return any(value is not None for value in measurements.values())
+
+    @cached_property
+    def renal_adequacy_criteria(self):
+        """Comma-separated codes the patient satisfies, in vocabulary order.
+
+        Monotone by design: a patient at eGFR 65 satisfies every eGFR floor at
+        or below 65, and a patient at 1.2 mg/dL satisfies every higher serum
+        creatinine ceiling. A trial asking for a lower floor must match.
+        """
+        measurements = self._renal_measurements
+        matched = []
+        for code, spec in RENAL_ADEQUACY_CRITERIA.items():
+            if spec['kind'] == QUALITATIVE:
+                continue
+            value = measurements[spec['kind']]
+            if value is None:
+                continue
+            threshold = spec['threshold']
+            if spec['kind'] in (SCR_MG_DL, SCR_ULN):
+                if value <= threshold:
+                    matched.append(code)
+            elif value >= threshold:
+                matched.append(code)
+        return ','.join(matched)
+
+    @cached_property
+    def renal_adequacy_criteria_all_unknown_codes(self):
+        """Codes whose source data cannot be determined for this patient.
+
+        `yes` is always undeterminable: it is qualitative, and the issue
+        explicitly forbids deriving it from laboratory thresholds. A trial
+        whose only criterion is `yes` therefore stays Potential.
+        """
+        measurements = self._renal_measurements
+        unknown = set(CODES_BY_KIND[QUALITATIVE])
+        for kind, codes in CODES_BY_KIND.items():
+            if kind == QUALITATIVE:
+                continue
+            if measurements[kind] is None:
+                unknown.update(codes)
+        return unknown
+
+    def renal_adequacy_criteria_unknown_codes(self, trial_codes):
+        return set(trial_codes or []) & self.renal_adequacy_criteria_all_unknown_codes
+
+    @cached_property
+    def relapsed_or_refractory(self):
+        """Whether the patient has relapsed or refractory disease (cb#6083).
+
+        A positive answer needs only one of the two facts: a relapse count of
+        one or more, or a refractory status. A confirmed negative needs both,
+        because "no relapse" does not answer whether the disease is refractory
+        (and the reverse). Anything else stays Unknown rather than defaulting
+        to No for a patient who was never asked.
+        """
+        pi = self.patient_info
+        # No prior therapy means neither relapse nor refractoriness can exist.
+        # A stale source answer (the profile disables both in this state) must
+        # not flip the combined criterion positive.
+        if pi.prior_therapy in ("None",):
+            return False
+        status = (pi.treatment_refractory_status or '').strip()
+        # The refractory matcher treats every answered status other than the
+        # two "not refractory" spellings as refractory, including the legacy
+        # display labels. Share that predicate so the combined criterion cannot
+        # drift from the narrower verdict.
+        not_refractory = status in NOT_REFRACTORY_STATUSES
+        relapsed = pi.relapse_count is not None and pi.relapse_count >= 1
+        no_relapse = pi.relapse_count == 0
+
+        if relapsed or is_refractory_status(status):
+            return True
+        if no_relapse and not_refractory:
+            return False
+        return None
 
     @cached_property
     def meets_meas_or_bone_status(self):

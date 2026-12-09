@@ -89,6 +89,7 @@ _CUSTOM_SEARCH_NAMED_HANDLERS = {
     'progression': '_match_progression',
     'last_treatment': '_match_last_treatment',
     'treatment_refractory_status': '_match_treatment_refractory_status',
+    'relapsed_or_refractory': '_match_relapsed_or_refractory',
     'tumor_grade': '_match_tumor_grade',
     'flipi_score': '_match_flipi_score',
     'prior_therapy': '_match_prior_therapy',
@@ -369,6 +370,12 @@ class UserToTrialAttrMatcher:
         from exact_matching.therapy_match_profile import omop_therapy_enabled, omop_therapy_types_enabled
 
         therapy_codes = self.patient_info_attr.get_user_therapies()
+        # Search stores/compares stripped codes; strip here too so the title
+        # lookup, the bolding and the derived sets describe the same codes
+        # (cb#6084 review: a legacy `' vrd '` row rendered `matched` with no
+        # value). Keep empty strings so a blank-only history stays a definite
+        # miss, like the verdict, instead of turning into "unanswered".
+        therapy_codes = sorted({str(x).strip() for x in therapy_codes})
 
         mismatch_status = self.therapy_related_things_mismatch_status()
 
@@ -425,6 +432,47 @@ class UserToTrialAttrMatcher:
                 "values": sorted(list(set(values)))
             }
 
+        def match_required_all(trial_values, matching_values, values, has_no_prior_therapy):
+            # cb#6084: "all of" sibling of match_required. The trial is satisfied
+            # only when every listed code is in the patient's set, so the trial's
+            # own list is the requirement and the patient values are the display.
+            # Mirrors `_match_therapy_things`: unknown only when the leg itself is
+            # unresolved, so the row cannot disagree with the eligibility verdict.
+            # Stringify like get_overlap does: a stored `{'code': ...}` envelope
+            # is a mismatch, not a TypeError on the unhashable dict.
+            effective = (
+                set() if has_no_prior_therapy
+                else {str(x).strip() for x in (values or [])}
+            )
+            trial_codes = {str(v) for v in (trial_values or [])}
+            if not trial_codes:
+                status = 'matched'
+            else:
+                if values is None or values == '':
+                    if not has_no_prior_therapy:
+                        return {
+                            "status": 'unknown',
+                            "values": sorted(list({v for v in matching_values.values()})),
+                        }
+                status = 'matched' if trial_codes.issubset(effective) else 'not_matched'
+
+            display_values = []
+            # Bold only a value the effective patient set actually contains: with
+            # an explicit no-prior-therapy answer the supportive row is still in
+            # the display map but must not be shown as satisfying the row.
+            for k, v in matching_values.items():
+                if not trial_codes:
+                    display_values.append(v)
+                elif str(k).strip() in trial_codes and str(k).strip() in effective:
+                    display_values.append(f'**{v}**')
+                else:
+                    display_values.append(v)
+
+            return {
+                "status": status,
+                "values": sorted(list(set(display_values)))
+            }
+
         # FAIL-CLOSED types (#285/#286): under OMOP-types a required-type miss is a
         # hard not_matched (never 'unknown'), and the patient's class ids are
         # release-validated so the rendered status agrees with the verdict. Stale /
@@ -448,13 +496,48 @@ class UserToTrialAttrMatcher:
                 types_map = {k: v for k, v in therapy_types_to_therapy.items() if k in validated}
                 types_excluded_conservative = has_unvalidated
 
+        # cb#6084: "all of" display rows. The columns have no OMOP projection, so
+        # the OMOP lane renders them as unconstrained (no legacy codes mixed in).
+        has_no_prior_therapy = self.patient_info.prior_therapy in ["None"]
+
+        def all_of_column(name):
+            return [] if omop else getattr(self.trial, name)
+
+        # The all-of rows must take their status from the same patient set and
+        # unknown rule the verdict uses, not from the display maps' keys (which
+        # only name resolved codes): a partially entered history would otherwise
+        # show `not_matched` on a leg the vocabulary cannot expand (#6084).
+        if omop:
+            component_values, therapy_type_values = None, None
+        elif therapies:
+            # Reuse the resolved display maps rather than walking the graph a
+            # second time (the per-request query budget is pinned): a resolved
+            # regimen with no components/types is `[]` (a definite miss).
+            component_values = list(therapy_components_to_therapy.keys())
+            therapy_type_values = list(therapy_types_to_therapy.keys())
+        else:
+            # Nothing resolved: the vocabulary cannot expand the bag, which the
+            # verdict calls unknown for the component/type legs.
+            component_values, therapy_type_values = None, None
+        therapy_values = therapy_codes or None
+
         out = {
             "therapiesRequired": match_required(getattr(self.trial, THERAPY_MATCH_PROFILE.therapies_required), therapies, mismatch_status),
             "therapiesExcluded": match_excluded(getattr(self.trial, THERAPY_MATCH_PROFILE.therapies_excluded), therapies),
+            "therapiesRequiredAll": match_required_all(
+                all_of_column(THERAPY_MATCH_PROFILE.therapies_required_all), therapies,
+                therapy_values, has_no_prior_therapy),
             "therapyTypesRequired": match_required(getattr(self.trial, THERAPY_MATCH_PROFILE.therapy_types_required), types_map, type_mismatch_status),
             "therapyTypesExcluded": match_excluded(getattr(self.trial, THERAPY_MATCH_PROFILE.therapy_types_excluded), types_map),
+            "therapyTypesRequiredAll": match_required_all(
+                all_of_column(THERAPY_MATCH_PROFILE.therapy_types_required_all), types_map,
+                therapy_type_values, has_no_prior_therapy),
             "therapyComponentsRequired": match_required(getattr(self.trial, THERAPY_MATCH_PROFILE.therapy_components_required), therapy_components_to_therapy, mismatch_status),
             "therapyComponentsExcluded": match_excluded(getattr(self.trial, THERAPY_MATCH_PROFILE.therapy_components_excluded), therapy_components_to_therapy),
+            "therapyComponentsRequiredAll": match_required_all(
+                all_of_column(THERAPY_MATCH_PROFILE.therapy_components_required_all),
+                therapy_components_to_therapy, component_values,
+                has_no_prior_therapy),
         }
         # excluded: never drop an unvalidated id → conservative not_matched (parity).
         if types_excluded_conservative and getattr(self.trial, THERAPY_MATCH_PROFILE.therapy_types_excluded):
@@ -523,7 +606,8 @@ class UserToTrialAttrMatcher:
     # Promoted from inline closures in the pre-refactor megamethod —
     # used by both `_match_therapy_lines_attr` and downstream tests.
 
-    def _match_therapy_things(self, values, required_list, excluded_list, has_no_prior_therapy):
+    def _match_therapy_things(self, values, required_list, excluded_list, has_no_prior_therapy,
+                              required_all_list=None):
         # A NULL therapy column means "no list constraint", same as []. Coalesce so
         # NULL short-circuits to 'matched' (symmetric with the SQL potential count's
         # NULL-as-empty handling, #4832) and so the len()/overlap below never see
@@ -531,7 +615,10 @@ class UserToTrialAttrMatcher:
         # therapies_/therapy_types_/therapy_components_{required,excluded}.
         required_list = required_list or []
         excluded_list = excluded_list or []
-        if required_list == [] and excluded_list == []:
+        # cb#6084: an "all of" list requires every code, not just one. [] means
+        # no constraint, exactly like the any-of lists.
+        required_all_list = required_all_list or []
+        if required_list == [] and excluded_list == [] and required_all_list == []:
             return 'matched'
 
         if values is None or values == '':
@@ -545,6 +632,18 @@ class UserToTrialAttrMatcher:
         overlap = get_overlap(values or [], required_list)
         if len(required_list) > 0 and len(overlap) == 0:
             return 'not_matched'
+
+        if len(required_all_list) > 0:
+            # The explicit "no prior therapy" answer wins over a supportive row
+            # entered later: search already rejects every non-empty all-of
+            # requirement for such a patient. Strip like the search path does, so
+            # a stored `' vrd '` cannot diverge either.
+            patient_values = (
+                set() if has_no_prior_therapy
+                else {str(x).strip() for x in (values or [])}
+            )
+            if any(str(code) not in patient_values for code in required_all_list):
+                return 'not_matched'
 
         return 'matched'
 
@@ -586,8 +685,24 @@ class UserToTrialAttrMatcher:
         return 'matched'
 
     def _match_therapy_related_things(self, values, has_no_prior_therapy):
+        # The search filter strips patient codes before comparing; strip here too
+        # so a legacy `' vrd '` row cannot be matched by search and rejected by
+        # the verdict (or the reverse) (cb#6084 review).
+        if values:
+            values = [str(v).strip() for v in values]
         results = []
-        res = self._match_therapy_things(values, getattr(self.trial, THERAPY_MATCH_PROFILE.therapies_required), getattr(self.trial, THERAPY_MATCH_PROFILE.therapies_excluded), has_no_prior_therapy)
+        # cb#6084: the all-of columns have no OMOP projection, so the OMOP lane
+        # skips those legs rather than compare concept_ids with legacy codes.
+        from exact_matching.therapy_match_profile import omop_therapy_enabled
+        all_of = {
+            'therapies': None if omop_therapy_enabled()
+            else getattr(self.trial, THERAPY_MATCH_PROFILE.therapies_required_all),
+            'components': None if omop_therapy_enabled()
+            else getattr(self.trial, THERAPY_MATCH_PROFILE.therapy_components_required_all),
+            'types': None if omop_therapy_enabled()
+            else getattr(self.trial, THERAPY_MATCH_PROFILE.therapy_types_required_all),
+        }
+        res = self._match_therapy_things(values, getattr(self.trial, THERAPY_MATCH_PROFILE.therapies_required), getattr(self.trial, THERAPY_MATCH_PROFILE.therapies_excluded), has_no_prior_therapy, all_of['therapies'])
         if res == 'not_matched':
             return res
         results.append(res)
@@ -607,7 +722,7 @@ class UserToTrialAttrMatcher:
         component_codes, therapy_types = self._data.derive_component_and_type_values(
             values, patient_component_ids, patient_class_ids)
 
-        res = self._match_therapy_things(component_codes, getattr(self.trial, THERAPY_MATCH_PROFILE.therapy_components_required), getattr(self.trial, THERAPY_MATCH_PROFILE.therapy_components_excluded), has_no_prior_therapy)
+        res = self._match_therapy_things(component_codes, getattr(self.trial, THERAPY_MATCH_PROFILE.therapy_components_required), getattr(self.trial, THERAPY_MATCH_PROFILE.therapy_components_excluded), has_no_prior_therapy, all_of['components'])
         if res == 'not_matched':
             return res
         results.append(res)
@@ -620,7 +735,7 @@ class UserToTrialAttrMatcher:
         if omop_therapy_types_enabled():
             res = self._match_omop_type_things(therapy_types, type_required, type_excluded, has_no_prior_therapy)
         else:
-            res = self._match_therapy_things(therapy_types, type_required, type_excluded, has_no_prior_therapy)
+            res = self._match_therapy_things(therapy_types, type_required, type_excluded, has_no_prior_therapy, all_of['types'])
         if res == 'not_matched':
             return res
         results.append(res)
@@ -849,6 +964,20 @@ class UserToTrialAttrMatcher:
             return 'matched'
         else:
             return 'not_matched'
+
+    def _match_relapsed_or_refractory(self, ctx):
+        # cb#6083: the trial carries one combined requirement; a patient is
+        # positive when either relapse or refractoriness is recorded. A confirmed
+        # negative excludes only a trial that requires it; an unknown patient
+        # leaves the trial at potential.
+        if getattr(self.trial, ctx.trial_attr_name) is not True:
+            return 'matched'
+        value = self.patient_info_attr.get_value('relapsed_or_refractory')
+        if value is True:
+            return 'matched'
+        if value is False:
+            return 'not_matched'
+        return 'unknown'
 
     def _match_tumor_grade(self, ctx):
         trial_attr_value_min = getattr(self.trial, 'tumor_grade_min')

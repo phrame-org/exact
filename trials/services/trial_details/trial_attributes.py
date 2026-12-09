@@ -100,6 +100,9 @@ class TrialAttributes:
         self.all_options['therapyTypesExcluded'] = self.all_options['therapyTypesAll']
         self.all_options['therapyComponentsRequired'] = self.all_options['therapyComponentsAll']
         self.all_options['therapyComponentsExcluded'] = self.all_options['therapyComponentsAll']
+        # cb#6084: the all-of rows share the vocabulary of their any-of siblings.
+        self.all_options['therapyTypesRequiredAll'] = self.all_options['therapyTypesAll']
+        self.all_options['therapyComponentsRequiredAll'] = self.all_options['therapyComponentsAll']
         self.all_options['ethnicityRequired'] = self.all_options['ethnicity']
         self.all_options['cytogenicMarkersRequired'] = self.all_options['cytogenicMarkers']
         self.all_options['cytogenicMarkersExcluded'] = self.all_options['cytogenicMarkers']
@@ -192,6 +195,10 @@ class TrialAttributes:
             self.all_options['plannedTherapiesExcluded'] = self.all_options['plannedTherapiesMcl']
             self.all_options['stage'] = self.all_options['stagesMcl']
             self.all_options['stages'] = self.all_options['stagesMcl']
+
+        # cb#6084: the regimen all-of row reads the same disease-specific
+        # catalog the any-of row got above, whatever branch set it.
+        self.all_options['therapiesRequiredAll'] = self.all_options['therapiesRequired']
 
         for k, v in self.all_options.items():
             self._all_value_options[k] = v

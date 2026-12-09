@@ -15,8 +15,8 @@ from exact_matching.receptor_hierarchy import expand_uvalue as _receptor_uvalue
 THERAPY_LINES_ATTRS = ["firstLineTherapy", "secondLineTherapy", "laterTherapy", "laterTherapies"]
 THERAPY_LINES_ATTRS_UNDERSCORED = ["first_line_therapy", "second_line_therapy", "later_therapy", "later_therapies"]
 
-THERAPIES_ATTRS = ["therapiesRequired", "therapiesExcluded", "therapyTypesRequired", "therapyTypesExcluded", "therapyComponentsRequired", "therapyComponentsExcluded"]
-THERAPIES_ATTRS_UNDERSCORED = ["therapies_required", "therapies_excluded", "therapy_types_required", "therapy_types_excluded", "therapy_components_required", "therapy_components_excluded"]
+THERAPIES_ATTRS = ["therapiesRequired", "therapiesExcluded", "therapyTypesRequired", "therapyTypesExcluded", "therapyComponentsRequired", "therapyComponentsExcluded", "therapiesRequiredAll", "therapyTypesRequiredAll", "therapyComponentsRequiredAll"]
+THERAPIES_ATTRS_UNDERSCORED = ["therapies_required", "therapies_excluded", "therapy_types_required", "therapy_types_excluded", "therapy_components_required", "therapy_components_excluded", "therapies_required_all", "therapy_types_required_all", "therapy_components_required_all"]
 TRIAL_GENETIC_MUTATIONS_ATTRS_UNDERSCORED = ["mutation_genes_required", "mutation_variants_required", "mutation_origins_required", "mutation_interpretations_required"]
 
 ATTR_MAPPING_TYPE_COMPUTED = "computed"
@@ -137,6 +137,22 @@ TRIAL_ATTRS_JSON_AS_A_LIST = (
     "high_risk_mcl_criteria_excluded",
     "high_risk_mcl_criteria_sufficient_any",
     "myeloma_related_disorders_excluded",
+)
+
+# JSON-list trial fields whose empty list means "no constraint" for the
+# potential-count SQL and the fill-in list, but which are not in the OMOP
+# projection registry (TRIAL_ATTRS_JSON_AS_A_LIST is frozen at the 55 CB-0449
+# sources). cb#5987: `renal_adequacy_criteria_required` has no projection
+# contract. cb#6084: the three "all of" therapy lists have no OMOP projection
+# either — their rows would need a `CRITERION_CONTRACTS` operator (subset-of-
+# patient) that the flat concept-set inventory cannot express yet, so they stay
+# out of the registry until that cutover is designed.
+TRIAL_ATTRS_EMPTY_LIST_MEANS_UNCONSTRAINED = (
+    *TRIAL_ATTRS_JSON_AS_A_LIST,
+    'renal_adequacy_criteria_required',
+    'therapies_required_all',
+    'therapy_types_required_all',
+    'therapy_components_required_all',
 )
 
 USER_TO_TRIAL_ATTRS_MAPPING = {
@@ -994,6 +1010,17 @@ USER_TO_TRIAL_ATTRS_MAPPING = {
         "searchable": True,
         "attr": ["refractory_required", "not_refractory_required"],
     },
+    "relapsed_or_refractory": {
+        "type": "bool_restriction",
+        "custom_search": True,
+        "searchable": True,
+        "is_computed_value": True,
+        "computed_value_type": "bool",
+        "disease": "MM",
+        "attr": "relapsed_or_refractory_required",
+        # A derived answer: the patient edits the two sources, not this value.
+        "attrs_to_compute": ("relapse_count", "treatment_refractory_status"),
+    },
 
     # ---------
     # Blood tab
@@ -1373,6 +1400,30 @@ USER_TO_TRIAL_ATTRS_MAPPING = {
         "is_computed_value": True,
         # "under_user_control": True,
         "attr": "renal_adequacy_required",
+    },
+    "renal_adequacy_criteria": {
+        "type": ATTR_MAPPING_TYPE_COMPUTED,
+        "custom_search": True,
+        "searchable": True,
+        "is_computed_value": True,
+        "computed_value_type": "str",
+        "attr": ["renal_adequacy_criteria_required"],
+        # Named-OR machinery shared with MCL: any one criterion satisfies the
+        # trial; a required code whose source lab is missing makes it Potential
+        # instead of a confirmed mismatch.
+        "criteria_count_match": True,
+        "criteria_required_attr": "renal_adequacy_criteria_required",
+        "criteria_derived": lambda patient_info: patient_info.renal_adequacy_criteria,
+        "criteria_unknown_codes": lambda pia, required: pia.renal_adequacy_criteria_unknown_codes(required),
+        "criteria_all_unknown_codes": lambda pia: pia.renal_adequacy_criteria_all_unknown_codes,
+        # `attributesToFillIn` must point at the editable labs, not the derived
+        # verdict. Both labs feed every numeric criterion.
+        "attrs_to_compute": (
+            "serum_creatinine_level", "creatinine_clearance_rate", "ethnicity", "gender",
+        ),
+        "uvalue_function": {
+            "renal_adequacy_criteria_required": lambda patient_info: patient_info.renal_adequacy_criteria,
+        },
     },
     # #5986/cb#6155: qualitative Yes/No/Unknown answers, not lab-derived verdicts.
     # Adequacy is trial-specific, so it is assessed by the trial investigator
