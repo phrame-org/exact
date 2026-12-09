@@ -19,6 +19,7 @@ from django.utils import timezone
 import datetime as dt
 
 from exact_matching.constants import TRIAL_SCORE_MAX
+from exact_matching.conditions import PREGNANCY_CONDITION
 from exact_matching.enums import PriorTherapyLines
 from exact_matching.therapy_history import history_is_complete
 from exact_matching.patient_info.configs import (
@@ -1983,6 +1984,16 @@ class TrialQuerySet(models.QuerySet):
 
         scope = self
         count = 0
+
+        # promop#3055 / migration 0388: the pregnancy category moved out of the
+        # conditions list into its own column. A definite "pregnant/lactating"
+        # answer excludes both the dedicated trial flag and a stored pregnancy
+        # code; an unanswered question stays in the pool, as the matcher answers
+        # unknown. Applied before the trace baseline so counts still reconcile.
+        if getattr(patient_info, 'pregnancy_answer', None) is False:
+            scope = scope.exclude(no_pregnancy_or_lactation_required=True)
+            scope = scope.exclude(
+                pre_existing_conditions_excluded__contains=[PREGNANCY_CONDITION])
 
         if add_traces:
             count = scope.count()

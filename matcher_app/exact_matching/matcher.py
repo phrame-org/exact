@@ -5,6 +5,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Optional
 
 from exact_matching.therapy_history import history_is_complete
+from exact_matching.conditions import (
+    PERFORMANCE_STATUS_CONDITION as _PERFORMANCE_STATUS_CONDITION,
+    PREGNANCY_CONDITION as _PREGNANCY_CONDITION,
+)
 from exact_matching.therapy_match_profile import THERAPY_MATCH_PROFILE
 from exact_matching.omop.languages_match_profile import (
     LANGUAGES_MATCH_PROFILE, LEGACY_LANGUAGES_MATCH_PROFILE, omop_languages_enabled,
@@ -18,6 +22,8 @@ from exact_matching.patient_info.language_capability import (
 from exact_matching.omop.languages_verdict import language_verdict
 
 logger = logging.getLogger(__name__)
+
+_UNSET = object()
 
 if TYPE_CHECKING:
     from trials.models import Trial
@@ -634,12 +640,59 @@ class UserToTrialAttrMatcher:
             # A malformed object/scalar is not a condition criterion; the
             # queryset's array-only overlap already ignores it.
             return 'matched'
+        verdict = self._retired_category_verdict(ctx, trial_attr_value)
+        if verdict is not None:
+            return verdict
         elif ctx.is_blank:
             return 'unknown'
         elif len(get_overlap(ctx.value, trial_attr_value)) > 0:
             return 'not_matched'
         else:
             return 'matched'
+
+    def _retired_category_verdict(self, ctx, trial_attr_value):
+        """The promop#3055 answer for a record-backed surface, or None.
+
+        The record no longer stores `pregnancyOrBreastfeeding` or
+        `performanceStatus` in its conditions list, while CB's trial vocabulary
+        still names both. A definite pregnancy answer still decides the
+        pregnancy exclusion; without one the criterion is `unknown`, never a
+        silent match. A legacy CB `PatientInfo` has no `pregnancy_answer`
+        property and keeps the generic overlap below.
+        """
+        answer = getattr(self.patient_info, 'pregnancy_answer', _UNSET)
+        if answer is _UNSET:
+            return None
+        trial_codes = {str(code).strip() for code in trial_attr_value
+                       if str(code).strip()}
+        if not trial_codes:
+            return 'matched'
+        if answer is False and _PREGNANCY_CONDITION in trial_codes:
+            return 'not_matched'
+        if not isinstance(ctx.value, (list, tuple)):
+            present = set()
+        else:
+            present = {str(code).strip() for code in ctx.value
+                       if str(code).strip()}
+        if _PREGNANCY_CONDITION in trial_codes and _PREGNANCY_CONDITION in present:
+            # A stored category is definite evidence; before 0388 a record can
+            # still carry it beside a "not pregnant" answer, and the list wins.
+            return 'not_matched'
+        effective = set(trial_codes)
+        if answer is True:
+            effective.discard(_PREGNANCY_CONDITION)
+        if not effective:
+            return 'matched'
+        if not ctx.is_blank and (present & effective):
+            return 'not_matched'
+        if ctx.is_blank:
+            return 'unknown'
+        unresolved = {_PERFORMANCE_STATUS_CONDITION}
+        if answer is None:
+            unresolved.add(_PREGNANCY_CONDITION)
+        if (unresolved - present) & effective:
+            return 'unknown'
+        return None
 
     def _match_day_since_stem_cell_transplant(self, ctx):
         required_days = self.trial.day_since_stem_cell_transplant_required
