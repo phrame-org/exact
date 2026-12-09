@@ -421,6 +421,17 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
             raise ValidationError({'patient_info': bad_booleans})
 
     pi = PatientInfo(**filtered)
+    # promop#3055: a record-shaped payload (no category PKs, a conditions list)
+    # does not carry pregnancy in the list. Expose the tri-state the matcher and
+    # the search filter read, derived after boolean coercion so `0`/`1` and the
+    # male default agree with the dedicated criterion. Legacy CB payloads name
+    # category PKs and keep their list-driven answer.
+    if (not pre_existing_ids
+            and 'preexisting_conditions' in snake_data):
+        answer = filtered.get('no_pregnancy_or_lactation_status')
+        if not isinstance(answer, bool):
+            answer = True if filtered.get('gender') == 'M' else None
+        pi.pregnancy_answer = answer
     # Which fields the CALLER named, as opposed to which happen to hold a value.
     # Every field below has `default=False`, so "key absent" and "key present,
     # value null" both arrive as a falsy field and the derivations cannot tell

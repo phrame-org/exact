@@ -872,6 +872,20 @@ def _later_line_identities(record):
     return [_line_identity(getattr(record, 'later_therapy', None), None)]
 
 
+def condition_codes(patient_record):
+    """The record's condition codes, or [] for a malformed non-list column.
+
+    JSONB can hold a scalar or an object; that is not a list of criteria.
+    Iterating it char-splits a string, turns an object into its keys, and raises
+    on a number/boolean — all shapes the SQL array-only overlap ignores. The
+    matcher must read the same "unanswered".
+    """
+    value = getattr(patient_record, 'preexisting_conditions', None)
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [str(code).strip() for code in value if str(code).strip()]
+
+
 class PatientRecordSurface:
     #: Fields this surface NAMES but derives itself. A null derivation then means
     #: "unknown", not "the caller never supplied it" (#5483, via
@@ -915,8 +929,25 @@ class PatientRecordSurface:
         # the memo and never dereferences the absent manager. Empty on the current pin (the derivation
         # is a pending promop-ask, #525) → the matcher reads it as blank/unknown; real codes flow once
         # PROMOP derives `preexisting_conditions`. (This is the Option-B read path, #4747/#4803.)
+        # `condition_codes` keeps a malformed (non-list) column unanswered instead of iterating it.
         object.__setattr__(self, '_pre_existing_condition_codes_cache',
-                           list(getattr(patient_record, 'preexisting_conditions', None) or []))
+                           condition_codes(patient_record))
+
+    @property
+    def pregnancy_answer(self):
+        """The pregnancy/breastfeeding tri-state, or None when unanswered.
+
+        promop#3055 moved the answer out of `preexisting_conditions` into its own
+        column; a male record with no stored answer is the "not pregnant" default
+        the matcher has always applied.
+        """
+        record = object.__getattribute__(self, '_record')
+        value = getattr(record, 'no_pregnancy_or_lactation_status', None)
+        if isinstance(value, bool):
+            return value
+        if getattr(record, 'gender', None) == 'M':
+            return True
+        return None
 
     @property
     def geo_point(self):

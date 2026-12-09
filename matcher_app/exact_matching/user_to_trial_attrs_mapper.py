@@ -243,6 +243,15 @@ class UserToTrialAttrsMapper:
         )
 
     @staticmethod
+    def _jsonb_any_codes(expression, codes):
+        """SQL for "this jsonb expression contains any of `codes`" (`?|`)."""
+        safe = [c for c in codes if re.fullmatch(r'[a-zA-Z0-9_]+', c or '')]
+        if not safe:
+            return 'FALSE'
+        values = ', '.join(f"'{c}'" for c in sorted(set(safe)))
+        return f"({expression} ?| ARRAY[{values}])"
+
+    @staticmethod
     def _jsonb_intersect_count(column, codes):
         """SQL counting how many elements of a jsonb-array column are in `codes`.
 
@@ -725,6 +734,98 @@ class UserToTrialAttrsMapper:
                         sql_query = f'(CASE WHEN {trial_attr_name} {sql_check} THEN {then_value} END)'
 
             if sql_query and (patient_info or count_value > 0):
+                if (patient_info is not None
+                        and user_attr == 'pre_existing_condition_categories'
+                        and hasattr(patient_info, 'pregnancy_answer')):
+                    # promop#3055: the record no longer carries pregnancy or
+                    # Performance Status. Read the trial's list minus a cleared
+                    # pregnancy (the patient answered that question directly)
+                    # and keep the remaining unanswerable codes POTENTIAL, never
+                    # eligible — the same verdict the matcher returns. A legacy
+                    # PatientInfo has no `pregnancy_answer` and keeps the
+                    # existing fragment below.
+                    from exact_matching.conditions import (
+                        PERFORMANCE_STATUS_CONDITION, PREGNANCY_CONDITION)
+                    answer = patient_info.pregnancy_answer
+                    value = service.get_value(user_attr)
+                    if isinstance(value, (list, tuple)):
+                        patient_codes = [str(code).strip() for code in value
+                                         if str(code).strip()]
+                    else:
+                        patient_codes = []
+                    has_pregnancy_code = PREGNANCY_CONDITION in patient_codes
+                    # A malformed scalar is unevaluated, not a criterion: the
+                    # matcher reads it the same way.
+                    original = (
+                        "(CASE WHEN jsonb_typeof(pre_existing_conditions_excluded) = 'array' "
+                        "THEN pre_existing_conditions_excluded ELSE '[]'::jsonb END)"
+                    )
+                    effective = original
+                    if answer is True and not has_pregnancy_code:
+                        # A scalar JSONB value is malformed but can reach the
+                        # column; only an array can be subtracted from.
+                        effective = (
+                            f"(CASE WHEN jsonb_typeof({original}) = 'array' "
+                            f"THEN {original} - ARRAY['{PREGNANCY_CONDITION}'] "
+                            f"ELSE {original} END)"
+                        )
+                    has_original = f"({original} <> '[]'::jsonb)"
+                    has_effective = f"({effective} <> '[]'::jsonb)"
+                    unresolved = {PERFORMANCE_STATUS_CONDITION}
+                    if answer is None:
+                        unresolved.add(PREGNANCY_CONDITION)
+                    unresolved -= set(patient_codes)
+                    gate = self._jsonb_any_codes(effective, unresolved)
+                    if is_filled_by_user:
+                        if answer is False:
+                            patient_codes.append(PREGNANCY_CONDITION)
+                        # A confirmed condition beats an unresolved sibling, the
+                        # same precedence the matcher applies: a mixed trial is a
+                        # definite miss, not Potential.
+                        confirmed = self._jsonb_any_codes(effective, patient_codes)
+                        if unresolved:
+                            attrs2check[user_attr] = (
+                                f'(CASE WHEN {confirmed} THEN NULL '
+                                f'WHEN {gate} THEN 1 END)'
+                            )
+                        # One bucket per criterion: a gated trial is potential
+                        # only; a satisfied one is filled only; a trial with no
+                        # condition criterion is neutral. A cleared pregnancy
+                        # still counts as a satisfied criterion because the
+                        # trial did author one.
+                        eligible_attrs2check[user_attr] = (
+                            f'(CASE WHEN {confirmed} THEN NULL '
+                            f'WHEN {gate} THEN NULL '
+                            f'WHEN {has_original} THEN 1 END)'
+                        )
+                    else:
+                        if answer is False:
+                            # The checklist is blank, but the patient reported
+                            # pregnancy: the pregnancy exclusion is a definite
+                            # mismatch, not a missing criterion, and the same
+                            # precedence over an unresolved sibling applies.
+                            confirmed = self._jsonb_any_codes(
+                                effective, [*patient_codes, PREGNANCY_CONDITION])
+                            attrs2check[user_attr] = (
+                                f'(CASE WHEN {confirmed} THEN NULL '
+                                f'WHEN {has_effective} THEN 1 END)'
+                            )
+                            eligible_attrs2check[user_attr] = (
+                                f'(CASE WHEN {confirmed} THEN NULL END)'
+                            )
+                        else:
+                            attrs2check[user_attr] = (
+                                f'(CASE WHEN {has_effective} THEN 1 END)'
+                            )
+                        if answer is True and not has_pregnancy_code:
+                            # The checklist is blank, but the patient answered
+                            # the pregnancy question in the trial's favour: the
+                            # authored criterion is satisfied, not absent.
+                            eligible_attrs2check[user_attr] = (
+                                f'(CASE WHEN {has_original} AND NOT ({has_effective}) '
+                                f'THEN 1 END)'
+                            )
+                    continue
                 if is_filled_by_user:
                     eligible_attrs2check[user_attr] = sql_query
                 else:

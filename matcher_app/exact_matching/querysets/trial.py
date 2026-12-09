@@ -19,6 +19,7 @@ from django.utils import timezone
 import datetime as dt
 
 from exact_matching.constants import TRIAL_SCORE_MAX
+from exact_matching.conditions import PREGNANCY_CONDITION
 from exact_matching.enums import PriorTherapyLines
 from exact_matching.therapy_history import history_is_complete
 from exact_matching.patient_info.configs import (
@@ -1984,8 +1985,29 @@ class TrialQuerySet(models.QuerySet):
         scope = self
         count = 0
 
+        # promop#3055 / migration 0388: the pregnancy category moved out of the
+        # conditions list into its own column. A definite "pregnant/lactating"
+        # answer excludes both the dedicated trial flag and a stored pregnancy
+        # code; an unanswered question stays in the pool, as the matcher answers
+        # unknown. Applied before the trace baseline so counts still reconcile.
+        pregnancy_reported = getattr(patient_info, 'pregnancy_answer', None) is False
+        dropped_from = 0
+        pregnancy_records = None
+        if pregnancy_reported:
+            dropped_from = scope.count() if add_traces else 0
+            scope = scope.exclude(no_pregnancy_or_lactation_required=True)
+            scope = scope.exclude(
+                pre_existing_conditions_excluded__contains=[PREGNANCY_CONDITION])
+            if add_traces:
+                # The row reports the count right after this drop; later
+                # criteria move the final count, not this one. Both the
+                # dedicated-flag and the stored-code drops are attributed here
+                # because they happen before the per-criterion baseline.
+                pregnancy_records = scope.count()
+
         if add_traces:
-            count = scope.count()
+            count = (pregnancy_records if pregnancy_records is not None
+                     else scope.count())
 
         mapping = USER_TO_TRIAL_ATTRS_MAPPING
         patient_info_attr = PatientInfoAttributes(patient_info)
@@ -2173,4 +2195,13 @@ class TrialQuerySet(models.QuerySet):
                     'dropped': count - new_count,
                 })
                 count = new_count
+        if add_traces and pregnancy_reported:
+            # A host-side drop the package's per-criterion steps never see; put
+            # it first so the recorded counts reconcile with the result count.
+            traces.insert(0, {
+                'attr': 'patient_info.no_pregnancy_or_lactation_status',
+                'val': getattr(patient_info, 'no_pregnancy_or_lactation_status', None),
+                'records': pregnancy_records,
+                'dropped': dropped_from - pregnancy_records,
+            })
         return scope, traces
