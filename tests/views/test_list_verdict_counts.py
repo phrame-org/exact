@@ -104,6 +104,33 @@ def test_an_answered_adequacy_no_is_not_a_fill_in_and_not_eligible(authed_client
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize('answer', [True, None])
+def test_any_adequacy_answer_leaves_the_row_potential_with_nothing_to_ask(authed_client, answer):
+    """cb#6155: the trial investigator assesses adequacy, so a Yes does not
+    make the row eligible and an Unknown is not offered as a fill-in."""
+    trial = TrialFactory(
+        disease='Multiple Myeloma',
+        hepatic_adequacy_required=True,
+        haematological_adequacy_required=True,
+    )
+
+    response = authed_client.post(
+        '/trials/match/',
+        {'patient_info': {
+            'disease': 'multiple myeloma',
+            'hepatic_adequacy_status': answer,
+            'haematological_adequacy_status': answer,
+        }},
+        format='json',
+    )
+
+    assert response.status_code == 200
+    row = _row(response, trial)
+    assert row['matchingType'] == 'potential'
+    assert row['attributesToFillIn'] == []
+
+
+@pytest.mark.django_db
 def test_a_patient_less_list_returns_no_missing_attributes(authed_client):
     """A list with no patient has no counts to compute, so the lazy context must
     answer `{}` rather than run the aggregate. The verdict itself is a separate,

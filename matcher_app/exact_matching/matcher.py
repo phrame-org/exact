@@ -1235,6 +1235,9 @@ class UserToTrialAttrMatcher:
         # supplied the inputs" (legacy False), which is a distinction the blank
         # check cannot make. This handler sees the finished value and cannot
         # recover it.
+        if ctx.meta.get("investigator_assessed"):
+            # cb#6155: the investigator assesses it; no answer settles it.
+            return 'unknown' if trial_attr_value is True else 'matched'
         value = False if ctx.value is None else ctx.value
         if value is True:
             return 'matched'

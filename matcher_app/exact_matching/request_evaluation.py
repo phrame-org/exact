@@ -172,10 +172,14 @@ class RequestEvaluation:
             self.patient_info = deepcopy(patient_info)
         except Exception as error:
             raise ContractError('patient_snapshot') from error
+        from .patient_info.configs import USER_TO_TRIAL_ATTRS_MAPPING
         from .user_to_trial_attrs_mapper import answered_false_is_not_missing
-        adequacy = ('hepatic_adequacy_status', 'haematological_adequacy_status')
-        self._answered_adequacy = frozenset(adequacy) - frozenset(
-            answered_false_is_not_missing(adequacy, self.patient_info))
+        # Unknown verdicts that are not questions: an answered qualitative No
+        # (cb#5986) and any investigator-assessed attribute (cb#6155).
+        settled = tuple(name for name, meta in USER_TO_TRIAL_ATTRS_MAPPING.items()
+                        if meta.get('false_is_an_answer') or meta.get('investigator_assessed'))
+        self._not_actionable = frozenset(settled) - frozenset(
+            answered_false_is_not_missing(settled, self.patient_info))
         self._batch_reader = batch_reader
         self._max_trials = max_trials
         self._groups = _groups()
@@ -321,7 +325,7 @@ class RequestEvaluation:
                         / len(attributes)) if attributes else 0
             status = 'potential' if any(item.status == 'patient_unknown' for item in attributes) else 'eligible'
         unknown = tuple(item.attribute for item in attributes if item.status == 'patient_unknown')
-        actionable = tuple(name for name in unknown if name not in self._answered_adequacy)
+        actionable = tuple(name for name in unknown if name not in self._not_actionable)
         return TrialResult(trial.pk, self.context_id, status, score, tuple(attributes),
                            tuple(fields.values()), actionable_missing=actionable)
 

@@ -74,23 +74,31 @@ def _languages_open(trial, patient_info):
     return language_verdict(required, held, asked) == 'unknown'
 
 
-def _answered_false(service, name):
+def _not_a_fill_in(service, name):
+    """Whether `name` must not be offered as a fill-in although its verdict is `unknown`.
+
+    - `investigator_assessed` (cb#6155): no answer changes the verdict, so it
+      is never asked, whatever the patient answered and with no patient at all.
+    - `false_is_an_answer` (cb#5986): an explicit No is a complete answer.
+    """
     meta = USER_TO_TRIAL_ATTRS_MAPPING.get(name, {})
-    return bool(meta.get('false_is_an_answer')) and not service.is_answer_missing(name)
+    if meta.get('investigator_assessed'):
+        return True
+    return (service is not None and bool(meta.get('false_is_an_answer'))
+            and not service.is_answer_missing(name))
 
 
 def answered_false_is_not_missing(names, patient_info):
-    """Drop `false_is_an_answer` attributes the patient already answered No.
+    """Drop the attributes a verdict of `unknown` must not turn into a fill-in.
 
     cb#5986: the verdict for a required qualitative adequacy stays `unknown`
     (POTENTIAL) when the answer is No, but No is a complete answer — it must
-    not be offered as a fill-in. Shared with the typed runtime and the backend,
-    which build their lists from verdicts rather than from this mapper.
+    not be offered as a fill-in. cb#6155: an `investigator_assessed` attribute
+    is never offered, answered or not. Shared with the typed runtime and the
+    backend, which build their lists from verdicts rather than from this mapper.
     """
-    if patient_info is None:
-        return list(names)
-    service = PatientInfoAttributes(patient_info)
-    return [name for name in names if not _answered_false(service, name)]
+    service = PatientInfoAttributes(patient_info) if patient_info is not None else None
+    return [name for name in names if not _not_a_fill_in(service, name)]
 
 
 class UserToTrialAttrsMapper:
@@ -107,10 +115,11 @@ class UserToTrialAttrsMapper:
                     and getattr(trial_obj, value_attribute_name) is False):
                 return
 
-            # #5986: an explicit No is an answer, not a blank to fill in. The
-            # trial still stays POTENTIAL for matching; only the UI list drops
-            # the row. Matching/counts keep reading No as blank via is_attr_blank.
-            if service is not None and _answered_false(service, user_attribute_name):
+            # #5986: an explicit No is an answer, not a blank to fill in; cb#6155:
+            # an investigator-assessed attribute is never asked. The trial still
+            # stays POTENTIAL for matching; only the UI list drops the row.
+            # Matching/counts keep reading it as blank via is_attr_blank.
+            if _not_a_fill_in(service, user_attribute_name):
                 return
 
             if value_attribute_name in TRIAL_ATTRS_JSON_AS_A_LIST:

@@ -32,9 +32,9 @@ def _bucket_names(buckets):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize('answer, bucket', [
-    # A Yes satisfies the criterion...
-    (True, 'matched'),
-    # ... an explicit No keeps the trial POTENTIAL but is answered (cb#6044)...
+    # An explicit answer, Yes (cb#6155) or No (cb#6044), keeps the trial
+    # POTENTIAL but is answered: the investigator assesses it...
+    (True, 'answeredReview'),
     (False, 'answeredReview'),
     # ... and only "never asked" is a missing input.
     (None, 'missing'),
@@ -56,15 +56,16 @@ def test_an_adequacy_answer_lands_in_the_bucket_its_verdict_implies(answer, buck
     }), patient_info=patient)
 
     assert [row['label'] for row in buckets[bucket]] == ['Hepatic adequacy']
-    # In exactly one bucket: the answered No must not also read missing.
+    # In exactly one bucket: an answer must not also read missing.
     assert sum(len(rows) for rows in buckets.values()) == 1
 
 
-def test_the_predicate_does_not_call_an_explicit_yes_answered_without_verdict():
-    """cb#6044: a Yes has a verdict, so only a No is "answered, still open".
+def test_the_predicate_calls_any_investigator_assessed_answer_answered_without_verdict():
+    """cb#6155: no answer settles adequacy, so a Yes is "answered, still open"
+    like a No; only "never asked" is not.
 
     Asserted on the predicate directly, not through the bucket: the bucket's
-    branch order would hide a predicate that returned True for a Yes.
+    branch order would hide a predicate that got one of the answers wrong.
     """
     from trials.services.patient_info.patient_info_attributes import PatientInfoAttributes
 
@@ -73,8 +74,26 @@ def test_the_predicate_does_not_call_an_explicit_yes_answered_without_verdict():
     never_asked = PatientInfoAttributes(_patient())
 
     assert answered_no.is_answered_without_verdict('hepatic_adequacy_status') is True
-    assert answered_yes.is_answered_without_verdict('hepatic_adequacy_status') is False
+    assert answered_yes.is_answered_without_verdict('hepatic_adequacy_status') is True
     assert never_asked.is_answered_without_verdict('hepatic_adequacy_status') is False
+
+
+def test_the_predicate_does_not_call_a_plain_false_is_an_answer_yes_answered(monkeypatch):
+    """cb#6044: without `investigator_assessed`, a Yes has a verdict, so only a
+    No is "answered, still open". No live field is shaped like this since
+    cb#6155; the branch is pinned on a copy of the mapping entry."""
+    from exact_matching.patient_info.configs import USER_TO_TRIAL_ATTRS_MAPPING
+    from trials.services.patient_info.patient_info_attributes import PatientInfoAttributes
+
+    meta = dict(USER_TO_TRIAL_ATTRS_MAPPING['hepatic_adequacy_status'])
+    meta.pop('investigator_assessed')
+    monkeypatch.setitem(USER_TO_TRIAL_ATTRS_MAPPING, 'hepatic_adequacy_status', meta)
+
+    answered_no = PatientInfoAttributes(_patient(hepatic_adequacy_status=False))
+    answered_yes = PatientInfoAttributes(_patient(hepatic_adequacy_status=True))
+
+    assert answered_no.is_answered_without_verdict('hepatic_adequacy_status') is True
+    assert answered_yes.is_answered_without_verdict('hepatic_adequacy_status') is False
 
 
 @pytest.fixture

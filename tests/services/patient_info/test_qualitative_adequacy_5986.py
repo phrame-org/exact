@@ -4,11 +4,12 @@ The answers are patient facts (Yes/No/Unknown), never lab-derived. Every state
 is driven through the per-trial verdict (`attr_match_status`) and through the
 search filter (`filter_by_patient_info`), for each patient/trial field pair.
 
-Expected matrix for a trial that requires adequacy:
+Expected matrix for a trial that requires adequacy (cb#6155: the trial
+investigator assesses adequacy, so no answer settles it, Yes included):
 
 | answer  | verdict   | search |
 |---------|-----------|--------|
-| Yes     | matched   | keeps  |
+| Yes     | unknown   | keeps  |
 | No      | unknown   | keeps  |
 | Unknown | unknown   | keeps  |
 
@@ -33,7 +34,7 @@ FIELDS = (
 
 STATES = (
     # answer, trial requirement, expected verdict
-    (True, True, 'matched'),
+    (True, True, 'unknown'),  # cb#6155
     (False, True, 'unknown'),
     (None, True, 'unknown'),
     (True, False, 'matched'),
@@ -80,8 +81,9 @@ def test_adequacy_verdict_and_search_agree(
 @pytest.mark.parametrize('patient_attr,trial_attr', FIELDS)
 @pytest.mark.parametrize('anc,lab_verdict,matching_type,kept', [
     (800, 'not_matched', 'not_eligible', False),
-    (1000, 'matched', 'eligible', True),
-    (1200, 'matched', 'eligible', True),
+    # cb#6155: the lab passes, and the adequacy requirement keeps it POTENTIAL.
+    (1000, 'matched', 'potential', True),
+    (1200, 'matched', 'potential', True),
 ])
 def test_an_explicit_lab_minimum_decides_independently_of_a_yes(
     patient_attr, trial_attr, anc, lab_verdict, matching_type, kept,
@@ -91,15 +93,16 @@ def test_an_explicit_lab_minimum_decides_independently_of_a_yes(
         trial_attr, True, absolute_neutrophile_count_min=1000)
 
     matcher = UserToTrialAttrMatcher(trial, patient)
-    assert matcher.attr_match_status(patient_attr) == 'matched'
+    assert matcher.attr_match_status(patient_attr) == 'unknown'
     assert matcher.attr_match_status('absolute_neutrophile_count') == lab_verdict
     assert matcher.trial_match_status() == matching_type
     assert (trial.id in _search_ids(patient)) is kept
 
 
 @pytest.mark.django_db
-def test_an_answered_no_is_not_offered_as_a_fill_in():
-    """cb#5986: No is a complete answer; only Unknown is still a missing input."""
+def test_no_adequacy_answer_is_offered_as_a_fill_in():
+    """cb#6155: answering cannot change the match, so neither No nor Unknown is
+    offered (cb#5986 dropped only No)."""
     patient = _build_in_memory({
         'disease': MM,
         'hepatic_adequacy_status': False,
@@ -115,7 +118,7 @@ def test_an_answered_no_is_not_offered_as_a_fill_in():
     names = {item['userAttributeName'] for item in trial.attrs_to_fill_in(counts, patient)}
 
     assert 'hepaticAdequacyStatus' not in names
-    assert 'haematologicalAdequacyStatus' in names
+    assert 'haematologicalAdequacyStatus' not in names
     # Matching still reads No as blank, so the trial stays POTENTIAL.
     assert PatientInfoAttributes(patient).is_attr_blank('hepatic_adequacy_status') is True
 
@@ -134,8 +137,11 @@ def test_an_answered_no_counts_as_answered_for_completeness():
     assert attributes.is_attr_blank('hepatic_adequacy_status') is True
 
 
-def test_the_typed_missing_attribute_list_drops_an_answered_no():
-    """The typed runtime builds its list from verdicts, not from the mapper."""
+def test_the_typed_missing_attribute_list_drops_every_adequacy_answer():
+    """The typed runtime builds its list from verdicts, not from the mapper.
+
+    cb#6155: an Unknown is dropped too, and so is either with no patient.
+    """
     from exact_matching.request_evaluation import AttributeResult, TrialResult
     from trials.services.matching.typed_runtime import missing_attributes
 
@@ -153,10 +159,12 @@ def test_the_typed_missing_attribute_list_drops_an_answered_no():
         criteria=(),
     )
 
-    names = {item['userAttributeName'] for item in missing_attributes(result, {}, patient)}
+    for patient_info in (patient, None):
+        names = {item['userAttributeName']
+                 for item in missing_attributes(result, {}, patient_info)}
 
-    assert 'hepaticAdequacyStatus' not in names
-    assert 'haematologicalAdequacyStatus' in names
+        assert 'hepaticAdequacyStatus' not in names
+        assert 'haematologicalAdequacyStatus' not in names
 
 
 def test_the_legacy_backend_passes_the_patient_to_the_fill_in_filter():
@@ -179,11 +187,38 @@ def test_the_legacy_backend_passes_the_patient_to_the_fill_in_filter():
     assert seen['patient'] is patient_info
 
 
+def test_the_legacy_backend_drops_adequacy_before_a_patient_aware_host():
+    """cb#6155: a host older than cb#6155 would still offer an adequacy answer,
+    so the backend removes the keys before handing the counts over."""
+    from exact_matching.backend import ExactMatcher
+
+    seen = {}
+    patient = _build_in_memory({'disease': MM, 'hepatic_adequacy_status': True})
+
+    class _Patient:
+        def as_patient_info(self):
+            return patient
+
+    class _Trial:
+        def attrs_to_fill_in(self, counts, patient_info=None):
+            seen['counts'] = counts
+            return []
+
+    counts = {
+        'hepatic_adequacy_status': 1,
+        'haematological_adequacy_status': 1,
+        'patient_age': 2,
+    }
+    assert ExactMatcher().attrs_to_fill_in(_Trial(), _Patient(), counts) == []
+    assert seen['counts'] == {'patient_age': 2}
+
+
 def test_the_legacy_backend_tolerates_a_counts_only_host():
     """CB `promop` still defines `attrs_to_fill_in(self, counts)`.
 
     Without the patient argument the host cannot filter, so the backend drops
-    the answered-No key from the counts it hands over; Unknown stays.
+    the adequacy keys from the counts it hands over: an answered No (cb#5986)
+    and, since cb#6155, an Unknown too.
     """
     from exact_matching.backend import ExactMatcher
 
@@ -209,10 +244,7 @@ def test_the_legacy_backend_tolerates_a_counts_only_host():
         'patient_age': 2,
     }
     assert ExactMatcher().attrs_to_fill_in(_Trial(), _Patient(), counts) == []
-    assert seen['counts'] == {
-        'haematological_adequacy_status': 1,
-        'patient_age': 2,
-    }
+    assert seen['counts'] == {'patient_age': 2}
 
 
 def test_the_typed_backend_filters_against_the_evaluation_snapshot():
