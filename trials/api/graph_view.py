@@ -111,13 +111,13 @@ def _bucket_by_matching_type(
     - `notEvaluated`   the trial states a limit nothing could interpret, so
                        nothing was compared (never shown as met, cb#4881);
     - `answeredReview` answered, but the matcher deliberately keeps the verdict
-                       `unknown` (a qualitative adequacy No is
-                       `under_user_control` and never excludes, cb#5986). It is
-                       an answer awaiting review, NOT a missing input.
+                       `unknown` (an adequacy Yes or No is assessed by the
+                       trial investigator, cb#5986/cb#6155). It is an answer
+                       awaiting review, NOT a missing input.
 
     `unknown` therefore means "no verdict", which is *not* the same as "missing
     input": only the `answeredReview` check separates the two. `patient_info`
-    is required: without it every answered No would read as missing again.
+    is required: without it every adequacy answer would read as missing again.
 
     `missing` is deliberately NOT narrowed to the fill-in list. The typed path
     builds both from one evaluation, and the legacy fill-in list is not a filter

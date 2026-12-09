@@ -5,8 +5,8 @@ answers; the trial-details row still presented them as plain booleans, so a
 consumer drawing a control from `utype` had no way to show Unknown as anything
 but "not supplied". Both row builders now carry CB's `tri_boolean` type and its
 Yes/No/Unknown options, while `uvalue` stays the nullable boolean the matcher
-reads. Matching is untouched: Yes matched, No/Unknown potential, and No is not a
-fill-in.
+reads. Matching is untouched by #788; since cb#6155 every answer leaves a trial
+requiring adequacy potential, and none is a fill-in.
 """
 import pytest
 
@@ -123,11 +123,11 @@ def test_the_typed_row_takes_the_value_from_the_patient_snapshot(answer):
 
 @pytest.mark.parametrize('attr, required_field', ROWS)
 @pytest.mark.parametrize('answer, verdict', [
-    (True, 'matched'),
+    (True, 'unknown'),  # cb#6155: the investigator assesses it
     (False, 'unknown'),
     (None, 'unknown'),
 ])
-def test_the_three_answers_keep_cb5986_matching(attr, required_field, answer, verdict):
+def test_the_three_answers_keep_cb6155_matching(attr, required_field, answer, verdict):
     """Presentation only: the verdict matrix and the candidate set are untouched."""
     trial = TrialFactory(disease='Multiple Myeloma', **{required_field: True})
     patient = PatientInfo(disease=MM, **{attr: answer})
@@ -135,6 +135,6 @@ def test_the_three_answers_keep_cb5986_matching(attr, required_field, answer, ve
     from exact_matching.matcher import UserToTrialAttrMatcher
 
     assert UserToTrialAttrMatcher(trial, patient).attr_match_status(attr) == verdict
-    assert trial.matching_type(patient) == ('eligible' if answer is True else 'potential')
+    assert trial.matching_type(patient) == 'potential'
     kept, _ = Trial.objects.filter_by_patient_info(patient)
     assert trial.id in set(kept.values_list('id', flat=True))

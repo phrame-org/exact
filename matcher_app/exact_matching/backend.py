@@ -139,6 +139,11 @@ class ExactMatcher:
         # it; CB `promop` (and any host older than cb#6025) still takes counts
         # only, so pass the patient only when the signature accepts it.
         patient_info = patient.as_patient_info() if patient is not None else None
+        # cb#6155: an investigator-assessed attribute is never a fill-in. A host
+        # older than cb#6155 would still offer it, so drop it here on both paths.
+        from exact_matching.patient_info.configs import USER_TO_TRIAL_ATTRS_MAPPING
+        counts = {name: value for name, value in counts.items()
+                  if not USER_TO_TRIAL_ATTRS_MAPPING.get(name, {}).get('investigator_assessed')}
         if _accepts_patient_info(trial.attrs_to_fill_in):
             return trial.attrs_to_fill_in(counts, patient_info=patient_info)
         # A counts-only host cannot see the answer, so drop the keys whose

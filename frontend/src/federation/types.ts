@@ -320,7 +320,7 @@ export interface GraphTrialNode {
     matched: GraphMatchItem[];
     notMatched: GraphMatchItem[];
     missing: GraphMatchItem[];
-    /** Answered — a qualitative adequacy No — but the matcher keeps the
+    /** Answered — an adequacy Yes or No (cb#6155) — but the matcher keeps the
      *  verdict `unknown`, so the row is a review item, never a fill-in. */
     answeredReview?: GraphMatchItem[];
     /** The trial authored a limit nothing could interpret, so nothing was

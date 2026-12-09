@@ -1374,13 +1374,16 @@ USER_TO_TRIAL_ATTRS_MAPPING = {
         # "under_user_control": True,
         "attr": "renal_adequacy_required",
     },
-    # #5986: qualitative Yes/No/Unknown answers, not lab-derived verdicts. A No
-    # or Unknown leaves a trial requiring adequacy at POTENTIAL; only a Yes
-    # satisfies the criterion. Explicit laboratory attributes still exclude.
+    # #5986/cb#6155: qualitative Yes/No/Unknown answers, not lab-derived verdicts.
+    # Adequacy is trial-specific, so it is assessed by the trial investigator
+    # (cb#6043, cb#6155): a trial requiring it is POTENTIAL whatever the patient
+    # answered, Yes included. The answer is kept and shown, never matched.
+    # Explicit laboratory attributes still exclude.
     "hepatic_adequacy_status": {
         "type": "bool_restriction",
         "searchable": True,
         "under_user_control": True,
+        "investigator_assessed": True,
         # An explicit No is an answer, not a blank to fill in (#5986).
         "false_is_an_answer": True,
         "attr": "hepatic_adequacy_required",
@@ -1389,6 +1392,7 @@ USER_TO_TRIAL_ATTRS_MAPPING = {
         "type": "bool_restriction",
         "searchable": True,
         "under_user_control": True,
+        "investigator_assessed": True,
         # An explicit No is an answer, not a blank to fill in (#5986).
         "false_is_an_answer": True,
         "attr": "haematological_adequacy_required",

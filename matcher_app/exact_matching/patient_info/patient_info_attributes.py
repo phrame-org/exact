@@ -247,6 +247,10 @@ class PatientInfoAttributes:
             # Legacy path with PROMOP's asked set known (#605): a patient asked about a
             # language has answered, even when the answer holds no speak/write code.
             return False
+        # cb#6155: an investigator-assessed answer never satisfies a trial, so for
+        # matching and the eligible/potential counts it is always unresolved.
+        if self.mapping.get(attr_name, {}).get('investigator_assessed'):
+            return True
         is_blank = False
         user_attr_value = self.get_value(attr_name)
         # Empty JSON collections and legacy empty strings are unanswered for
@@ -980,28 +984,46 @@ class PatientInfoAttributes:
         requiring it at POTENTIAL, so `is_attr_blank` must keep reading No as
         blank for matching/counts — but the profile report and the fill-in list
         must not keep asking a question the patient already answered.
+
+        An `investigator_assessed` attribute (cb#6155) reads blank in
+        `is_attr_blank` whatever the answer, because no answer resolves it for
+        matching; here it is missing only when there is no answer at all, the
+        same rule `is_answered_without_verdict` applies.
         """
         meta = self.mapping.get(attr_name, {})
+        if meta.get('investigator_assessed'):
+            return not isinstance(self.get_value(attr_name), bool)
         if meta.get('false_is_an_answer') and self.get_value(attr_name) is False:
             return False
         return self.is_attr_blank(attr_name)
 
     def is_answered_without_verdict(self, attr_name):
-        """Answered No on a `false_is_an_answer` attribute, verdict still `unknown` (cb#5986).
+        """Answered, yet the verdict of a trial requiring it is still `unknown`.
 
-        The trial stays POTENTIAL, so `attr_match_status` returns the same
-        `unknown` a never asked criterion gets. Consumers that group by verdict
-        — the knowledge graph's buckets (cb#6044, EXACT #794) — must tell the
-        two apart with this, not with the raw verdict. An explicit Yes is NOT
+        That is an explicit No on a `false_is_an_answer` attribute (cb#5986),
+        and any explicit answer, Yes or No, on an `investigator_assessed` one
+        (cb#6155). The trial stays POTENTIAL, so `attr_match_status` returns the
+        same `unknown` a never asked criterion gets. Consumers that group by
+        verdict — the knowledge graph's buckets (cb#6044, EXACT #794) — must
+        tell the two apart with this, not with the raw verdict. A Yes on a
+        `false_is_an_answer` attribute that is not investigator-assessed is NOT
         this: it matches.
         """
         meta = self.mapping.get(attr_name, {})
+        # Read the value only for a flagged attribute: a rendered row may name a
+        # field the patient record does not have.
+        if meta.get('investigator_assessed'):
+            return isinstance(self.get_value(attr_name), bool)
         return bool(meta.get('false_is_an_answer')) and self.get_value(attr_name) is False
 
     def profile_completeness(self) -> int | None:
         disease_code = self.disease_code
         relevant_attrs = []
         for attr_name, meta in self.mapping.items():
+            # cb#6155: no longer asked on Your Info and never matched, so a
+            # blank answer must not hold completeness below 100%.
+            if meta.get("investigator_assessed"):
+                continue
             attr_disease = meta.get("disease")
             if attr_disease is None:
                 relevant_attrs.append(attr_name)

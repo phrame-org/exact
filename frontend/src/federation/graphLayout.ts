@@ -15,8 +15,8 @@ import type { GraphMatchItem, GraphTrialNode } from "./types";
 /** Which of the five answers this attribute got for a given trial.
  *
  *  Two of them are not verdicts on the patient: `answeredReview` is the
- *  patient's own answer (a qualitative adequacy No) whose verdict the matcher
- *  deliberately keeps open, and `notEvaluated` is a trial-side limit nothing
+ *  patient's own answer (an investigator-assessed adequacy Yes or No, cb#6155)
+ *  whose verdict the matcher deliberately keeps open, and `notEvaluated` is a trial-side limit nothing
  *  could interpret. Neither is a missing input, and drawing either as one
  *  tells the reader to supply something they already did — or something no
  *  answer can fix (#794). */
