@@ -1082,6 +1082,15 @@ def build_patient_info_from_promop_row(row: dict):
     # path, become [] (asked about nothing), not vanish.
     row = translate_language_capabilities(row)
 
+    # promop#3055: the conditions list no longer carries pregnancy, and the
+    # dedicated column may be stripped below. Carry the tri-state on the
+    # instance so the matcher and the search filter (both gated on
+    # `pregnancy_answer`) see the same answer a record surface exposes. The
+    # male default matches the boolean attribute's `value_overrides`.
+    raw_pregnancy = row.get('no_pregnancy_or_lactation_status')
+    if not isinstance(raw_pregnancy, bool):
+        raw_pregnancy = True if row.get('gender') == 'M' else None
+
     # Strip source-only columns; decode any JSON-as-string fields
     cleaned = {}
     for col, val in row.items():
@@ -1112,6 +1121,7 @@ def build_patient_info_from_promop_row(row: dict):
         negated_sources=negated_sources,
         confirmed_zero_readings=confirmed_zero_readings,
     )
+    patient.pregnancy_answer = raw_pregnancy
     # OMOP mode normalises the therapy line to its concept id for matching;
     # the reader-facing name travels beside it as `*_display`. It is not a
     # matching field, so the PatientInfo class has no column for it — carry

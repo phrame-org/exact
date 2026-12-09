@@ -193,6 +193,94 @@ def test_the_pregnancy_answer_excludes_in_search_like_the_matcher():
     assert _pool(not_pregnant, ids) == set(ids)
 
 
+def test_a_stored_pregnancy_code_beats_a_not_pregnant_answer():
+    """Pre-0388 evidence: a code the list still records is definite, even beside
+    a 'not pregnant' answer."""
+    trial = TrialFactory(
+        disease='multiple myeloma',
+        pre_existing_conditions_excluded=['pregnancyOrBreastfeeding'])
+    surface = _record_surface(
+        preexisting_conditions=['pregnancyOrBreastfeeding'],
+        no_pregnancy_or_lactation_status=True)
+
+    assert UserToTrialAttrMatcher(
+        trial, surface).attr_match_status('pre_existing_condition_categories') == 'not_matched'
+
+
+@pytest.mark.parametrize('record_fields, trial_codes, expected', [
+    ({'no_pregnancy_or_lactation_status': True},
+     ['pregnancyOrBreastfeeding'], 'eligible'),
+    ({'preexisting_conditions': ['infections']},
+     ['performanceStatus'], 'potential'),
+    ({'no_pre_existing_conditions': True},
+     ['performanceStatus'], 'potential'),
+    ({'preexisting_conditions': ['infections']},
+     ['infections', 'performanceStatus'], 'not_eligible'),
+])
+def test_the_pool_count_and_matcher_agree_for_retired_codes(
+        record_fields, trial_codes, expected):
+    """The count SQL and the matcher must return the same status for every pair
+    (`status_equivalence`'s contract)."""
+    from trials.services.matching.status_equivalence import (
+        matcher_status, sql_status_map)
+
+    trial = TrialFactory(
+        disease='multiple myeloma',
+        pre_existing_conditions_excluded=trial_codes,
+    )
+    surface = _record_surface(**record_fields)
+
+    sql = sql_status_map(Trial.objects.filter(id=trial.id), surface)[trial.id]
+    verdict, _, _ = matcher_status(trial, surface)
+
+    assert sql == verdict == expected
+
+
+def test_the_pregnancy_drop_is_traced():
+    kept = TrialFactory(disease='multiple myeloma')
+    dropped = TrialFactory(
+        disease='multiple myeloma',
+        pre_existing_conditions_excluded=['pregnancyOrBreastfeeding'])
+    surface = _record_surface(no_pregnancy_or_lactation_status=False)
+
+    rows, traces = Trial.objects.filter(id__in=[kept.id, dropped.id]).filter_by_patient_info(
+        surface, add_traces=True)
+
+    assert set(rows.values_list('id', flat=True)) == {kept.id}
+    assert traces[0]['attr'] == 'patient_info.no_pregnancy_or_lactation_status'
+    assert traces[0]['dropped'] == 1
+
+
+def test_the_pregnancy_narrowing_ignores_a_malformed_trial_column():
+    trial = TrialFactory(
+        disease='multiple myeloma',
+        pre_existing_conditions_excluded={'pregnancyOrBreastfeeding': True})
+    surface = _record_surface(no_pregnancy_or_lactation_status=False)
+
+    rows, _ = Trial.objects.filter(id=trial.id).filter_by_patient_info(surface)
+
+    assert rows.count() == 1
+
+
+def test_the_promop_row_lane_carries_the_pregnancy_answer():
+    from trials.services.patient_info.promop_adapter import (
+        build_patient_info_from_promop_row)
+
+    patient = build_patient_info_from_promop_row({
+        'disease': 'multiple myeloma',
+        'gender': 'F',
+        'no_pregnancy_or_lactation_status': False,
+        'preexisting_conditions': [],
+    })
+    trial = TrialFactory(
+        disease='multiple myeloma',
+        pre_existing_conditions_excluded=['pregnancyOrBreastfeeding'])
+
+    assert patient.pregnancy_answer is False
+    assert UserToTrialAttrMatcher(
+        trial, patient).attr_match_status('pre_existing_condition_categories') == 'not_matched'
+
+
 def test_a_non_array_trial_exclusion_is_not_a_criterion():
     """A malformed object must not become a Details mismatch search ignores."""
     trial = TrialFactory(

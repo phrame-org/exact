@@ -1990,8 +1990,11 @@ class TrialQuerySet(models.QuerySet):
         # answer excludes both the dedicated trial flag and a stored pregnancy
         # code; an unanswered question stays in the pool, as the matcher answers
         # unknown. Applied before the trace baseline so counts still reconcile.
-        if getattr(patient_info, 'pregnancy_answer', None) is False:
+        pregnancy_reported = getattr(patient_info, 'pregnancy_answer', None) is False
+        dropped_from = 0
+        if pregnancy_reported:
             scope = scope.exclude(no_pregnancy_or_lactation_required=True)
+            dropped_from = scope.count() if add_traces else 0
             scope = scope.exclude(
                 pre_existing_conditions_excluded__contains=[PREGNANCY_CONDITION])
 
@@ -2184,4 +2187,13 @@ class TrialQuerySet(models.QuerySet):
                     'dropped': count - new_count,
                 })
                 count = new_count
+        if add_traces and pregnancy_reported:
+            # A host-side drop the package's per-criterion steps never see; put
+            # it first so the recorded counts reconcile with the result count.
+            traces.insert(0, {
+                'attr': 'patient_info.no_pregnancy_or_lactation_status',
+                'val': getattr(patient_info, 'no_pregnancy_or_lactation_status', None),
+                'records': count,
+                'dropped': dropped_from - count,
+            })
         return scope, traces
