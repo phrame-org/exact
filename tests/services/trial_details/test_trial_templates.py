@@ -77,8 +77,9 @@ class TestTrialTemplates:
         pi.later_outcome = 'SD'
         normalize_patient_info(pi)
 
-
-        assert pi.treatment_refractory_status == 'primaryRefractory'
+        # cancerbot#5650 (SME, 2026-12-08): the first two lines were received
+        # but their outcomes are not entered, so the overall status is unknown.
+        assert pi.treatment_refractory_status is None
 
         res = TrialTemplates(trial, patient_info=patient_info).potential_attributes_first_view(None)
         assert set(res.keys()) == {'general', 'trialEligibilityAttributes'}
