@@ -281,6 +281,70 @@ def test_the_promop_row_lane_carries_the_pregnancy_answer():
         trial, patient).attr_match_status('pre_existing_condition_categories') == 'not_matched'
 
 
+def test_the_pregnancy_trace_reports_its_own_drop():
+    """The first row reports the count right after the pregnancy exclusion, not
+    the final count of a later criterion's drop."""
+    kept = TrialFactory(disease='multiple myeloma')
+    pregnancy = TrialFactory(
+        disease='multiple myeloma',
+        pre_existing_conditions_excluded=['pregnancyOrBreastfeeding'])
+    later = TrialFactory(
+        disease='multiple myeloma',
+        pre_existing_conditions_excluded=['infections'])
+    surface = _record_surface(
+        preexisting_conditions=['infections'],
+        no_pregnancy_or_lactation_status=False)
+
+    rows, traces = Trial.objects.filter(
+        id__in=[kept.id, pregnancy.id, later.id]).filter_by_patient_info(
+            surface, add_traces=True)
+
+    assert set(rows.values_list('id', flat=True)) == {kept.id}
+    assert traces[0]['records'] == 2
+    assert traces[0]['dropped'] == 1
+    assert sum(trace['dropped'] for trace in traces) == 2
+
+
+def test_the_inline_lane_carries_the_pregnancy_answer():
+    from trials.services.patient_info.resolve import _build_in_memory
+
+    patient = _build_in_memory({
+        'disease': 'multiple myeloma',
+        'gender': 'F',
+        'preexisting_conditions': [],
+        'no_pregnancy_or_lactation_status': False,
+    })
+    trial = TrialFactory(
+        disease='multiple myeloma',
+        pre_existing_conditions_excluded=['pregnancyOrBreastfeeding'])
+
+    assert patient.pregnancy_answer is False
+    assert UserToTrialAttrMatcher(
+        trial, patient).attr_match_status('pre_existing_condition_categories') == 'not_matched'
+
+
+def test_a_pregnant_patient_does_not_match_an_ordinary_exclusion():
+    surface = _record_surface(
+        no_pregnancy_or_lactation_status=False,
+        preexisting_conditions=['diabetes'])
+    trial = TrialFactory(
+        disease='multiple myeloma',
+        pre_existing_conditions_excluded=['infections'])
+
+    assert UserToTrialAttrMatcher(
+        trial, surface).attr_match_status('pre_existing_condition_categories') == 'matched'
+
+
+def test_a_legacy_patient_with_a_filled_list_keeps_the_generic_overlap():
+    trial = TrialFactory(
+        disease='multiple myeloma',
+        pre_existing_conditions_excluded=['performanceStatus'])
+    matcher = UserToTrialAttrMatcher(
+        trial, _surface(_pre_existing_condition_codes_cache=['diabetes']))
+
+    assert matcher.attr_match_status('pre_existing_condition_categories') == 'matched'
+
+
 def test_a_non_array_trial_exclusion_is_not_a_criterion():
     """A malformed object must not become a Details mismatch search ignores."""
     trial = TrialFactory(

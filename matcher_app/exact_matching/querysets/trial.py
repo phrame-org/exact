@@ -1992,14 +1992,20 @@ class TrialQuerySet(models.QuerySet):
         # unknown. Applied before the trace baseline so counts still reconcile.
         pregnancy_reported = getattr(patient_info, 'pregnancy_answer', None) is False
         dropped_from = 0
+        pregnancy_records = None
         if pregnancy_reported:
             scope = scope.exclude(no_pregnancy_or_lactation_required=True)
             dropped_from = scope.count() if add_traces else 0
             scope = scope.exclude(
                 pre_existing_conditions_excluded__contains=[PREGNANCY_CONDITION])
+            if add_traces:
+                # The row reports the count right after this drop; later
+                # criteria move the final count, not this one.
+                pregnancy_records = scope.count()
 
         if add_traces:
-            count = scope.count()
+            count = (pregnancy_records if pregnancy_records is not None
+                     else scope.count())
 
         mapping = USER_TO_TRIAL_ATTRS_MAPPING
         patient_info_attr = PatientInfoAttributes(patient_info)
@@ -2193,7 +2199,7 @@ class TrialQuerySet(models.QuerySet):
             traces.insert(0, {
                 'attr': 'patient_info.no_pregnancy_or_lactation_status',
                 'val': getattr(patient_info, 'no_pregnancy_or_lactation_status', None),
-                'records': count,
-                'dropped': dropped_from - count,
+                'records': pregnancy_records,
+                'dropped': dropped_from - pregnancy_records,
             })
         return scope, traces
