@@ -1,6 +1,6 @@
 """Overall treatment-refractory status derived from the per-line outcomes.
 
-Ported from CancerBot (cancerbot#5650, cancerbot PRs #6094 and #CBPR), where it
+Ported from CancerBot (cancerbot#5650, cancerbot PRs #6094 and #6153), where it
 is the single copy of the formula. Here ``normalize.py`` and
 ``PatientInfoAttributes`` call it; port CB changes to this module verbatim.
 
