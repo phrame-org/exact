@@ -427,7 +427,7 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     # male default agree with the dedicated criterion. Legacy CB payloads name
     # category PKs and keep their list-driven answer.
     if (not pre_existing_ids
-            and isinstance(snake_data.get('preexisting_conditions'), (list, tuple))):
+            and 'preexisting_conditions' in snake_data):
         answer = filtered.get('no_pregnancy_or_lactation_status')
         if not isinstance(answer, bool):
             answer = True if filtered.get('gender') == 'M' else None

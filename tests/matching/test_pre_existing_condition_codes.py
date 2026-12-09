@@ -344,6 +344,27 @@ def test_the_inline_lane_carries_the_pregnancy_answer():
         trial, patient).attr_match_status('pre_existing_condition_categories') == 'not_matched'
 
 
+def test_the_inline_lane_answers_when_the_conditions_column_is_null():
+    """PROMOP sends a null conditions column; the key still marks a record-shaped
+    payload, and a pregnant patient must not fall back to the legacy overlap."""
+    from trials.services.patient_info.resolve import _build_in_memory
+
+    patient = _build_in_memory({
+        'disease': 'multiple myeloma',
+        'gender': 'F',
+        'preexisting_conditions': None,
+        'no_pre_existing_conditions': True,
+        'no_pregnancy_or_lactation_status': False,
+    })
+    trial = TrialFactory(
+        disease='multiple myeloma',
+        pre_existing_conditions_excluded=['pregnancyOrBreastfeeding'])
+
+    assert patient.pregnancy_answer is False
+    assert UserToTrialAttrMatcher(
+        trial, patient).attr_match_status('pre_existing_condition_categories') == 'not_matched'
+
+
 def test_a_pregnant_patient_does_not_match_an_ordinary_exclusion():
     surface = _record_surface(
         no_pregnancy_or_lactation_status=False,
