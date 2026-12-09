@@ -1994,13 +1994,15 @@ class TrialQuerySet(models.QuerySet):
         dropped_from = 0
         pregnancy_records = None
         if pregnancy_reported:
-            scope = scope.exclude(no_pregnancy_or_lactation_required=True)
             dropped_from = scope.count() if add_traces else 0
+            scope = scope.exclude(no_pregnancy_or_lactation_required=True)
             scope = scope.exclude(
                 pre_existing_conditions_excluded__contains=[PREGNANCY_CONDITION])
             if add_traces:
                 # The row reports the count right after this drop; later
-                # criteria move the final count, not this one.
+                # criteria move the final count, not this one. Both the
+                # dedicated-flag and the stored-code drops are attributed here
+                # because they happen before the per-criterion baseline.
                 pregnancy_records = scope.count()
 
         if add_traces:

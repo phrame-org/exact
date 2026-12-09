@@ -252,6 +252,9 @@ def test_the_pregnancy_drop_is_traced():
 
 
 def test_the_pregnancy_narrowing_ignores_a_malformed_trial_column():
+    """Non-regression shape guard, paired with the positive narrowing tests: an
+    object column is not an array, so `@>` cannot match it (the old code also
+    kept the row — this pins the shape, not before/after)."""
     trial = TrialFactory(
         disease='multiple myeloma',
         pre_existing_conditions_excluded={'pregnancyOrBreastfeeding': True})
@@ -303,6 +306,24 @@ def test_the_pregnancy_trace_reports_its_own_drop():
     assert traces[0]['records'] == 2
     assert traces[0]['dropped'] == 1
     assert sum(trace['dropped'] for trace in traces) == 2
+
+
+def test_the_pregnancy_trace_counts_the_dedicated_flag_drop():
+    """A `no_pregnancy_or_lactation_required=True` trial is dropped by the same
+    pre-step; the trace must attribute it, or the chain is short by one."""
+    kept = TrialFactory(disease='multiple myeloma')
+    flagged = TrialFactory(
+        disease='multiple myeloma', no_pregnancy_or_lactation_required=True)
+    surface = _record_surface(no_pregnancy_or_lactation_status=False)
+
+    rows, traces = Trial.objects.filter(
+        id__in=[kept.id, flagged.id]).filter_by_patient_info(
+            surface, add_traces=True)
+
+    assert set(rows.values_list('id', flat=True)) == {kept.id}
+    assert traces[0]['records'] == 1
+    assert traces[0]['dropped'] == 1
+    assert sum(trace['dropped'] for trace in traces) == 1
 
 
 def test_the_inline_lane_carries_the_pregnancy_answer():
