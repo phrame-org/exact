@@ -226,3 +226,51 @@ def test_status_for_a_patient_with_a_second_line_and_no_outcome():
     assert treatment_refractory_status_for(patient) is None
     patient.second_line_outcome = 'PD'
     assert treatment_refractory_status_for(patient) == 'primaryRefractory'
+
+
+# EXACT has no pre_save signal; the formula reaches a patient through the
+# normaliser and through PatientInfoAttributes.
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('outcomes, expected', [
+    (('MRD', None, None), None),
+    (('SD', 'MRD', None), None),
+    (('SD', 'PD', None), 'secondaryRefractory'),
+    # cancerbot#5650, 2026-12-08: the declared second line has no outcome.
+    (('CR', None, None), None),
+    (('PD', None, None), None),
+])
+def test_normalize_and_attributes_use_the_formula(outcomes, expected):
+    from trials.services.patient_info.normalize import normalize_patient_info
+    from trials.services.patient_info.patient_info import PatientInfo
+    from trials.services.patient_info.patient_info_attributes import PatientInfoAttributes
+
+    first, second, later = outcomes
+    pi = PatientInfo(disease='multiple myeloma', prior_therapy='Two lines',
+                     first_line_outcome=first, second_line_outcome=second, later_outcome=later,
+                     treatment_refractory_status='multiRefractory')
+    assert PatientInfoAttributes(pi).treatment_refractory_status == expected
+    normalize_patient_info(pi)
+    assert pi.treatment_refractory_status == expected
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('prior_therapy, stored_outcome, expected', [
+    ('One line', 'Minimal Residual Disease Negativity', None),
+    ('One line', 'Minimal Residual Disease (MRD) Negativity', None),
+    ('One line', 'Stable Disease', 'primaryRefractory'),
+    # cancerbot#5650: PROMOP's line count declares a second line with no outcome.
+    ('Two lines', 'Complete Response', None),
+])
+def test_promop_outcome_reaches_the_formula_as_a_code(prior_therapy, stored_outcome, expected):
+    # PROMOP stores outcome names; the adapter maps them to codes before the
+    # normaliser runs. A name that did not map would read as a response.
+    from trials.services.patient_info.promop_adapter import build_patient_info_from_promop_row
+
+    pi = build_patient_info_from_promop_row({
+        'disease': 'multiple myeloma',
+        'prior_therapy': prior_therapy,
+        'first_line_outcome': stored_outcome,
+        'treatment_refractory_status': 'Not Refractory',
+    })
+    assert pi.treatment_refractory_status == expected
