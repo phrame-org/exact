@@ -20,6 +20,7 @@ from exact_matching.omop.genomics import omop_genomics_enabled
 from exact_matching.omop.languages_verdict import language_verdict, language_verdict_sql
 from exact_matching.patient_info.configs import (
     THERAPY_LINES_ATTRS_UNDERSCORED,
+    TRIAL_ATTRS_EMPTY_LIST_MEANS_UNCONSTRAINED,
     TRIAL_ATTRS_JSON_AS_A_LIST,
     USER_TO_TRIAL_ATTRS_MAPPING,
 )
@@ -30,10 +31,13 @@ from exact_matching.utils import disease_attr_applies
 # The therapy criteria split by which matcher leg decides them. The regimen leg
 # reads the patient's raw values, so it stays decidable even when the graph
 # cannot expand them; the component and type legs do not (#5013).
-_REGIMEN_ATTRS = ('therapies_required', 'therapies_excluded')
+_REGIMEN_ATTRS = ('therapies_required', 'therapies_excluded', 'therapies_required_all')
 _COMPONENT_AND_TYPE_ATTRS = (
     'therapy_types_required', 'therapy_types_excluded',
     'therapy_components_required', 'therapy_components_excluded',
+    # cb#6084: the all-of legs are decided by the same expansion as their any-of
+    # siblings, so they belong to the same split.
+    'therapy_types_required_all', 'therapy_components_required_all',
 )
 
 
@@ -122,7 +126,7 @@ class UserToTrialAttrsMapper:
             if _not_a_fill_in(service, user_attribute_name):
                 return
 
-            if value_attribute_name in TRIAL_ATTRS_JSON_AS_A_LIST:
+            if value_attribute_name in TRIAL_ATTRS_EMPTY_LIST_MEANS_UNCONSTRAINED:
                 if getattr(trial_obj, value_attribute_name) == []:
                     return
 
@@ -149,6 +153,12 @@ class UserToTrialAttrsMapper:
             }
 
         def items(trial_attribute_name, user_attribute_name, trial_obj, cnt, trial_attr_meta):
+            # A qualitative-only renal requirement cannot be resolved by any lab,
+            # so do not advertise the editable labs as a way to change it.
+            if trial_attribute_name == 'renal_adequacy_criteria_required':
+                required = getattr(trial_obj, trial_attribute_name) or []
+                if required and all(code == 'yes' for code in required):
+                    return []
             out = []
             if "attrs_to_compute" in trial_attr_meta:
                 for val in trial_attr_meta["attrs_to_compute"]:
@@ -688,7 +698,7 @@ class UserToTrialAttrsMapper:
                 sql_query = f'(CASE WHEN {cases} THEN {then_value} END)'
 
             else:
-                if (trial_attr_meta["type"] == "bool_restriction" and is_under_user_control) or user_attr in ["plasma_cell_leukemia", "progression", "treatment_refractory_status", "stem_cell_transplant_history", "abnormal_kappa_lambda_ratio", "meets_slim", "meets_crab", "bone_only_metastasis_status", "measurable_disease_by_recist_status", "measurable_disease_imwg", "tnbc_status", "tp53_disruption", "btk_inhibitor_refractory", "bcl2_inhibitor_refractory", "measurable_disease_iwcll", "hepatomegaly", "autoimmune_cytopenias_refractory_to_steroids", "lymphadenopathy", "splenomegaly", "bone_marrow_involvement", "hepatic_adequacy_status", "haematological_adequacy_status"]:
+                if (trial_attr_meta["type"] == "bool_restriction" and is_under_user_control) or user_attr in ["plasma_cell_leukemia", "progression", "treatment_refractory_status", "stem_cell_transplant_history", "abnormal_kappa_lambda_ratio", "meets_slim", "meets_crab", "bone_only_metastasis_status", "measurable_disease_by_recist_status", "measurable_disease_imwg", "tnbc_status", "tp53_disruption", "btk_inhibitor_refractory", "bcl2_inhibitor_refractory", "measurable_disease_iwcll", "hepatomegaly", "autoimmune_cytopenias_refractory_to_steroids", "lymphadenopathy", "splenomegaly", "bone_marrow_involvement", "hepatic_adequacy_status", "haematological_adequacy_status", "relapsed_or_refractory"]:
                     sql_check = "IS NOT TRUE"
                 elif trial_attr_meta.get("false_is_not_a_restriction"):
                     sql_check = "IS NOT TRUE"
@@ -697,7 +707,7 @@ class UserToTrialAttrsMapper:
                 # elif trial_attr_meta["attr"] == "stages":
                 #     trial_attr_name = "has_stages"
                 #     sql_check = "IS FALSE"
-                elif trial_attr_name in TRIAL_ATTRS_JSON_AS_A_LIST:
+                elif trial_attr_name in TRIAL_ATTRS_EMPTY_LIST_MEANS_UNCONSTRAINED:
                     # A NULL jsonb column means "no list constraint", same as '[]'.
                     # `NULL = '[]'::jsonb` is NULL (not TRUE), which would wrongly
                     # fire the ELSE (potential) branch, so treat NULL as empty —
@@ -711,7 +721,7 @@ class UserToTrialAttrsMapper:
                     columns = []
                     orig_sql_check = sql_check
                     for trial_name_custom_search_attr in trial_attr_name:
-                        if trial_name_custom_search_attr in TRIAL_ATTRS_JSON_AS_A_LIST:
+                        if trial_name_custom_search_attr in TRIAL_ATTRS_EMPTY_LIST_MEANS_UNCONSTRAINED:
                             # NULL jsonb == empty list (see the scalar branch above).
                             sql_check = {'cond': ['IS NULL', "= '[]'::jsonb"], 'type': 'OR'}
                         else:

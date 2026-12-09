@@ -252,6 +252,14 @@ def _filter_therapy_lines_once(scope, _value, ctx):
     return scope
 
 
+def _filter_renal_adequacy(scope, value, ctx):
+    # Keep trials touching any satisfied OR undeterminable code; the per-trial
+    # verdict separates a match from Potential (cb#5987).
+    codes = [x.strip() for x in (value or '').split(',') if x.strip()]
+    codes.extend(sorted(ctx['patient_info_attr'].renal_adequacy_criteria_all_unknown_codes))
+    return scope.eligible_for_renal_adequacy_criteria(codes)
+
+
 def _filter_supportive_therapies(scope, _value, ctx):
     # Dedicated supportive axis (#4449) — same code extraction the matcher uses
     # (single-sourced via get_supportive_therapy_codes). Supportive codes ALSO feed
@@ -277,6 +285,8 @@ _CUSTOM_SEARCH_DISPATCH = {
     'plasma_cell_leukemia': lambda s, v, _c: s.eligible_for_plasma_cell_leukemia(v),
     'progression': lambda s, v, _c: s.eligible_for_progression(v),
     'treatment_refractory_status': lambda s, v, _c: s.eligible_for_treatment_refractory_status(v),
+    'relapsed_or_refractory': lambda s, v, _c: s.eligible_for_relapsed_or_refractory(v),
+    'renal_adequacy_criteria': _filter_renal_adequacy,
     'pre_existing_condition_categories': lambda s, v, _c: s.eligible_for_pre_existing_condition(v),
     'stem_cell_transplant_history': lambda s, v, _c: s.eligible_for_stem_cell_transplant_history(v),
     'day_since_stem_cell_transplant': lambda s, v, _c: s.filter(
@@ -1376,6 +1386,14 @@ class TrialQuerySet(models.QuerySet):
 
         return self
 
+    def eligible_for_relapsed_or_refractory(self, relapsed_or_refractory):
+        # A positive answer satisfies every trial; only a confirmed negative
+        # drops a trial that requires relapsed or refractory disease. Unknown
+        # (None) keeps the trial in scope, matching the potential verdict.
+        if relapsed_or_refractory is False:
+            return self.exclude(relapsed_or_refractory_required=True)
+        return self
+
     def eligible_for_treatment_refractory_status(self, treatment_refractory_status):
         if treatment_refractory_status is None or str(treatment_refractory_status) == '':
             return self
@@ -1402,7 +1420,32 @@ class TrialQuerySet(models.QuerySet):
             Q(**{f'{required_attr_name}__has_any_keys': values}) | Q(**{f'{required_attr_name}__exact': []})
         )
 
-    def eligible_for_required_and_excluded_lists(self, values: list[str], required_attr_name: str, excluded_attr_name: str) -> models.QuerySet:
+    def eligible_for_renal_adequacy_criteria(self, values: list[str]) -> models.QuerySet:
+        """Trials whose renal OR list overlaps `values`, or carries no list.
+
+        `values` is the patient's satisfied codes plus every code they cannot
+        determine. Any overlap keeps the trial in scope; the per-trial matcher
+        then separates satisfied from Potential. A NULL or ``[]`` list means
+        "no grouped renal requirement". Unlike ``eligible_for_required_lists``
+        this must not treat an empty patient set as "no filter": a patient with
+        usable labs who satisfies nothing is a definite failure for those codes
+        and must not keep trial constraints (cb#5987).
+        """
+        if values is None:
+            return self
+
+        values = [str(x).strip() for x in values if str(x).strip()]
+        no_constraint = (
+            Q(renal_adequacy_criteria_required__exact=[])
+            | Q(renal_adequacy_criteria_required__isnull=True)
+        )
+        if not values:
+            return self.filter(no_constraint)
+        return self.filter(
+            Q(renal_adequacy_criteria_required__has_any_keys=values) | no_constraint
+        )
+
+    def eligible_for_required_and_excluded_lists(self, values: list[str], required_attr_name: str, excluded_attr_name: str, required_all_attr_name: str | None = None) -> models.QuerySet:
         if values is None or values == []:
             return self
 
@@ -1415,12 +1458,39 @@ class TrialQuerySet(models.QuerySet):
         # NULL `*_required` column dropped the trial from the list while the matcher
         # called the same patient eligible. Verified with the comparator before
         # fixing: sql=not_eligible, matcher=eligible.
-        return self.filter(
+        scope = self.filter(
             Q(**{f'{required_attr_name}__has_any_keys': values})
             | Q(**{f'{required_attr_name}__exact': []})
             | Q(**{f'{required_attr_name}__isnull': True})
         ).exclude(
             Q(**{f'{excluded_attr_name}__has_any_keys': values})
+        )
+        if required_all_attr_name:
+            # cb#6084: every code in the trial's "all of" list must be present in
+            # the patient's set (`column <@ patient_values`). The all-of columns
+            # have no OMOP projection yet, so the OMOP therapy lane must not
+            # compare legacy codes with concept_ids; it skips the leg instead.
+            if not omop_therapy_enabled():
+                scope = scope.eligible_for_all_of_lists(values, required_all_attr_name)
+        return scope
+
+    def eligible_for_all_of_lists(self, values: list[str] | None, required_all_attr_name: str) -> models.QuerySet:
+        """Keep trials whose "all of" list is fully inside the patient's set.
+
+        Unlike the any-of helper this is meaningful for an empty patient set: a
+        leg that resolved to `[]` is a definite miss for every non-empty all-of
+        requirement, not "no filter" (cb#6084, the exact#392 divergence).
+        `None` means the leg could not be resolved at all and is skipped, the
+        same unknown the matcher reports. NULL and [] on the trial are still "no
+        constraint".
+        """
+        if values is None:
+            return self
+
+        values = [str(x).strip() for x in values]
+        return self.filter(
+            Q(**{f'{required_all_attr_name}__contained_by': values})
+            | Q(**{f'{required_all_attr_name}__isnull': True})
         )
 
     def eligible_for_therapy_related_things_from_lines(self, therapy_codes: list[str], has_no_prior_therapy=False, patient_component_ids: list[str] | None = None, patient_class_ids: list[str] | None = None) -> models.QuerySet:
@@ -1432,11 +1502,22 @@ class TrialQuerySet(models.QuerySet):
             def no_requirement(column):
                 return Q(**{f'{column}__exact': []}) | Q(**{f'{column}__isnull': True})
 
-            return self.filter(
+            requirements = (
                 no_requirement(THERAPY_MATCH_PROFILE.therapies_required)
                 & no_requirement(THERAPY_MATCH_PROFILE.therapy_components_required)
                 & no_requirement(THERAPY_MATCH_PROFILE.therapy_types_required)
             )
+            # cb#6084: a treatment-naive patient cannot satisfy an "all of"
+            # requirement either. The all-of columns have no OMOP projection, so
+            # the OMOP lane keeps the pre-#6084 reading.
+            if not omop_therapy_enabled():
+                requirements = (
+                    requirements
+                    & no_requirement(THERAPY_MATCH_PROFILE.therapies_required_all)
+                    & no_requirement(THERAPY_MATCH_PROFILE.therapy_components_required_all)
+                    & no_requirement(THERAPY_MATCH_PROFILE.therapy_types_required_all)
+                )
+            return self.filter(requirements)
 
         # The regimen (from-lines) filter needs therapy_codes, but OMOP component-only
         # patients (#224) have none while still carrying consumer-supplied components /
@@ -1448,6 +1529,15 @@ class TrialQuerySet(models.QuerySet):
         # early return here let those trials into the list as `eligible` while the
         # detail called them `not_eligible`. Legacy keeps the early return: there the
         # generic helper fail-opens on empty values, so there is nothing to apply.
+        # Normalize once: the graph looks codes up in the catalog and the
+        # matcher/display strip before deriving. Without this, a legacy
+        # `' vrd '` skipped the class/component filter here while the verdict
+        # applied it (cb#6105 review). Keep empty strings: dropping them turns a
+        # blank-only history into "no filter" and re-opens the regimen
+        # divergence the matcher does not have.
+        if therapy_codes:
+            therapy_codes = [str(x).strip() for x in therapy_codes]
+
         scope = self
         if therapy_codes:
             scope = self.eligible_for_therapy_from_lines(therapy_codes)
@@ -1468,6 +1558,11 @@ class TrialQuerySet(models.QuerySet):
 
         if component_codes:
             scope = scope.eligible_for_therapy_components(component_codes)
+        elif component_codes == [] and not omop_therapy_enabled():
+            # cb#6084: a resolved, empty component set is a definite miss for a
+            # non-empty all-of requirement, not "no filter".
+            scope = scope.eligible_for_all_of_lists(
+                component_codes, THERAPY_MATCH_PROFILE.therapy_components_required_all)
         if omop_therapy_types_enabled():
             # FAIL-CLOSED (#285): unknown (None) or known-empty ([]) patient class ids
             # must NOT fail-open — keep only trials that require no types. The generic
@@ -1475,27 +1570,33 @@ class TrialQuerySet(models.QuerySet):
             scope = scope.eligible_for_omop_therapy_types(therapy_types)
         elif therapy_types:
             scope = scope.eligible_for_therapy_types(therapy_types)
+        elif therapy_types == [] and not omop_therapy_enabled():
+            scope = scope.eligible_for_all_of_lists(
+                therapy_types, THERAPY_MATCH_PROFILE.therapy_types_required_all)
         return scope
 
     def eligible_for_therapy_from_lines(self, therapy_codes: list[str]) -> models.QuerySet:
         return self.eligible_for_required_and_excluded_lists(
             values=therapy_codes,
             required_attr_name=THERAPY_MATCH_PROFILE.therapies_required,
-            excluded_attr_name=THERAPY_MATCH_PROFILE.therapies_excluded
+            excluded_attr_name=THERAPY_MATCH_PROFILE.therapies_excluded,
+            required_all_attr_name=THERAPY_MATCH_PROFILE.therapies_required_all,
         )
 
     def eligible_for_therapy_components(self, therapy_component_codes: list[str]) -> models.QuerySet:
         return self.eligible_for_required_and_excluded_lists(
             values=therapy_component_codes,
             required_attr_name=THERAPY_MATCH_PROFILE.therapy_components_required,
-            excluded_attr_name=THERAPY_MATCH_PROFILE.therapy_components_excluded
+            excluded_attr_name=THERAPY_MATCH_PROFILE.therapy_components_excluded,
+            required_all_attr_name=THERAPY_MATCH_PROFILE.therapy_components_required_all,
         )
 
     def eligible_for_therapy_types(self, therapy_type_codes: list[str]) -> models.QuerySet:
         return self.eligible_for_required_and_excluded_lists(
             values=therapy_type_codes,
             required_attr_name=THERAPY_MATCH_PROFILE.therapy_types_required,
-            excluded_attr_name=THERAPY_MATCH_PROFILE.therapy_types_excluded
+            excluded_attr_name=THERAPY_MATCH_PROFILE.therapy_types_excluded,
+            required_all_attr_name=THERAPY_MATCH_PROFILE.therapy_types_required_all,
         )
 
     def eligible_for_omop_therapy_types(self, type_values) -> models.QuerySet:

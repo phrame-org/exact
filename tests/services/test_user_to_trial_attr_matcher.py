@@ -176,19 +176,25 @@ class TestUserToTrialAttrMatcher:
         assert UserToTrialAttrMatcher(trial1, patient_info).therapy_related_things_match_status() == {
             'therapiesRequired': {'status': 'not_matched', 'values': []},
             'therapiesExcluded': {'status': 'matched', 'values': []},
+            'therapiesRequiredAll': {'status': 'matched', 'values': []},
             'therapyTypesRequired': {'status': 'matched', 'values': []},
             'therapyTypesExcluded': {'status': 'matched', 'values': []},
+            'therapyTypesRequiredAll': {'status': 'matched', 'values': []},
             'therapyComponentsRequired': {'status': 'matched', 'values': []},
-            'therapyComponentsExcluded': {'status': 'matched', 'values': []}
+            'therapyComponentsExcluded': {'status': 'matched', 'values': []},
+            'therapyComponentsRequiredAll': {'status': 'matched', 'values': []},
         }
 
         assert UserToTrialAttrMatcher(trial2, patient_info).therapy_related_things_match_status() == {
             'therapiesRequired': {'status': 'matched', 'values': []},
             'therapiesExcluded': {'status': 'matched', 'values': []},
+            'therapiesRequiredAll': {'status': 'matched', 'values': []},
             'therapyTypesRequired': {'status': 'matched', 'values': []},
             'therapyTypesExcluded': {'status': 'matched', 'values': []},
+            'therapyTypesRequiredAll': {'status': 'matched', 'values': []},
             'therapyComponentsRequired': {'status': 'matched', 'values': []},
-            'therapyComponentsExcluded': {'status': 'matched', 'values': []}
+            'therapyComponentsExcluded': {'status': 'matched', 'values': []},
+            'therapyComponentsRequiredAll': {'status': 'matched', 'values': []},
         }
 
         patient_info.prior_therapy = 'One line'
@@ -197,19 +203,25 @@ class TestUserToTrialAttrMatcher:
         assert UserToTrialAttrMatcher(trial1, patient_info).therapy_related_things_match_status() == {
             'therapiesRequired': {'status': 'not_matched', 'values': ['Dara-VRd']},
             'therapiesExcluded': {'status': 'matched', 'values': ['Dara-VRd']},
+            'therapiesRequiredAll': {'status': 'matched', 'values': ['Dara-VRd']},
             'therapyTypesRequired': {'status': 'matched', 'values': ['Corticosteroid', 'Immunomodulatory Drug (IMiD)', 'Monoclonal Antibody (Anti-CD38)', 'Proteasome Inhibitor', 'Treatment for High-Risk Smoldering Multiple Myeloma']},
             'therapyTypesExcluded': {'status': 'matched', 'values': ['Corticosteroid', 'Immunomodulatory Drug (IMiD)', 'Monoclonal Antibody (Anti-CD38)', 'Proteasome Inhibitor', 'Treatment for High-Risk Smoldering Multiple Myeloma']},
+            'therapyTypesRequiredAll': {'status': 'matched', 'values': ['Corticosteroid', 'Immunomodulatory Drug (IMiD)', 'Monoclonal Antibody (Anti-CD38)', 'Proteasome Inhibitor', 'Treatment for High-Risk Smoldering Multiple Myeloma']},
             'therapyComponentsRequired': {'status': 'matched', 'values': ['Bortezomib', 'Daratumumab', 'Dexamethasone', 'Lenalidomide']},
-            'therapyComponentsExcluded': {'status': 'matched', 'values': ['Bortezomib', 'Daratumumab', 'Dexamethasone', 'Lenalidomide']}
+            'therapyComponentsExcluded': {'status': 'matched', 'values': ['Bortezomib', 'Daratumumab', 'Dexamethasone', 'Lenalidomide']},
+            'therapyComponentsRequiredAll': {'status': 'matched', 'values': ['Bortezomib', 'Daratumumab', 'Dexamethasone', 'Lenalidomide']},
         }
 
         assert UserToTrialAttrMatcher(trial2, patient_info).therapy_related_things_match_status() == {
             'therapiesRequired': {'status': 'matched', 'values': ['Dara-VRd']},
             'therapiesExcluded': {'status': 'matched', 'values': ['Dara-VRd']},
+            'therapiesRequiredAll': {'status': 'matched', 'values': ['Dara-VRd']},
             'therapyTypesRequired': {'status': 'matched', 'values': ['Corticosteroid', 'Immunomodulatory Drug (IMiD)', 'Monoclonal Antibody (Anti-CD38)', 'Proteasome Inhibitor', 'Treatment for High-Risk Smoldering Multiple Myeloma']},
             'therapyTypesExcluded': {'status': 'matched', 'values': ['Corticosteroid', 'Immunomodulatory Drug (IMiD)', 'Monoclonal Antibody (Anti-CD38)', 'Proteasome Inhibitor', 'Treatment for High-Risk Smoldering Multiple Myeloma']},
+            'therapyTypesRequiredAll': {'status': 'matched', 'values': ['Corticosteroid', 'Immunomodulatory Drug (IMiD)', 'Monoclonal Antibody (Anti-CD38)', 'Proteasome Inhibitor', 'Treatment for High-Risk Smoldering Multiple Myeloma']},
             'therapyComponentsRequired': {'status': 'matched', 'values': ['Bortezomib', 'Daratumumab', 'Dexamethasone', 'Lenalidomide']},
-            'therapyComponentsExcluded': {'status': 'matched', 'values': ['Bortezomib', 'Daratumumab', 'Dexamethasone', 'Lenalidomide']}
+            'therapyComponentsExcluded': {'status': 'matched', 'values': ['Bortezomib', 'Daratumumab', 'Dexamethasone', 'Lenalidomide']},
+            'therapyComponentsRequiredAll': {'status': 'matched', 'values': ['Bortezomib', 'Daratumumab', 'Dexamethasone', 'Lenalidomide']},
         }
 
         patient_info.first_line_therapy = 'vrd'
@@ -217,19 +229,25 @@ class TestUserToTrialAttrMatcher:
         assert UserToTrialAttrMatcher(trial1, patient_info).therapy_related_things_match_status() == {
             'therapiesRequired': {'status': 'matched', 'values': ['**VRd**']},
             'therapiesExcluded': {'status': 'matched', 'values': ['VRd']},
+            'therapiesRequiredAll': {'status': 'matched', 'values': ['VRd']},
             'therapyTypesRequired': {'status': 'matched', 'values': ['Corticosteroid', 'Immunomodulatory Drug (IMiD)', 'Proteasome Inhibitor', 'Treatment for High-Risk Smoldering Multiple Myeloma']},
             'therapyTypesExcluded': {'status': 'matched', 'values': ['Corticosteroid', 'Immunomodulatory Drug (IMiD)', 'Proteasome Inhibitor', 'Treatment for High-Risk Smoldering Multiple Myeloma']},
+            'therapyTypesRequiredAll': {'status': 'matched', 'values': ['Corticosteroid', 'Immunomodulatory Drug (IMiD)', 'Proteasome Inhibitor', 'Treatment for High-Risk Smoldering Multiple Myeloma']},
             'therapyComponentsRequired': {'status': 'matched', 'values': ['Bortezomib', 'Dexamethasone', 'Lenalidomide']},
-            'therapyComponentsExcluded': {'status': 'matched', 'values': ['Bortezomib', 'Dexamethasone', 'Lenalidomide']}
+            'therapyComponentsExcluded': {'status': 'matched', 'values': ['Bortezomib', 'Dexamethasone', 'Lenalidomide']},
+            'therapyComponentsRequiredAll': {'status': 'matched', 'values': ['Bortezomib', 'Dexamethasone', 'Lenalidomide']},
         }
 
         assert UserToTrialAttrMatcher(trial2, patient_info).therapy_related_things_match_status() == {
             'therapiesRequired': {'status': 'matched', 'values': ['VRd']},
             'therapiesExcluded': {'status': 'not_matched', 'values': ['**VRd**']},
+            'therapiesRequiredAll': {'status': 'matched', 'values': ['VRd']},
             'therapyTypesRequired': {'status': 'matched', 'values': ['Corticosteroid', 'Immunomodulatory Drug (IMiD)', 'Proteasome Inhibitor', 'Treatment for High-Risk Smoldering Multiple Myeloma']},
             'therapyTypesExcluded': {'status': 'matched', 'values': ['Corticosteroid', 'Immunomodulatory Drug (IMiD)', 'Proteasome Inhibitor', 'Treatment for High-Risk Smoldering Multiple Myeloma']},
+            'therapyTypesRequiredAll': {'status': 'matched', 'values': ['Corticosteroid', 'Immunomodulatory Drug (IMiD)', 'Proteasome Inhibitor', 'Treatment for High-Risk Smoldering Multiple Myeloma']},
             'therapyComponentsRequired': {'status': 'matched', 'values': ['Bortezomib', 'Dexamethasone', 'Lenalidomide']},
-            'therapyComponentsExcluded': {'status': 'matched', 'values': ['Bortezomib', 'Dexamethasone', 'Lenalidomide']}
+            'therapyComponentsExcluded': {'status': 'matched', 'values': ['Bortezomib', 'Dexamethasone', 'Lenalidomide']},
+            'therapyComponentsRequiredAll': {'status': 'matched', 'values': ['Bortezomib', 'Dexamethasone', 'Lenalidomide']},
         }
 
     @pytest.mark.django_db

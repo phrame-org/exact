@@ -366,6 +366,14 @@ class PatientInfo:
         return self.attributes_service.myeloma_related_disorders
 
     @property
+    def renal_adequacy_criteria(self):
+        return self.attributes_service.renal_adequacy_criteria
+
+    @property
+    def relapsed_or_refractory(self):
+        return self.attributes_service.relapsed_or_refractory
+
+    @property
     def abnormal_kappa_lambda_ratio(self):
         return self.attributes_service.abnormal_kappa_lambda_ratio
 
