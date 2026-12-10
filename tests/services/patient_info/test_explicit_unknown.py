@@ -1,7 +1,8 @@
 """An explicit `null` must not come back as a confirmed negative (#502).
 
-Five derivations end in a terminal `return False` meaning "I could not work it
-out". `False` is an ASSERTION to the matcher: it reaches `not_matched`,
+The derivations in `EXPLICIT_UNKNOWN_FIELDS` (three since cb#5986 removed the
+two adequacy answers) end in a terminal `return False` meaning "I could not
+work it out". `False` is an ASSERTION to the matcher: it reaches `not_matched`,
 `match_score_and_status()` short-circuits the trial to `not_eligible`, and the
 SQL prefilter removes it. So a caller saying "we do not know" silently DELETED
 trials from the patient's results — the same defect #488 fixed for
@@ -14,6 +15,7 @@ from trials.services.patient_info.patient_info import PatientInfo
 from trials.services.patient_info.configs import USER_TO_TRIAL_ATTRS_MAPPING
 from trials.services.patient_info.patient_info_attributes import (
     EXPLICIT_UNKNOWN_FIELDS,
+    PatientInfoAttributes,
     explicitly_unknown,
 )
 from trials.services.patient_info.resolve import _build_in_memory
@@ -22,10 +24,8 @@ from tests.factories import TrialFactory
 
 pytestmark = pytest.mark.django_db
 
-FIVE = [
+THREE = [
     ('renal_adequacy_status', {'disease': 'multiple myeloma'}),
-    ('hepatic_adequacy_status', {'disease': 'multiple myeloma'}),
-    ('haematological_adequacy_status', {'disease': 'multiple myeloma'}),
     ('tnbc_status', {'disease': 'breast cancer'}),
     ('metastatic_status', {'disease': 'breast cancer'}),
 ]
@@ -49,7 +49,7 @@ def test_a_blank_input_is_missing_input_not_a_negative_one(field, inputs, blank)
     assert getattr(pi, field) is None
 
 
-@pytest.mark.parametrize('field,base', FIVE)
+@pytest.mark.parametrize('field,base', THREE)
 def test_an_explicit_null_is_unknown_not_a_negative(field, base):
     pi = _build_in_memory(dict(base, **{field: None}))
 
@@ -58,7 +58,7 @@ def test_an_explicit_null_is_unknown_not_a_negative(field, base):
     )
 
 
-@pytest.mark.parametrize('field,base', FIVE)
+@pytest.mark.parametrize('field,base', THREE)
 def test_an_absent_key_keeps_the_legacy_false(field, base):
     """Deliberately unchanged.
 
@@ -126,65 +126,40 @@ class TestAnExplicitNullDoesNotRetractAnAnswer:
 
 
 class TestWhatTheMatcherDoesWithIt:
-    """The derivation change alone is not the fix, measured.
+    """The derivation change alone is not the only half, measured.
 
-    `_match_type_bool_restriction` opened with `value = False if ctx.value is
-    None else ctx.value`, so a None was collapsed straight back before any
-    decision. On the base branch an explicit null reached `not_matched` and the
-    trial was deleted; with only the derivation fixed it reached `not_matched`
-    while SURVIVING the prefilter — a trial in the results labelled "not
-    eligible". The two halves are one fix.
+    An explicit null must not be collapsed back to False before the matcher
+    decides, or the trial reaches `not_matched` while still surviving the
+    prefilter (`tnbc_status` is the mapping attribute that still shows it).
     """
 
-    def _trial(self):
-        return TrialFactory(disease='multiple myeloma', renal_adequacy_required=True)
-
     def test_an_explicit_unknown_leaves_the_trial_a_candidate(self):
-        trial = self._trial()
-        pi = _build_in_memory({'disease': 'multiple myeloma', 'patient_age': 40,
-                               'renal_adequacy_status': None})
-        m = UserToTrialAttrMatcher(trial, pi)
+        trial = TrialFactory(disease='breast cancer', tnbc_status=True)
+        pi = _build_in_memory({'disease': 'breast cancer', 'patient_age': 40,
+                               'tnbc_status': None})
+        matcher = UserToTrialAttrMatcher(trial, pi)
 
-        assert m.attr_match_status('renal_adequacy_status') == 'unknown'
-        assert m.match_score_and_status()[1] == 'potential'
-        assert Trial.objects.filter_by_patient_info(pi)[0].filter(pk=trial.pk).exists(), (
-            'the trial was deleted from the results by an explicit "unknown"'
-        )
-
-    def test_a_patient_who_never_said_anything_is_untouched(self):
-        trial = self._trial()
-        pi = _build_in_memory({'disease': 'multiple myeloma', 'patient_age': 40})
-        m = UserToTrialAttrMatcher(trial, pi)
-
-        assert m.attr_match_status('renal_adequacy_status') == 'not_matched'
-        assert m.match_score_and_status()[1] == 'not_eligible'
-
-    def test_a_trial_that_asks_nothing_is_not_demoted(self):
-        """The gate is the TRIAL as well as the patient.
-
-        Where the trial carries no requirement the attribute is irrelevant to
-        it, and the legacy path lands on `matched`. Returning "unknown" there
-        would cost score on every trial that never asked about the field.
-        """
-        trial = TrialFactory(disease='multiple myeloma', renal_adequacy_required=False)
-        pi = _build_in_memory({'disease': 'multiple myeloma', 'patient_age': 40,
-                               'renal_adequacy_status': None})
-
-        assert UserToTrialAttrMatcher(trial, pi).attr_match_status(
-            'renal_adequacy_status') == 'matched'
+        assert matcher.attr_match_status('tnbc_status') == 'unknown'
+        assert matcher.match_score_and_status()[1] == 'potential'
+        assert Trial.objects.filter_by_patient_info(pi)[0].filter(pk=trial.pk).exists()
 
     def test_an_attribute_that_is_simply_none_is_untouched(self):
-        """The gate is provenance, not the value.
+        """The seam does not WIDEN the set of attributes it governs.
 
         `meets_crab` is None for any myeloma patient who supplied none of its
-        inputs. Reading a bare None as unknown would change matching for twelve
-        such attributes at once, for every patient — so it must not.
+        inputs. #4832 already makes a blank bool_restriction `unknown` for every
+        one of them — a deliberate, measured reconcile against the SQL path (see
+        `tests/matching/test_meets_crab_blank_divergence.py`). What #502 must not
+        do is make `explicitly_unknown` itself fire for these twelve, because the
+        derivations then owe them the legacy `False`.
+
+        So the assertion is on the seam, not on the matcher verdict.
         """
         trial = TrialFactory(disease='multiple myeloma', meets_crab=True)
         pi = _build_in_memory({'disease': 'multiple myeloma', 'patient_age': 40})
 
         assert pi.meets_crab is None
-        assert UserToTrialAttrMatcher(trial, pi).attr_match_status('meets_crab') != 'unknown'
+        assert explicitly_unknown(pi, 'meets_crab') is False
 
 
 def test_a_record_that_never_came_from_a_payload_has_no_provenance():
@@ -196,12 +171,13 @@ def test_a_record_that_never_came_from_a_payload_has_no_provenance():
     pi = PatientInfo(disease='multiple myeloma', renal_adequacy_status=None)
 
     assert not hasattr(pi, '_provided_fields')
-    assert UserToTrialAttrMatcher(
-        TrialFactory(disease='multiple myeloma', renal_adequacy_required=True), pi
-    ).attr_match_status('renal_adequacy_status') == 'not_matched'
+    # The seam must not fire, so the DERIVATION owes this field the legacy
+    # False (a bare None here is EXACT's own un-derivable answer, not the
+    # caller saying "we do not know").
+    assert PatientInfoAttributes(pi).renal_adequacy_status is False
 
 
-class TestTheSeamStaysOnTheFiveFields:
+class TestTheSeamStaysOnTheThreeFields:
     """`_provided_fields` names EVERY key the caller sent, and the matcher's two
     `bool_restriction` handlers see all 36 attributes of that type.
 
@@ -222,7 +198,7 @@ class TestTheSeamStaysOnTheFiveFields:
     # today, which is exactly why they are the ones at risk: the round trip
     # names them all, and without the gate the seam would fire for every one.
     #
-    # The other non-five `bool_restriction` attributes (`no_hiv_status`,
+    # The other non-seam `bool_restriction` attributes (`no_hiv_status`,
     # `no_active_infection_status`, ...) default to True, so naming them null
     # already moves them from `matched` to `not_matched` — measured identically
     # on the base branch, so it is not this change's doing and not asserted here.
@@ -253,7 +229,7 @@ class TestTheSeamStaysOnTheFiveFields:
         named = UserToTrialAttrMatcher(trial, _build_in_memory(dict(base, **{field: None})))
 
         assert named.attr_match_status(field) == lean.attr_match_status(field), (
-            f'naming {field} as null moved it; the seam escaped the five fields'
+            f'naming {field} as null moved it; the seam escaped its three fields'
         )
         assert named.match_score_and_status() == lean.match_score_and_status()
 
@@ -261,9 +237,15 @@ class TestTheSeamStaysOnTheFiveFields:
         """The round trip itself, which is how a real client reaches this.
 
         `PatientInfoSerializer` emits `vars(instance)`, so a client that reads a
-        record and posts it back NAMES every attribute. Measured without the
-        gate: 11 of these move from `matched` to `unknown`, `meets_crab` among
-        them — a trial the patient was excluded from turns into a candidate.
+        record and posts it back NAMES every attribute. The round trip must not
+        change the verdict — that is the property worth pinning, and it holds
+        under #4832 because `meets_crab` is blank either way.
+
+        #502's original version of this test asserted `== 'not_matched'`, which
+        was the pre-#4832 answer. #4832 moved it to 'unknown' for EVERY blank
+        bool_restriction (measured: SQL/matcher divergences 224 -> 111 on 3114 MM
+        trials), so the assertion pins the round-trip EQUALITY instead, which is
+        what the test is actually for and is invariant to the blank policy.
         """
         trial = TrialFactory(disease='multiple myeloma', meets_crab=True)
         base = {'disease': 'multiple myeloma', 'patient_age': 40}
@@ -271,12 +253,19 @@ class TestTheSeamStaysOnTheFiveFields:
         lean = _build_in_memory(dict(base))
         echoed = _build_in_memory(dict(base, **{f: None for f in self.ALREADY_NONE}))
 
-        assert UserToTrialAttrMatcher(trial, echoed).attr_match_status('meets_crab') == 'not_matched'
+        # The echo names all twelve; the seam still must not fire for any of them.
+        for field in self.ALREADY_NONE:
+            assert explicitly_unknown(echoed, field) is False, (
+                f'naming {field} as null was read as a caller assertion'
+            )
+        assert (UserToTrialAttrMatcher(trial, echoed).attr_match_status('meets_crab')
+                == UserToTrialAttrMatcher(trial, lean).attr_match_status('meets_crab'))
         assert (UserToTrialAttrMatcher(trial, echoed).match_score_and_status()
                 == UserToTrialAttrMatcher(trial, lean).match_score_and_status())
 
-    def test_the_five_are_exactly_what_the_seam_covers(self):
+    def test_the_three_are_exactly_what_the_seam_covers(self):
+        # Hepatic/haematological adequacy left this set in cb#5986: they are
+        # qualitative record answers, not derivations that can fail.
         assert EXPLICIT_UNKNOWN_FIELDS == {
-            'renal_adequacy_status', 'hepatic_adequacy_status',
-            'haematological_adequacy_status', 'tnbc_status', 'metastatic_status',
+            'renal_adequacy_status', 'tnbc_status', 'metastatic_status',
         }
