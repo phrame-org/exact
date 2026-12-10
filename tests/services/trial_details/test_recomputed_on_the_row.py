@@ -20,6 +20,7 @@ from trials.services.trial_details.trial_attributes import TrialAttributes
 #: falls off a row LATER fails instead of quietly joining this list.
 NOT_ON_A_ROW = {
     'metastatic_status': 'not in USER_TO_TRIAL_ATTRS_MAPPING',
+    'renal_adequacy_status': 'retired from matching by cb#5987 (OR list); no row',
 }
 
 

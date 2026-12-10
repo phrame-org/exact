@@ -618,6 +618,16 @@ class Trial(TimeStampMixin):
     # Comorbidities
     pre_existing_conditions_excluded = models.JSONField(blank=True, null=True, default=list)
     no_active_infection_required = models.BooleanField(blank=True, null=True, db_index=True)
+    # #5540 mirror of CB's negated MM eligibility columns; EXACT only reads them.
+    no_stevens_johnson_required = models.BooleanField(
+        blank=True, null=True, db_index=True,
+        help_text="Is it required that the patient has never been diagnosed with Stevens-Johnson syndrome?")
+    no_cns_involvement_required = models.BooleanField(
+        blank=True, null=True, db_index=True,
+        help_text="Is it required that the patient has no known CNS involvement by multiple myeloma?")
+    no_untreated_spinal_cord_compression_required = models.BooleanField(
+        blank=True, null=True, db_index=True,
+        help_text="Is it required that the patient has no untreated spinal cord compression?")
     no_concomitant_illness_required = models.BooleanField(blank=True, null=True, db_index=True)
 
     # Genetic Markers and Transplants
