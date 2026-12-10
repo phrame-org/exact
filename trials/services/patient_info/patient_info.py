@@ -211,6 +211,9 @@ _FIELDS = [
     _f(BooleanField, 'no_hepatitis_b_status'),
     _f(BooleanField, 'no_hepatitis_c_status'),
     _f(BooleanField, 'no_active_infection_status', default=True),
+    _f(BooleanField, 'no_stevens_johnson_status', default=True),
+    _f(BooleanField, 'no_cns_involvement_status', default=True),
+    _f(BooleanField, 'no_untreated_spinal_cord_compression_status', default=True),
     _f(TextField, 'concomitant_medications'),
     _f(DateField, 'concomitant_medication_date'),
     # Breast Cancer

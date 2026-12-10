@@ -126,52 +126,22 @@ class TestAnExplicitNullDoesNotRetractAnAnswer:
 
 
 class TestWhatTheMatcherDoesWithIt:
-    """The derivation change alone is not the fix, measured.
+    """The derivation change alone is not the only half, measured.
 
-    `_match_type_bool_restriction` opened with `value = False if ctx.value is
-    None else ctx.value`, so a None was collapsed straight back before any
-    decision. On the base branch an explicit null reached `not_matched` and the
-    trial was deleted; with only the derivation fixed it reached `not_matched`
-    while SURVIVING the prefilter — a trial in the results labelled "not
-    eligible". The two halves are one fix.
+    An explicit null must not be collapsed back to False before the matcher
+    decides, or the trial reaches `not_matched` while still surviving the
+    prefilter (`tnbc_status` is the mapping attribute that still shows it).
     """
 
-    def _trial(self):
-        return TrialFactory(disease='multiple myeloma', renal_adequacy_required=True)
-
     def test_an_explicit_unknown_leaves_the_trial_a_candidate(self):
-        trial = self._trial()
-        pi = _build_in_memory({'disease': 'multiple myeloma', 'patient_age': 40,
-                               'renal_adequacy_status': None})
-        m = UserToTrialAttrMatcher(trial, pi)
+        trial = TrialFactory(disease='breast cancer', tnbc_status=True)
+        pi = _build_in_memory({'disease': 'breast cancer', 'patient_age': 40,
+                               'tnbc_status': None})
+        matcher = UserToTrialAttrMatcher(trial, pi)
 
-        assert m.attr_match_status('renal_adequacy_status') == 'unknown'
-        assert m.match_score_and_status()[1] == 'potential'
-        assert Trial.objects.filter_by_patient_info(pi)[0].filter(pk=trial.pk).exists(), (
-            'the trial was deleted from the results by an explicit "unknown"'
-        )
-
-    def test_a_patient_who_never_said_anything_is_untouched(self):
-        trial = self._trial()
-        pi = _build_in_memory({'disease': 'multiple myeloma', 'patient_age': 40})
-        m = UserToTrialAttrMatcher(trial, pi)
-
-        assert m.attr_match_status('renal_adequacy_status') == 'not_matched'
-        assert m.match_score_and_status()[1] == 'not_eligible'
-
-    def test_a_trial_that_asks_nothing_is_not_demoted(self):
-        """The gate is the TRIAL as well as the patient.
-
-        Where the trial carries no requirement the attribute is irrelevant to
-        it, and the legacy path lands on `matched`. Returning "unknown" there
-        would cost score on every trial that never asked about the field.
-        """
-        trial = TrialFactory(disease='multiple myeloma', renal_adequacy_required=False)
-        pi = _build_in_memory({'disease': 'multiple myeloma', 'patient_age': 40,
-                               'renal_adequacy_status': None})
-
-        assert UserToTrialAttrMatcher(trial, pi).attr_match_status(
-            'renal_adequacy_status') == 'matched'
+        assert matcher.attr_match_status('tnbc_status') == 'unknown'
+        assert matcher.match_score_and_status()[1] == 'potential'
+        assert Trial.objects.filter_by_patient_info(pi)[0].filter(pk=trial.pk).exists()
 
     def test_an_attribute_that_is_simply_none_is_untouched(self):
         """The seam does not WIDEN the set of attributes it governs.
@@ -205,13 +175,6 @@ def test_a_record_that_never_came_from_a_payload_has_no_provenance():
     # False (a bare None here is EXACT's own un-derivable answer, not the
     # caller saying "we do not know").
     assert PatientInfoAttributes(pi).renal_adequacy_status is False
-    # The matcher then answers `unknown` for a blank value against a trial that
-    # requires it — #4832, for every bool_restriction. That verdict is the blank
-    # rule's, not the seam's; it is asserted here only to pin the pairing, and
-    # the seam's own narrower claim is the two lines above.
-    assert UserToTrialAttrMatcher(
-        TrialFactory(disease='multiple myeloma', renal_adequacy_required=True), pi
-    ).attr_match_status('renal_adequacy_status') == 'unknown'
 
 
 class TestTheSeamStaysOnTheThreeFields:

@@ -225,6 +225,17 @@ These already differ from CB on purpose. Leave them; do not try to re-sync them 
   `patient_info` signature is CB's own, not an EXACT change.
 Maintain an up-to-date inventory of these so agents can tell *intended* divergence from *drift*.
 
+- **Renal criteria presentation name (cb#5987/#6132).** EXACT exposes the
+  criteria column as `renalAdequacyCriteriaRequired`; CB aliases the same column
+  to `renalAdequacyRequired` and uses that name to replace its retired Boolean
+  row. The matching attribute is `renal_adequacy_criteria` in both; only the
+  Trial Details key differs on purpose.
+- **Disease applicability is patient-side in EXACT, trial-side in CB.** The
+  mapper gates `disease` entries on the patient's code; CB's host matcher gates
+  on the trial's. Pre-existing for every disease-scoped entry; the `disease`
+  criterion itself normally removes cross-disease trials first. Do not "fix"
+  one side without the other.
+
 ## Deploy order: trial columns come from CB
 EXACT never migrates the CB-owned trials DB (`exact/db_router.py` `allow_migrate`, unless
 `TRIALS_DB_MIGRATE`), yet every Trial query SELECTs every concrete field. So a column EXACT's

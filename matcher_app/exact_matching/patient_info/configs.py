@@ -1394,13 +1394,32 @@ USER_TO_TRIAL_ATTRS_MAPPING = {
         "searchable": True,
         "attr": "no_active_infection_required",
     },
-    "renal_adequacy_status": {
+    # Negated MM eligibility attributes (#5540). The patient answers "free of
+    # <condition>?"; a trial that excludes the condition sets the matching
+    # `_required` field to True.
+    "no_stevens_johnson_status": {
         "type": "bool_restriction",
+        "disease": "MM",
         "searchable": True,
-        "is_computed_value": True,
-        # "under_user_control": True,
-        "attr": "renal_adequacy_required",
+        "false_is_not_a_restriction": True,
+        "attr": "no_stevens_johnson_required",
     },
+    "no_cns_involvement_status": {
+        "type": "bool_restriction",
+        "disease": "MM",
+        "searchable": True,
+        "false_is_not_a_restriction": True,
+        "attr": "no_cns_involvement_required",
+    },
+    "no_untreated_spinal_cord_compression_status": {
+        "type": "bool_restriction",
+        "disease": "MM",
+        "searchable": True,
+        "false_is_not_a_restriction": True,
+        "attr": "no_untreated_spinal_cord_compression_required",
+    },
+    # cb#5987 replaced the legacy fixed-threshold renal Boolean with the OR list
+    # below; the column stays for old writers but no matcher reads it.
     "renal_adequacy_criteria": {
         "type": ATTR_MAPPING_TYPE_COMPUTED,
         "custom_search": True,
