@@ -314,30 +314,9 @@ def translate_language_capabilities(data):
     return language_skill_concept_ids_from_capabilities(languages_skills_from_capabilities(data))
 
 
-def _creatinine_pair_is_still_the_fallback(data: dict) -> bool:
-    """Whether the direct creatinine pair is the canonical fallback value.
-
-    A clear is provenance, not a permanent permission: a row that later
-    carries a fresh direct reading beside the canonical column must be
-    re-derived. The fallback writes the canonical value (mg/dL) into the
-    direct pair, so equality is the signal.
-    """
-    canonical = data.get('serum_creatinine_mg_dl')
-    if canonical is None or canonical == '':
-        return False
-    direct = data.get('serum_creatinine_level')
-    if direct is None or direct == '':
-        return True
-    from decimal import Decimal, InvalidOperation
-    try:
-        return Decimal(str(direct)) == Decimal(str(canonical))
-    except (InvalidOperation, ValueError, TypeError):
-        return False
-
-
 def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
                      negated_sources=None, confirmed_zero_readings=None,
-                     creatinine_pair_cleared=None) -> 'PatientInfo':
+                     creatinine_pair_cleared=False) -> 'PatientInfo':
     """Build an unsaved PatientInfo from a dict, compute derived fields.
 
     `strict` refuses a malformed value instead of falling back to the
@@ -370,6 +349,14 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     snake_data = _to_snake_case(data)
     # Names the producer spells differently from EXACT's own column (#593).
     snake_data = _apply_inbound_aliases(snake_data)
+    # One canonical creatinine unit at every EXACT ingress (inline payload and
+    # PROMOP row): the shared calculator keeps CB's two stored spellings.
+    from exact_matching.patient_info.creatinine_units import canonical_creatinine_unit
+    canonical_unit = canonical_creatinine_unit(
+        snake_data.get('serum_creatinine_level_units'))
+    if canonical_unit is not None:
+        snake_data['serum_creatinine_level_units'] = (
+            'MG/DL' if canonical_unit == 'mg/dl' else 'MICROMOLES/L')
     # Provenance for the negated row's canonical field (#5667). A row that
     # came through `normalize_promop_row` (the adapter, or the federated host
     # posting `/normalize-promop-row/`'s response back inline) already carries
@@ -391,21 +378,6 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
         # accepts: the federated host posts the normalized row back verbatim,
         # and a caller that spells it camelCase must not silently lose it.
         confirmed_zero_readings = snake_data.pop('_confirmed_zero_readings', None)
-    if creatinine_pair_cleared is None:
-        # An explicit creatinine clear, carried by the normalized row the
-        # federated host posts back; eGFR must not be re-derived from the
-        # canonical fallback. Only a literal boolean is provenance, and only
-        # while the direct value is still the fallback: a caller that later
-        # stores a fresh reading must get the fresh derivation.
-        posted = snake_data.pop('_creatinine_pair_cleared', False)
-        creatinine_pair_cleared = (
-            posted is True and _creatinine_pair_is_still_the_fallback(snake_data)
-        )
-    else:
-        creatinine_pair_cleared = (
-            creatinine_pair_cleared is True
-            and _creatinine_pair_is_still_the_fallback(snake_data)
-        )
     # PROMOP's language booleans -> legacy codes/asked languages and, on the OMOP
     # path, concept pairs, before the field filter below drops them (#605, CB #5350).
     snake_data = translate_language_capabilities(snake_data)
@@ -486,6 +458,8 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     # reading as caller assertions.
     pi._provided_fields = frozenset(filtered)
     pi._negated_sources = negated_sources
+    # Provenance passed by the PROMOP adapter only; a posted payload cannot set
+    # it, so inline metadata cannot suppress a real derivation.
     pi._creatinine_pair_cleared = creatinine_pair_cleared is True
     # Read by `exact_matching.patient_info.zero_readings`. Coerced by the
     # module that owns the contract: the value is caller data and any shape

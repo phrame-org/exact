@@ -388,7 +388,7 @@ class TestRenalAdequacyRecordBackedClear:
         assert pi.estimated_glomerular_filtration_rate < 30
 
     @pytest.mark.django_db
-    def test_a_stale_clear_marker_cannot_suppress_a_fresh_reading(self):
+    def test_a_fresh_reading_after_a_clear_is_derived(self):
         """A row that later stores 3 mg/dL must be re-derived, not trusted."""
         from trials.services.patient_info.promop_adapter import normalize_promop_row
         from trials.services.patient_info.resolve import _build_in_memory
@@ -401,6 +401,7 @@ class TestRenalAdequacyRecordBackedClear:
             'serum_creatinine_level_units': None,
             'serum_creatinine_mg_dl': 1.0,
         })
+        # The adapter recorded the clear from the raw source.
         assert row.get('_creatinine_pair_cleared') is True
         # The patient later records a fresh, much worse reading.
         row.update({
@@ -435,6 +436,20 @@ class TestRenalAdequacyRecordBackedClear:
         ))
         assert built.estimated_glomerular_filtration_rate == 62.19
         assert surface.estimated_glomerular_filtration_rate == 62.19
+
+    def test_the_inline_builder_normalises_an_si_unit(self):
+        from trials.services.patient_info.resolve import _build_in_memory
+
+        pi = _build_in_memory({
+            'disease': 'Multiple Myeloma',
+            'patient_age': 60,
+            'gender': 'M',
+            'serum_creatinine_level': 265.26,
+            'serum_creatinine_level_units': 'UMOL/L',
+            'estimated_glomerular_filtration_rate': 90,
+            'creatinine_clearance_rate': 110,
+        }, strict=True)
+        assert 'egfr_gte_60' not in codes(pi)
 
     def test_the_shared_clean_row_keeps_an_explicit_null_unit(self):
         from trials.management.commands.fetch_exact_for_patients import _clean_row

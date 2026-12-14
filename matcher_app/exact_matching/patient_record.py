@@ -97,6 +97,20 @@ def _cytogenetic_markers(value):
 
 
 
+def _creatinine_unit(record):
+    """The record's creatinine unit in the matcher's canonical spelling.
+
+    Used for every surface read (eGFR and the scr_* arm), so the same record
+    cannot produce two answers. An unknown token is returned unchanged: the
+    calculator and the criteria gate both read it as unknown.
+    """
+    from exact_matching.patient_info.creatinine_units import canonical_creatinine_unit
+    if getattr(record, 'serum_creatinine_level', None) is None:
+        return 'mg/dL'
+    raw = getattr(record, 'serum_creatinine_level_units', None)
+    return canonical_creatinine_unit(raw) or raw
+
+
 def _age_unless_sentinel(record):
     """`patient_age`, or None when it was derived from PROMOP's unknown-DOB sentinel (#4887).
 
@@ -754,8 +768,7 @@ _FIELD_MAPS = {
     # vocab and stay a KNOWN-INTERIM miss→None (promop#526) — unaffected here.
     'serum_creatinine_level':
         lambda r: _prefer_direct(r, 'serum_creatinine_level', r.serum_creatinine_mg_dl),
-    'serum_creatinine_level_units':
-        lambda r: r.serum_creatinine_level_units if r.serum_creatinine_level is not None else 'mg/dL',
+    'serum_creatinine_level_units': _creatinine_unit,
     'serum_bilirubin_level_total':
         lambda r: _prefer_direct(r, 'serum_bilirubin_level_total', r.bilirubin_total_mg_dl),
     'serum_bilirubin_level_total_units':
