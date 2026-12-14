@@ -888,8 +888,7 @@ class PatientInfoAttributes:
         consumer — `get_value` included — reads the field.
         """
         supplied = _as_reading(self.patient_info.estimated_glomerular_filtration_rate)
-        if (getattr(self.patient_info, '_record', None) is not None
-                or getattr(self.patient_info, '_creatinine_pair_cleared', False)):
+        if getattr(self.patient_info, '_record', None) is not None:
             # The surface property above is already the pair-derived-or-stored
             # answer; re-running the calculator on the mapped attributes would
             # read the canonical `_mg_dl` fallback after a deliberate clear.
@@ -963,8 +962,7 @@ class PatientInfoAttributes:
         # padded token must not silently drop every scr_* criterion.
         if unit in ('UMOL/L', 'µMOL/L', 'ΜMOL/L'):
             unit = 'MICROMOLES/L'
-        if (getattr(self.patient_info, '_record', None) is not None
-                or getattr(self.patient_info, '_creatinine_pair_cleared', False)):
+        if getattr(self.patient_info, '_record', None) is not None:
             # The PROMOP surface already prefers its own creatinine pair and
             # deliberately refuses to derive from the canonical `_mg_dl`
             # fallback after a clear. Recomputing from the mapped attributes
@@ -985,10 +983,18 @@ class PatientInfoAttributes:
         crcl = self._renal_decimal(self.get_value('creatinine_clearance_rate'))
 
         scr_mg_dl = None
+        candidate = None
         if unit in SCR_UNITS:
             candidate = self._renal_decimal(self.get_value('serum_creatinine_level'))
-            if candidate is not None and candidate > 0:
-                scr_mg_dl = candidate
+        if candidate is None or candidate <= 0:
+            # A deliberately cleared direct pair still leaves the canonical
+            # mg/dL fact; the scr_* arm reads it, as the surface mapping does.
+            canonical = self._renal_decimal(
+                getattr(self.patient_info, '_canonical_serum_creatinine_mg_dl', None))
+            if canonical is not None:
+                candidate = canonical
+        if candidate is not None and candidate > 0:
+            scr_mg_dl = candidate
 
         scr_uln = None
         if scr_mg_dl is not None:

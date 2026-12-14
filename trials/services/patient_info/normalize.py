@@ -217,11 +217,11 @@ def normalize_patient_info(pi) -> None:
     pi.renal_adequacy_status = attr.renal_adequacy_status
     # #5986: hepatic/haematological adequacy are qualitative patient answers;
     # normalization must not overwrite them from the labs.
-    # A record-backed row, or a PROMOP row whose creatinine pair was named
-    # as null, already carries its eGFR answer; re-deriving here would read
-    # the canonical mg/dL fallback after a deliberate clear (cb#6180).
-    if (getattr(pi, '_record', None) is None
-            and not getattr(pi, '_creatinine_pair_cleared', False)):
+    # A record-backed row already carries its eGFR answer; re-deriving here
+    # would read the canonical mg/dL fallback after a deliberate clear
+    # (cb#6180). The row builder keeps the cleared pair null, so a plain
+    # PatientInfo with no direct reading derives nothing.
+    if getattr(pi, '_record', None) is None:
         egfr = EgfrCalculator.call(pi)
         if egfr:
             pi.estimated_glomerular_filtration_rate = egfr

@@ -315,8 +315,7 @@ def translate_language_capabilities(data):
 
 
 def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
-                     negated_sources=None, confirmed_zero_readings=None,
-                     creatinine_pair_cleared=False) -> 'PatientInfo':
+                     negated_sources=None, confirmed_zero_readings=None) -> 'PatientInfo':
     """Build an unsaved PatientInfo from a dict, compute derived fields.
 
     `strict` refuses a malformed value instead of falling back to the
@@ -458,9 +457,11 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     # reading as caller assertions.
     pi._provided_fields = frozenset(filtered)
     pi._negated_sources = negated_sources
-    # Provenance passed by the PROMOP adapter only; a posted payload cannot set
-    # it, so inline metadata cannot suppress a real derivation.
-    pi._creatinine_pair_cleared = creatinine_pair_cleared is True
+    # The canonical mg/dL measurement travels separately from the direct pair:
+    # the pair may be a deliberate null (no eGFR derivation) while the scr_*
+    # arm still reads the canonical fact. Carrying the shape, not a flag, makes
+    # the clear survive an inline round trip.
+    pi._canonical_serum_creatinine_mg_dl = snake_data.get('serum_creatinine_mg_dl')
     # Read by `exact_matching.patient_info.zero_readings`. Coerced by the
     # module that owns the contract: the value is caller data and any shape
     # must degrade to "no zero is a reading" (the legacy behaviour) rather

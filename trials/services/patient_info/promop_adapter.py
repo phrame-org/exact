@@ -642,25 +642,6 @@ def capture_confirmed_zero_readings(row):
     return frozenset(confirmed)
 
 
-def _creatinine_pair_cleared(row):
-    """Whether the raw source named the creatinine pair as null on purpose.
-
-    Computed from the source row before the canonical fallback fills it, and
-    only used on the adapter's own path. It is never read from a posted payload:
-    caller metadata is not provenance (the federated host posts normalized rows
-    back inline).
-    """
-    if 'serum_creatinine_level' not in row:
-        return False
-    direct = row.get('serum_creatinine_level')
-    canonical = row.get('serum_creatinine_mg_dl')
-    return (
-        (direct is None or _is_blank_text(direct))
-        and canonical is not None
-        and not _is_blank_text(canonical)
-    )
-
-
 def _normalize_canonical_labs(row):
     # These counts' populated legacy aliases can themselves be thousands/µL
     # (WBC, ANC) or were filled without the ×1000 (ALC). When the canonical
@@ -683,6 +664,13 @@ def _normalize_canonical_labs(row):
     for target, source, unit, scale in _LAB_FALLBACKS:
         direct = row.get(target)
         missing_direct = direct is None or _is_blank_text(direct)
+        if (target == 'serum_creatinine_level'
+                and target in row and missing_direct):
+            # The source named the pair as null on purpose. Keep it null and
+            # carry the canonical column separately: eGFR stays unknown, and
+            # the scr_* arm can still read the canonical fact. This is the
+            # transport shape the inline builder relies on.
+            continue
         if missing_direct and row.get(source) is not None and not _is_blank_text(row.get(source)):
             row[target] = _canonical_lab_value(row[source], scale)
             if unit is not None:
@@ -939,12 +927,7 @@ def normalize_promop_row(row: dict) -> dict:
         row['genetic_mutations'] = normalized
 
     # ── Lab value fallbacks (PROMOP uses renamed columns) ─────────────
-    # The clear is detected on the raw row; the canonical fallback below still
-    # fills the pair (the existing normalization contract and the scr arm).
-    creatinine_pair_cleared = _creatinine_pair_cleared(row)
     _normalize_canonical_labs(row)
-    if creatinine_pair_cleared:
-        row['_creatinine_pair_cleared'] = True
     # PROMOP aliases belong at this boundary: the shared calculator keeps
     # CB's two supported spellings (CB parity rule). Both EXACT read paths use
     # the same canonical helper, so the spelling cannot change the verdict.
@@ -1119,9 +1102,6 @@ def build_patient_info_from_promop_row(row: dict):
     negated_sources = row.pop('_negated_sources', None)
     # Which zero blood counts the row proves are readings (cb#5986, #786).
     confirmed_zero_readings = row.pop('_confirmed_zero_readings', None)
-    # Computed by `normalize_promop_row` from the raw source, never a posted
-    # payload; only this adapter passes it to the builder.
-    creatinine_pair_cleared = row.pop('_creatinine_pair_cleared', False)
     # Language booleans -> legacy codes/asked and OMOP pairs BEFORE the None-stripping
     # below: an all-NULL row must still drop PROMOP's display string and, on the OMOP
     # path, become [] (asked about nothing), not vanish.
@@ -1165,7 +1145,6 @@ def build_patient_info_from_promop_row(row: dict):
         named_null_fields=PROMOP_NAMED_NULL_FIELDS,
         negated_sources=negated_sources,
         confirmed_zero_readings=confirmed_zero_readings,
-        creatinine_pair_cleared=True if creatinine_pair_cleared else False,
     )
     patient.pregnancy_answer = raw_pregnancy
     # OMOP mode normalises the therapy line to its concept id for matching;

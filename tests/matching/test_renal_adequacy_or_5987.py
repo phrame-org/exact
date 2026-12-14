@@ -401,8 +401,8 @@ class TestRenalAdequacyRecordBackedClear:
             'serum_creatinine_level_units': None,
             'serum_creatinine_mg_dl': 1.0,
         })
-        # The adapter recorded the clear from the raw source.
-        assert row.get('_creatinine_pair_cleared') is True
+        # The adapter keeps the pair null and the canonical column separate.
+        assert row.get('serum_creatinine_level') is None
         # The patient later records a fresh, much worse reading.
         row.update({
             'serum_creatinine_level': 3.0,
@@ -412,6 +412,13 @@ class TestRenalAdequacyRecordBackedClear:
         pi = _build_in_memory(row)
         assert 'egfr_gte_60' not in codes(pi)
         assert 'egfr_gte_30' not in codes(pi)
+        # The builder must reach the same answer from the same row.
+        from trials.services.patient_info.promop_adapter import (
+            build_patient_info_from_promop_row,
+        )
+        built = build_patient_info_from_promop_row(dict(row))
+        assert 'egfr_gte_60' not in codes(built)
+        assert 'egfr_gte_30' not in codes(built)
 
     @pytest.mark.parametrize('unit', [' MICROMOLES/L ', 'MICROMOL/L'])
     def test_both_read_paths_normalise_the_same_si_spellings(self, unit):
@@ -465,6 +472,25 @@ class TestRenalAdequacyRecordBackedClear:
         assert cleaned.get('serum_creatinine_level_units') == ''
         pi = _build_in_memory(cleaned, strict=True)
         assert not any(c.startswith('egfr_') for c in codes(pi))
+
+    @pytest.mark.django_db
+    def test_the_normalized_inline_row_keeps_the_clear(self):
+        """The clear survives the normalize -> inline round trip as data."""
+        from trials.services.patient_info.promop_adapter import normalize_promop_row
+        from trials.services.patient_info.resolve import _build_in_memory
+
+        normalized = normalize_promop_row({
+            'disease': 'Multiple Myeloma',
+            'patient_age': 60,
+            'gender': 'M',
+            'serum_creatinine_level': None,
+            'serum_creatinine_level_units': None,
+            'serum_creatinine_mg_dl': 1.0,
+        })
+        assert normalized.get('serum_creatinine_level') is None
+        pi = _build_in_memory(normalized, strict=True)
+        assert not any(c.startswith('egfr_') for c in codes(pi))
+        assert 'scr_mg_dl_lte_1_2' in codes(pi)
 
     @pytest.mark.django_db
     def test_sql_and_matcher_agree_for_a_cleared_pair(self):
