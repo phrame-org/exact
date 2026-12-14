@@ -985,22 +985,22 @@ class PatientRecordSurface:
         from types import SimpleNamespace
 
         from exact_matching.patient_info.convertors.egfr_calculator import EgfrCalculator
+        from exact_matching.patient_info.creatinine_units import (
+            canonical_creatinine_unit,
+        )
 
         record = object.__getattribute__(self, '_record')
         # Read the record's own pair, not `self.serum_creatinine_level`: that
         # mapping substitutes the canonical mg/dL column when the pair is
         # cleared, which would resurrect a stale answer after a deliberate clear.
         value = getattr(record, 'serum_creatinine_level', None)
-        units = getattr(record, 'serum_creatinine_level_units', None)
-        supported = {'mg/dl', 'micromoles/l', 'umol/l', 'µmol/l', 'μmol/l'}
+        units_l = canonical_creatinine_unit(
+            getattr(record, 'serum_creatinine_level_units', None))
         computed = None
-        if value is not None and isinstance(units, str) and units.strip().lower() in supported:
+        if value is not None and units_l is not None:
             # Only a unit the converter understands may compute. A missing or
             # unknown unit is not "mg/dL": `SimpleCToSiConvertor` returns the raw
             # number for '', and divides anything else by cf.
-            units_l = units.strip().lower()
-            if units_l in {'umol/l', 'µmol/l', 'μmol/l'}:
-                units_l = 'micromoles/l'
             computed = EgfrCalculator.call(SimpleNamespace(
                 serum_creatinine_level=value,
                 serum_creatinine_level_units=units_l,

@@ -314,6 +314,27 @@ def translate_language_capabilities(data):
     return language_skill_concept_ids_from_capabilities(languages_skills_from_capabilities(data))
 
 
+def _creatinine_pair_is_still_the_fallback(data: dict) -> bool:
+    """Whether the direct creatinine pair is the canonical fallback value.
+
+    A clear is provenance, not a permanent permission: a row that later
+    carries a fresh direct reading beside the canonical column must be
+    re-derived. The fallback writes the canonical value (mg/dL) into the
+    direct pair, so equality is the signal.
+    """
+    canonical = data.get('serum_creatinine_mg_dl')
+    if canonical is None or canonical == '':
+        return False
+    direct = data.get('serum_creatinine_level')
+    if direct is None or direct == '':
+        return True
+    from decimal import Decimal, InvalidOperation
+    try:
+        return Decimal(str(direct)) == Decimal(str(canonical))
+    except (InvalidOperation, ValueError, TypeError):
+        return False
+
+
 def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
                      negated_sources=None, confirmed_zero_readings=None,
                      creatinine_pair_cleared=None) -> 'PatientInfo':
@@ -373,12 +394,17 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     if creatinine_pair_cleared is None:
         # An explicit creatinine clear, carried by the normalized row the
         # federated host posts back; eGFR must not be re-derived from the
-        # canonical fallback. Only a literal boolean is provenance: a string
-        # "false" must not suppress a usable pair, and an inline payload
-        # without the canonical source cannot claim a clear at all.
+        # canonical fallback. Only a literal boolean is provenance, and only
+        # while the direct value is still the fallback: a caller that later
+        # stores a fresh reading must get the fresh derivation.
         posted = snake_data.pop('_creatinine_pair_cleared', False)
         creatinine_pair_cleared = (
-            posted is True and snake_data.get('serum_creatinine_mg_dl') is not None
+            posted is True and _creatinine_pair_is_still_the_fallback(snake_data)
+        )
+    else:
+        creatinine_pair_cleared = (
+            creatinine_pair_cleared is True
+            and _creatinine_pair_is_still_the_fallback(snake_data)
         )
     # PROMOP's language booleans -> legacy codes/asked languages and, on the OMOP
     # path, concept pairs, before the field filter below drops them (#605, CB #5350).

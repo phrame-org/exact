@@ -388,6 +388,70 @@ class TestRenalAdequacyRecordBackedClear:
         assert pi.estimated_glomerular_filtration_rate < 30
 
     @pytest.mark.django_db
+    def test_a_stale_clear_marker_cannot_suppress_a_fresh_reading(self):
+        """A row that later stores 3 mg/dL must be re-derived, not trusted."""
+        from trials.services.patient_info.promop_adapter import normalize_promop_row
+        from trials.services.patient_info.resolve import _build_in_memory
+
+        row = normalize_promop_row({
+            'disease': 'Multiple Myeloma',
+            'patient_age': 60,
+            'gender': 'M',
+            'serum_creatinine_level': None,
+            'serum_creatinine_level_units': None,
+            'serum_creatinine_mg_dl': 1.0,
+        })
+        assert row.get('_creatinine_pair_cleared') is True
+        # The patient later records a fresh, much worse reading.
+        row.update({
+            'serum_creatinine_level': 3.0,
+            'serum_creatinine_level_units': 'MG/DL',
+            'estimated_glomerular_filtration_rate': 90,
+        })
+        pi = _build_in_memory(row)
+        assert 'egfr_gte_60' not in codes(pi)
+        assert 'egfr_gte_30' not in codes(pi)
+
+    @pytest.mark.parametrize('unit', [' MICROMOLES/L ', 'MICROMOL/L'])
+    def test_both_read_paths_normalise_the_same_si_spellings(self, unit):
+        from trials.services.patient_info.promop_adapter import (
+            build_patient_info_from_promop_row,
+        )
+
+        built = build_patient_info_from_promop_row({
+            'disease': 'Multiple Myeloma',
+            'patient_age': 40,
+            'gender': 'F',
+            'serum_creatinine_level': 101.1,
+            'serum_creatinine_level_units': unit,
+        })
+        surface = _BoundSurface(_Record(
+            disease='Multiple Myeloma',
+            person=SimpleNamespace(year_of_birth=1986),
+            patient_age=40,
+            gender='F',
+            serum_creatinine_level=101.1,
+            serum_creatinine_level_units=unit,
+        ))
+        assert built.estimated_glomerular_filtration_rate == 62.19
+        assert surface.estimated_glomerular_filtration_rate == 62.19
+
+    def test_the_shared_clean_row_keeps_an_explicit_null_unit(self):
+        from trials.management.commands.fetch_exact_for_patients import _clean_row
+        from trials.services.patient_info.resolve import _build_in_memory
+
+        cleaned = _clean_row({
+            'disease': 'Multiple Myeloma',
+            'patient_age': 60,
+            'gender': 'M',
+            'serum_creatinine_level': 1.0,
+            'serum_creatinine_level_units': None,
+        })
+        assert cleaned.get('serum_creatinine_level_units') == ''
+        pi = _build_in_memory(cleaned, strict=True)
+        assert not any(c.startswith('egfr_') for c in codes(pi))
+
+    @pytest.mark.django_db
     def test_sql_and_matcher_agree_for_a_cleared_pair(self):
         trial(renal_adequacy_criteria_required=['egfr_gte_60'])
         trial(renal_adequacy_criteria_required=['crcl_gte_60'])

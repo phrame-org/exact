@@ -945,14 +945,21 @@ def normalize_promop_row(row: dict) -> dict:
         row['_creatinine_pair_cleared'] = True
     _normalize_canonical_labs(row)
     # PROMOP aliases belong at this boundary: the shared calculator keeps
-    # CB's two supported spellings (CB parity rule).
-    unit = row.get('serum_creatinine_level_units')
-    if isinstance(unit, str):
-        stripped_unit = unit.strip().upper()
-        if stripped_unit in ('UMOL/L', 'µMOL/L', 'ΜMOL/L', 'MICROMOL/L'):
-            row['serum_creatinine_level_units'] = 'MICROMOLES/L'
-        elif stripped_unit == 'MG/DL':
-            row['serum_creatinine_level_units'] = 'MG/DL'
+    # CB's two supported spellings (CB parity rule). Both EXACT read paths use
+    # the same canonical helper, so the spelling cannot change the verdict.
+    from exact_matching.patient_info.creatinine_units import canonical_creatinine_unit
+    canonical_unit = canonical_creatinine_unit(
+        row.get('serum_creatinine_level_units'))
+    if canonical_unit is not None:
+        row['serum_creatinine_level_units'] = (
+            'MG/DL' if canonical_unit == 'mg/dl' else 'MICROMOLES/L')
+    elif ('serum_creatinine_level_units' in row
+          and row.get('serum_creatinine_level_units') is None
+          and row.get('serum_creatinine_level') is not None):
+        # An explicit null unit beside a direct reading is unknown, not the
+        # model's MG/DL default. Apply it here, before either caller strips
+        # None values (the builder and fetch_exact_for_patients' _clean_row).
+        row['serum_creatinine_level_units'] = ''
 
     # ── Therapy fields ─────────────────────────────────────────────────────────
     _EMPTY_CID = (None, '', 0, '0')
@@ -1135,12 +1142,6 @@ def build_patient_info_from_promop_row(row: dict):
         if col in SKIP_COLUMNS:
             continue
         if val is None and col != 'tp53_disruption':
-            # An explicit null creatinine unit beside a direct reading is
-            # unknown, not the model's MG/DL default: keeping it as '' lets
-            # the calculator refuse it, as the inline path does.
-            if (col == 'serum_creatinine_level_units'
-                    and row.get('serum_creatinine_level') is not None):
-                cleaned[col] = ''
             continue
         if col in JSON_FIELDS and isinstance(val, str):
             try:
