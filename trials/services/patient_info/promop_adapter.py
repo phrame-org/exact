@@ -944,6 +944,15 @@ def normalize_promop_row(row: dict) -> dict:
     if '_creatinine_pair_cleared' not in row and _creatinine_pair_cleared(row):
         row['_creatinine_pair_cleared'] = True
     _normalize_canonical_labs(row)
+    # PROMOP aliases belong at this boundary: the shared calculator keeps
+    # CB's two supported spellings (CB parity rule).
+    unit = row.get('serum_creatinine_level_units')
+    if isinstance(unit, str):
+        stripped_unit = unit.strip().upper()
+        if stripped_unit in ('UMOL/L', 'µMOL/L', 'ΜMOL/L', 'MICROMOL/L'):
+            row['serum_creatinine_level_units'] = 'MICROMOLES/L'
+        elif stripped_unit == 'MG/DL':
+            row['serum_creatinine_level_units'] = 'MG/DL'
 
     # ── Therapy fields ─────────────────────────────────────────────────────────
     _EMPTY_CID = (None, '', 0, '0')
@@ -1095,7 +1104,9 @@ def build_patient_info_from_promop_row(row: dict):
     from trials.services.patient_info.resolve import _build_in_memory
     from trials.services.patient_info.resolve import translate_language_capabilities
 
-    row = normalize_promop_row(row)
+    # Normalize a copy: the caller may reuse the same raw row, and a second
+    # build must not see the fallback values the first one wrote.
+    row = normalize_promop_row(dict(row))
     # Recorded by `normalize_promop_row` before it popped the positive fields.
     negated_sources = row.pop('_negated_sources', None)
     # Which zero blood counts the row proves are readings (cb#5986, #786).
@@ -1124,6 +1135,12 @@ def build_patient_info_from_promop_row(row: dict):
         if col in SKIP_COLUMNS:
             continue
         if val is None and col != 'tp53_disruption':
+            # An explicit null creatinine unit beside a direct reading is
+            # unknown, not the model's MG/DL default: keeping it as '' lets
+            # the calculator refuse it, as the inline path does.
+            if (col == 'serum_creatinine_level_units'
+                    and row.get('serum_creatinine_level') is not None):
+                cleaned[col] = ''
             continue
         if col in JSON_FIELDS and isinstance(val, str):
             try:

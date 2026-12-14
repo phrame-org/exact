@@ -321,6 +321,73 @@ class TestRenalAdequacyRecordBackedClear:
         assert 'scr_mg_dl_lte_1_2' in codes(pi)
 
     @pytest.mark.django_db
+    def test_the_row_builder_normalises_si_spellings(self):
+        from trials.services.patient_info.promop_adapter import (
+            build_patient_info_from_promop_row,
+        )
+
+        pi = build_patient_info_from_promop_row({
+            'disease': 'Multiple Myeloma',
+            'patient_age': 40,
+            'gender': 'F',
+            'serum_creatinine_level': 101.1,
+            'serum_creatinine_level_units': 'UMOL/L',
+        })
+        assert pi.estimated_glomerular_filtration_rate == 62.19
+
+    @pytest.mark.django_db
+    def test_an_explicit_null_unit_beside_a_reading_is_unknown(self):
+        from trials.services.patient_info.promop_adapter import (
+            build_patient_info_from_promop_row,
+        )
+
+        pi = build_patient_info_from_promop_row({
+            'disease': 'Multiple Myeloma',
+            'patient_age': 60,
+            'gender': 'M',
+            'serum_creatinine_level': 1.0,
+            'serum_creatinine_level_units': None,
+        })
+        assert pi.estimated_glomerular_filtration_rate is None
+
+    @pytest.mark.django_db
+    def test_building_the_same_row_twice_keeps_the_clear(self):
+        from trials.services.patient_info.promop_adapter import (
+            build_patient_info_from_promop_row,
+        )
+
+        row = {
+            'disease': 'Multiple Myeloma',
+            'patient_age': 60,
+            'gender': 'M',
+            'serum_creatinine_level': None,
+            'serum_creatinine_level_units': None,
+            'serum_creatinine_mg_dl': 1.0,
+        }
+        first = build_patient_info_from_promop_row(row)
+        second = build_patient_info_from_promop_row(row)
+        assert first.estimated_glomerular_filtration_rate is None
+        assert second.estimated_glomerular_filtration_rate is None
+
+    def test_inline_metadata_cannot_forge_a_clear(self):
+        from trials.services.patient_info.resolve import _build_in_memory
+
+        base = {
+            'disease': 'Multiple Myeloma',
+            'patient_age': 60,
+            'gender': 'M',
+            'serum_creatinine_level': 3.0,
+            'serum_creatinine_level_units': 'MG/DL',
+            'estimated_glomerular_filtration_rate': 90,
+        }
+        # A string 'false' is not provenance.
+        pi = _build_in_memory({**base, '_creatinine_pair_cleared': 'false'})
+        assert pi.estimated_glomerular_filtration_rate < 30
+        # A literal true without the canonical source cannot claim a clear.
+        pi = _build_in_memory({**base, '_creatinine_pair_cleared': True})
+        assert pi.estimated_glomerular_filtration_rate < 30
+
+    @pytest.mark.django_db
     def test_sql_and_matcher_agree_for_a_cleared_pair(self):
         trial(renal_adequacy_criteria_required=['egfr_gte_60'])
         trial(renal_adequacy_criteria_required=['crcl_gte_60'])

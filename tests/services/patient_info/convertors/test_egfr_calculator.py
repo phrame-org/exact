@@ -34,16 +34,20 @@ class TestEgfrCalculator:
         pi = PatientInfo(patient_age=None, gender='F', serum_creatinine_level=1.1)
         assert EgfrCalculator.call(pi) is None
 
-        # Supported SI spellings and surrounding whitespace normalise
-        # inside the calculator, so every caller agrees (cb#6180 parity).
+        # CB parity: the shared calculator only accepts the two stored
+        # spellings; PROMOP's aliases are normalized at its adapter.
         pi = PatientInfo(patient_age=40, gender='F', serum_creatinine_level=101.1,
                          serum_creatinine_level_units='UMOL/L')
-        assert EgfrCalculator.call(pi) == 62.19
+        assert EgfrCalculator.call(pi) is None
         pi = PatientInfo(patient_age=40, gender='F', serum_creatinine_level=101.1,
                          serum_creatinine_level_units=' umol/l ')
-        assert EgfrCalculator.call(pi) == 62.19
+        assert EgfrCalculator.call(pi) is None
 
         # A non-string unit on a row with no reading must not raise.
         pi = PatientInfo(patient_age=40, gender='F', serum_creatinine_level=None,
                          serum_creatinine_level_units=123)
+        assert EgfrCalculator.call(pi) is None
+        # A blank reading is absent, not a ValueError on the surface path.
+        pi = PatientInfo(patient_age=40, gender='F', serum_creatinine_level='',
+                         serum_creatinine_level_units='MG/DL')
         assert EgfrCalculator.call(pi) is None

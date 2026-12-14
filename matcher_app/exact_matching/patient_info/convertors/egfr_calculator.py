@@ -7,22 +7,20 @@ class EgfrCalculator:
         scr = patient_info.serum_creatinine_level
         age = patient_info.patient_age
         gender = patient_info.gender
-        if scr is None or float(scr) <= 0 or not age or not gender:
+        if scr is None or scr == '' or not age or not gender:
+            return None
+        try:
+            # The lenient upstream path can hand a non-numeric residue to this
+            # calculator; that is unknown, not a crash.
+            scr_value = float(scr)
+        except (TypeError, ValueError):
+            return None
+        if scr_value <= 0:
             return None
 
-        # Normalise the supported spellings once, here, so every caller (the
-        # record surface, the PROMOP row builder, an inline payload) agrees.
-        # A non-string unit is unsupported, not an exception: the lenient
-        # upstream path may leave a numeric value in the column.
-        raw_units = patient_info.serum_creatinine_level_units
-        if not isinstance(raw_units, str):
-            return None
-        units = raw_units.strip().lower()
-        if units in ('umol/l', 'µmol/l', 'μmol/l'):
-            units = 'micromoles/l'
-        # The convertor treats a blank/unknown unit as "already mg/dL", which
-        # would turn a µmol/L reading into a wildly wrong eGFR. Only the two
-        # units the form can store are calculable.
+        # Kept identical to CB's calculator: only the two units the form stores
+        # are calculable, and PROMOP spellings are normalized at its adapter.
+        units = (patient_info.serum_creatinine_level_units or '').lower()
         if units not in ('mg/dl', 'micromoles/l'):
             return None
 

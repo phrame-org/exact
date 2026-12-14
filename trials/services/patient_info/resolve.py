@@ -373,8 +373,13 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     if creatinine_pair_cleared is None:
         # An explicit creatinine clear, carried by the normalized row the
         # federated host posts back; eGFR must not be re-derived from the
-        # canonical fallback.
-        creatinine_pair_cleared = snake_data.pop('_creatinine_pair_cleared', False)
+        # canonical fallback. Only a literal boolean is provenance: a string
+        # "false" must not suppress a usable pair, and an inline payload
+        # without the canonical source cannot claim a clear at all.
+        posted = snake_data.pop('_creatinine_pair_cleared', False)
+        creatinine_pair_cleared = (
+            posted is True and snake_data.get('serum_creatinine_mg_dl') is not None
+        )
     # PROMOP's language booleans -> legacy codes/asked languages and, on the OMOP
     # path, concept pairs, before the field filter below drops them (#605, CB #5350).
     snake_data = translate_language_capabilities(snake_data)
@@ -455,7 +460,7 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     # reading as caller assertions.
     pi._provided_fields = frozenset(filtered)
     pi._negated_sources = negated_sources
-    pi._creatinine_pair_cleared = bool(creatinine_pair_cleared)
+    pi._creatinine_pair_cleared = creatinine_pair_cleared is True
     # Read by `exact_matching.patient_info.zero_readings`. Coerced by the
     # module that owns the contract: the value is caller data and any shape
     # must degrade to "no zero is a reading" (the legacy behaviour) rather
