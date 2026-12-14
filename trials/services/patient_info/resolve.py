@@ -348,6 +348,14 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     snake_data = _to_snake_case(data)
     # Names the producer spells differently from EXACT's own column (#593).
     snake_data = _apply_inbound_aliases(snake_data)
+    # One canonical creatinine unit at every EXACT ingress (inline payload and
+    # PROMOP row): the shared calculator keeps CB's two stored spellings.
+    from exact_matching.patient_info.creatinine_units import canonical_creatinine_unit
+    canonical_unit = canonical_creatinine_unit(
+        snake_data.get('serum_creatinine_level_units'))
+    if canonical_unit is not None:
+        snake_data['serum_creatinine_level_units'] = (
+            'MG/DL' if canonical_unit == 'mg/dl' else 'MICROMOLES/L')
     # Provenance for the negated row's canonical field (#5667). A row that
     # came through `normalize_promop_row` (the adapter, or the federated host
     # posting `/normalize-promop-row/`'s response back inline) already carries
@@ -449,6 +457,11 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     # reading as caller assertions.
     pi._provided_fields = frozenset(filtered)
     pi._negated_sources = negated_sources
+    # The canonical mg/dL measurement travels separately from the direct pair:
+    # the pair may be a deliberate null (no eGFR derivation) while the scr_*
+    # arm still reads the canonical fact. Carrying the shape, not a flag, makes
+    # the clear survive an inline round trip.
+    pi._canonical_serum_creatinine_mg_dl = snake_data.get('serum_creatinine_mg_dl')
     # Read by `exact_matching.patient_info.zero_readings`. Coerced by the
     # module that owns the contract: the value is caller data and any shape
     # must degrade to "no zero is a reading" (the legacy behaviour) rather

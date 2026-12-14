@@ -7,7 +7,21 @@ class EgfrCalculator:
         scr = patient_info.serum_creatinine_level
         age = patient_info.patient_age
         gender = patient_info.gender
-        if not scr or not age or not gender:
+        if scr is None or scr == '' or not age or not gender:
+            return None
+        try:
+            # The lenient upstream path can hand a non-numeric residue to this
+            # calculator; that is unknown, not a crash.
+            scr_value = float(scr)
+        except (TypeError, ValueError):
+            return None
+        if scr_value <= 0:
+            return None
+
+        # Kept identical to CB's calculator: only the two units the form stores
+        # are calculable, and PROMOP spellings are normalized at its adapter.
+        units = (patient_info.serum_creatinine_level_units or '').lower()
+        if units not in ('mg/dl', 'micromoles/l'):
             return None
 
         if gender.lower() == 'f':
@@ -21,7 +35,7 @@ class EgfrCalculator:
         else:
             return None
 
-        scr_mg_dl = SerumCreatinineConvertor.call(scr, patient_info.serum_creatinine_level_units.lower(), 'mg/dl')
+        scr_mg_dl = SerumCreatinineConvertor.call(scr, units, 'mg/dl')
         if not scr_mg_dl:
             return None
 

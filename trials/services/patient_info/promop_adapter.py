@@ -664,6 +664,13 @@ def _normalize_canonical_labs(row):
     for target, source, unit, scale in _LAB_FALLBACKS:
         direct = row.get(target)
         missing_direct = direct is None or _is_blank_text(direct)
+        if (target == 'serum_creatinine_level'
+                and target in row and missing_direct):
+            # The source named the pair as null on purpose. Keep it null and
+            # carry the canonical column separately: eGFR stays unknown, and
+            # the scr_* arm can still read the canonical fact. This is the
+            # transport shape the inline builder relies on.
+            continue
         if missing_direct and row.get(source) is not None and not _is_blank_text(row.get(source)):
             row[target] = _canonical_lab_value(row[source], scale)
             if unit is not None:
@@ -921,6 +928,22 @@ def normalize_promop_row(row: dict) -> dict:
 
     # ── Lab value fallbacks (PROMOP uses renamed columns) ─────────────
     _normalize_canonical_labs(row)
+    # PROMOP aliases belong at this boundary: the shared calculator keeps
+    # CB's two supported spellings (CB parity rule). Both EXACT read paths use
+    # the same canonical helper, so the spelling cannot change the verdict.
+    from exact_matching.patient_info.creatinine_units import canonical_creatinine_unit
+    canonical_unit = canonical_creatinine_unit(
+        row.get('serum_creatinine_level_units'))
+    if canonical_unit is not None:
+        row['serum_creatinine_level_units'] = (
+            'MG/DL' if canonical_unit == 'mg/dl' else 'MICROMOLES/L')
+    elif ('serum_creatinine_level_units' in row
+          and row.get('serum_creatinine_level_units') is None
+          and row.get('serum_creatinine_level') is not None):
+        # An explicit null unit beside a direct reading is unknown, not the
+        # model's MG/DL default. Apply it here, before either caller strips
+        # None values (the builder and fetch_exact_for_patients' _clean_row).
+        row['serum_creatinine_level_units'] = ''
 
     # ── Therapy fields ─────────────────────────────────────────────────────────
     _EMPTY_CID = (None, '', 0, '0')
@@ -1072,7 +1095,9 @@ def build_patient_info_from_promop_row(row: dict):
     from trials.services.patient_info.resolve import _build_in_memory
     from trials.services.patient_info.resolve import translate_language_capabilities
 
-    row = normalize_promop_row(row)
+    # Normalize a copy: the caller may reuse the same raw row, and a second
+    # build must not see the fallback values the first one wrote.
+    row = normalize_promop_row(dict(row))
     # Recorded by `normalize_promop_row` before it popped the positive fields.
     negated_sources = row.pop('_negated_sources', None)
     # Which zero blood counts the row proves are readings (cb#5986, #786).

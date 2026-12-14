@@ -87,6 +87,12 @@ def test_reliable_direct_zero_wins_over_fallback(target, source, unit, scale):
 @pytest.mark.parametrize('target,source,unit,scale', FALLBACKS)
 def test_null_direct_value_uses_canonical_unit_not_stale_unit(target, source, unit, scale):
     row = normalize_promop_row({target: None, f'{target}_units': 'stale-unit', source: 12})
+    if target == 'serum_creatinine_level':
+        # A named-null creatinine pair is a deliberate clear: the canonical
+        # column stays separate so eGFR is unknown while scr_* can read it.
+        assert row[target] is None
+        assert row[source] == 12
+        return
     assert row[target] == 12 * scale
     if unit is not None:
         assert row[f'{target}_units'] == unit
@@ -96,6 +102,11 @@ def test_null_direct_value_uses_canonical_unit_not_stale_unit(target, source, un
 @pytest.mark.parametrize('blank', ['', '  '])
 def test_blank_direct_value_uses_canonical_fallback(target, source, unit, scale, blank):
     row = normalize_promop_row({target: blank, source: 12})
+    if target == 'serum_creatinine_level':
+        # Same contract as the null case: the blank pair is preserved.
+        assert row[target] == blank
+        assert row[source] == 12
+        return
     assert row[target] == 12 * scale
     if unit is not None:
         assert row[f'{target}_units'] == unit
