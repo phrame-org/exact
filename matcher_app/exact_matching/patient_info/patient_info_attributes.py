@@ -888,7 +888,8 @@ class PatientInfoAttributes:
         consumer — `get_value` included — reads the field.
         """
         supplied = _as_reading(self.patient_info.estimated_glomerular_filtration_rate)
-        if getattr(self.patient_info, '_record', None) is not None:
+        if (getattr(self.patient_info, '_record', None) is not None
+                or getattr(self.patient_info, '_creatinine_pair_cleared', False)):
             # The surface property above is already the pair-derived-or-stored
             # answer; re-running the calculator on the mapped attributes would
             # read the canonical `_mg_dl` fallback after a deliberate clear.
@@ -962,7 +963,8 @@ class PatientInfoAttributes:
         # padded token must not silently drop every scr_* criterion.
         if unit in ('UMOL/L', 'µMOL/L', 'ΜMOL/L'):
             unit = 'MICROMOLES/L'
-        if getattr(self.patient_info, '_record', None) is not None:
+        if (getattr(self.patient_info, '_record', None) is not None
+                or getattr(self.patient_info, '_creatinine_pair_cleared', False)):
             # The PROMOP surface already prefers its own creatinine pair and
             # deliberately refuses to derive from the canonical `_mg_dl`
             # fallback after a clear. Recomputing from the mapped attributes

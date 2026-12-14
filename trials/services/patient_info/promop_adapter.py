@@ -642,6 +642,25 @@ def capture_confirmed_zero_readings(row):
     return frozenset(confirmed)
 
 
+def _creatinine_pair_cleared(row):
+    """Whether the source named the creatinine pair as null on purpose.
+
+    A row from a SELECT pi.* always carries the direct columns, so a null
+    there is an explicit clear, not a missing value. The canonical mg/dL
+    fallback still feeds the scr_* arms (CB parity), but eGFR must not be
+    re-derived from it.
+    """
+    if 'serum_creatinine_level' not in row:
+        return False
+    direct = row.get('serum_creatinine_level')
+    canonical = row.get('serum_creatinine_mg_dl')
+    return (
+        (direct is None or _is_blank_text(direct))
+        and canonical is not None
+        and not _is_blank_text(canonical)
+    )
+
+
 def _normalize_canonical_labs(row):
     # These counts' populated legacy aliases can themselves be thousands/µL
     # (WBC, ANC) or were filled without the ×1000 (ALC). When the canonical
@@ -920,6 +939,10 @@ def normalize_promop_row(row: dict) -> dict:
         row['genetic_mutations'] = normalized
 
     # ── Lab value fallbacks (PROMOP uses renamed columns) ─────────────
+    # Recorded before the fallback fills the pair, and kept on a second pass
+    # (the row already carries the filled pair) like the other provenance keys.
+    if '_creatinine_pair_cleared' not in row and _creatinine_pair_cleared(row):
+        row['_creatinine_pair_cleared'] = True
     _normalize_canonical_labs(row)
 
     # ── Therapy fields ─────────────────────────────────────────────────────────
@@ -1077,6 +1100,10 @@ def build_patient_info_from_promop_row(row: dict):
     negated_sources = row.pop('_negated_sources', None)
     # Which zero blood counts the row proves are readings (cb#5986, #786).
     confirmed_zero_readings = row.pop('_confirmed_zero_readings', None)
+    # A pair the source named as null: keep the explicit clear through eGFR
+    # derivation (the canonical fallback fills the scr arm, as the record
+    # surface does).
+    creatinine_pair_cleared = row.pop('_creatinine_pair_cleared', False)
     # Language booleans -> legacy codes/asked and OMOP pairs BEFORE the None-stripping
     # below: an all-NULL row must still drop PROMOP's display string and, on the OMOP
     # path, become [] (asked about nothing), not vanish.
@@ -1120,6 +1147,7 @@ def build_patient_info_from_promop_row(row: dict):
         named_null_fields=PROMOP_NAMED_NULL_FIELDS,
         negated_sources=negated_sources,
         confirmed_zero_readings=confirmed_zero_readings,
+        creatinine_pair_cleared=creatinine_pair_cleared,
     )
     patient.pregnancy_answer = raw_pregnancy
     # OMOP mode normalises the therapy line to its concept id for matching;

@@ -257,28 +257,43 @@ class _BoundSurface(PatientRecordSurface):
 def _cleared_pair_surface(**fields):
     """A record whose creatinine pair was cleared but whose canonical mg/dL
     column (and nothing else) still stands, as PROMOP leaves it after a clear."""
-    record = _Record(
-        disease='Multiple Myeloma',
+    values = {
+        'disease': 'Multiple Myeloma',
         # A reachable Person proves the age is not the unknown-DOB sentinel.
-        person=SimpleNamespace(year_of_birth=1965),
-        patient_age=60,
-        gender='M',
-        serum_creatinine_level=None,
-        serum_creatinine_level_units=None,
-        serum_creatinine_mg_dl=Decimal('1.0'),
-        estimated_glomerular_filtration_rate=None,
-        egfr_ml_min_173m2=None,
-        creatinine_clearance_rate=None,
-        creatinine_clearance_ml_min=None,
-        **fields,
-    )
-    return _BoundSurface(record)
+        'person': SimpleNamespace(year_of_birth=1965),
+        'patient_age': 60,
+        'gender': 'M',
+        'serum_creatinine_level': None,
+        'serum_creatinine_level_units': None,
+        'serum_creatinine_mg_dl': Decimal('1.0'),
+        'estimated_glomerular_filtration_rate': None,
+        'egfr_ml_min_173m2': None,
+        'creatinine_clearance_rate': None,
+        'creatinine_clearance_ml_min': None,
+    }
+    values.update(fields)
+    return _BoundSurface(_Record(**values))
 
 
 class TestRenalAdequacyRecordBackedClear:
-    def test_a_cleared_pair_does_not_derive_from_the_canonical_fallback(self):
+    def test_a_cleared_pair_does_not_derive_egfr_from_the_canonical_fallback(self):
         surface = _cleared_pair_surface()
         assert not any(c.startswith('egfr_') for c in codes(surface))
+        # CB parity: the scr_* arms still read the canonical mg/dL column
+        # through the surface mapping; only the eGFR re-derivation is guarded
+        # (the separate scr-arm decision is upstream, in CB).
+        assert 'scr_mg_dl_lte_1_2' in codes(surface)
+
+    @pytest.mark.django_db
+    def test_the_screening_egfr_ignores_the_canonical_fallback_too(self):
+        surface = _cleared_pair_surface()
+        attrs = PatientInfoAttributes(surface)
+        assert attrs._screening_egfr is None
+        assert attrs.renal_adequacy_status is False
+
+        with_clearance = _cleared_pair_surface(creatinine_clearance_rate=110)
+        assert PatientInfoAttributes(with_clearance)._screening_egfr is None
+        assert PatientInfoAttributes(with_clearance).renal_adequacy_status is False
 
     @pytest.mark.django_db
     def test_an_egfr_only_trial_is_unknown_and_stays_in_search(self):
@@ -286,6 +301,24 @@ class TestRenalAdequacyRecordBackedClear:
         surface = _cleared_pair_surface()
         assert verdict(t, surface) == 'unknown'
         assert t.id in search_ids(surface)
+
+    @pytest.mark.django_db
+    def test_the_promop_row_builder_keeps_the_clear_too(self):
+        from trials.services.patient_info.promop_adapter import (
+            build_patient_info_from_promop_row,
+        )
+
+        pi = build_patient_info_from_promop_row({
+            'disease': 'Multiple Myeloma',
+            'patient_age': 60,
+            'gender': 'M',
+            'serum_creatinine_level': None,
+            'serum_creatinine_level_units': None,
+            'serum_creatinine_mg_dl': 1.0,
+        })
+        assert not any(c.startswith('egfr_') for c in codes(pi))
+        # The canonical column still feeds the scr_* arm (CB parity).
+        assert 'scr_mg_dl_lte_1_2' in codes(pi)
 
     @pytest.mark.django_db
     def test_sql_and_matcher_agree_for_a_cleared_pair(self):
