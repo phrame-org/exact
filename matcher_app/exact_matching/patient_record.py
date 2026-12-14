@@ -998,9 +998,12 @@ class PatientRecordSurface:
             # Only a unit the converter understands may compute. A missing or
             # unknown unit is not "mg/dL": `SimpleCToSiConvertor` returns the raw
             # number for '', and divides anything else by cf.
+            units_l = units.strip().lower()
+            if units_l in {'umol/l', 'µmol/l', 'μmol/l'}:
+                units_l = 'micromoles/l'
             computed = EgfrCalculator.call(SimpleNamespace(
                 serum_creatinine_level=value,
-                serum_creatinine_level_units=units.strip().lower(),
+                serum_creatinine_level_units=units_l,
                 patient_age=self.patient_age,
                 gender=self.gender,
             ))

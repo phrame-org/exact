@@ -133,6 +133,18 @@ class TestRenalAdequacyDerivation:
         assert 'scr_uln_lte_1_5' in codes(pi)
         assert attrs.renal_adequacy_has_inputs
 
+    def test_a_padded_mg_dl_unit_is_not_mis_converted(self):
+        """A padded ' MG/DL ' must not take the SI divide branch (codex review)."""
+        pi = make_patient(
+            serum_creatinine_level=Decimal('3.0'),
+            serum_creatinine_level_units=' MG/DL ',
+            gender='M',
+        )
+        assert 'scr_mg_dl_lte_3_0' in codes(pi)
+        assert 'scr_mg_dl_lte_2_5' not in codes(pi)
+        # A unit the calculator cannot read stays unknown, never eGFR 263.
+        assert not any(c.startswith('egfr_') for c in codes(pi))
+
     def test_blank_creatinine_unit_is_unknown_not_mg_dl(self):
         pi = make_patient(
             serum_creatinine_level=Decimal('1.20'),

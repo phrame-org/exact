@@ -411,6 +411,10 @@ class PatientInfoAttributes:
 
         if "units_convertor" in trial_attr_meta:
             from_unit = getattr(self.patient_info, trial_attr_meta["user_input_units_attr"])
+            if isinstance(from_unit, str):
+                # The convertors compare unit strings without stripping; a
+                # padded ' MG/DL ' would take the divide branch.
+                from_unit = from_unit.strip()
             to_unit = trial_attr_meta["default_unit"]
             user_attr_value = _finite_after_conversion(
                 trial_attr_meta["units_convertor"].call(user_attr_value, from_unit, to_unit),

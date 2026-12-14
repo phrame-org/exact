@@ -7,7 +7,13 @@ class EgfrCalculator:
         scr = patient_info.serum_creatinine_level
         age = patient_info.patient_age
         gender = patient_info.gender
-        if not scr or not age or not gender:
+        units = (patient_info.serum_creatinine_level_units or '').lower()
+        if scr is None or float(scr) <= 0 or not age or not gender:
+            return None
+        # The convertor treats a blank/unknown unit as "already mg/dL", which
+        # would turn a µmol/L reading into a wildly wrong eGFR. Only the two
+        # units the form can store are calculable.
+        if units not in ('mg/dl', 'micromoles/l'):
             return None
 
         if gender.lower() == 'f':

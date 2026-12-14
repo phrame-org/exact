@@ -20,8 +20,10 @@ class TestEgfrCalculator:
         pi = PatientInfo(patient_age=40, gender='F', serum_creatinine_level=101.1, serum_creatinine_level_units='micromoles/l')
         assert EgfrCalculator.call(pi) == 62.19
 
+        # A unit the converter cannot read is unknown, not an SI spelling:
+        # dividing by cf here would invent a normal eGFR (cb#6180 parity).
         pi = PatientInfo(patient_age=40, gender='F', serum_creatinine_level=101.1, serum_creatinine_level_units='dummy')
-        assert EgfrCalculator.call(pi) == 62.19
+        assert EgfrCalculator.call(pi) is None
 
         pi = PatientInfo(patient_age=40, gender='F', serum_creatinine_level=None)
         assert EgfrCalculator.call(pi) is None
