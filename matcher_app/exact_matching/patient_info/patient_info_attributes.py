@@ -884,7 +884,13 @@ class PatientInfoAttributes:
         consumer — `get_value` included — reads the field.
         """
         supplied = _as_reading(self.patient_info.estimated_glomerular_filtration_rate)
-        derived = _as_reading(EgfrCalculator.call(self.patient_info))
+        if getattr(self.patient_info, '_record', None) is not None:
+            # The surface property above is already the pair-derived-or-stored
+            # answer; re-running the calculator on the mapped attributes would
+            # read the canonical `_mg_dl` fallback after a deliberate clear.
+            derived = None
+        else:
+            derived = _as_reading(EgfrCalculator.call(self.patient_info))
 
         if supplied is None:
             return derived
@@ -944,20 +950,28 @@ class PatientInfoAttributes:
         µmol/L value would look like mg/dL), and a zero creatinine is not a
         measurement. Zero eGFR/CrCl is a real anuria reading, not "missing".
         """
-        unit = (getattr(self.patient_info, 'serum_creatinine_level_units', None) or '').upper()
-        # PROMOP's record adapter carries the SI unit as `UMOL/L`; CB's form
-        # stores `MICROMOLES/L`. They are the same unit to the convertor.
-        if unit in ('UMOL/L', 'µMOL/L', 'ΜMOL/L'):
-            unit = 'MICROMOLES/L'
-        # The eGFR derivation reads the creatinine pair, so it is only usable
-        # when the unit is one the form can store: leaving a blank/unknown unit
-        # to the convertor would treat a µmol/L value as mg/dL.
-        derived_egfr = (
-            self._renal_decimal(EgfrCalculator.call(self.patient_info))
-            if unit in SCR_UNITS else None
-        )
         supplied_egfr = self._renal_decimal(
             self.get_value('estimated_glomerular_filtration_rate'))
+        unit = (getattr(self.patient_info, 'serum_creatinine_level_units', None) or '').strip().upper()
+        # PROMOP's record adapter carries the SI unit as `UMOL/L`; CB's form
+        # stores `MICROMOLES/L`. They are the same unit to the convertor, and a
+        # padded token must not silently drop every scr_* criterion.
+        if unit in ('UMOL/L', 'µMOL/L', 'ΜMOL/L'):
+            unit = 'MICROMOLES/L'
+        if getattr(self.patient_info, '_record', None) is not None:
+            # The PROMOP surface already prefers its own creatinine pair and
+            # deliberately refuses to derive from the canonical `_mg_dl`
+            # fallback after a clear. Recomputing from the mapped attributes
+            # here would resurrect exactly that cleared value.
+            derived_egfr = None
+        else:
+            # The eGFR derivation reads the creatinine pair, so it is only usable
+            # when the unit is one the form can store: leaving a blank/unknown
+            # unit to the convertor would treat a µmol/L value as mg/dL.
+            derived_egfr = (
+                self._renal_decimal(EgfrCalculator.call(self.patient_info))
+                if unit in SCR_UNITS else None
+            )
         # #5331: take the worse of a supplied and a freshly derived value. A
         # stale higher value must not confirm eligibility.
         egfr_values = [v for v in (supplied_egfr, derived_egfr) if v is not None]

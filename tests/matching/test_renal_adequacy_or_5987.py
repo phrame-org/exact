@@ -6,8 +6,11 @@ per-trial verdict (`attr_match_status`) and the search filter
 the two paths cannot drift apart.
 """
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
+
+from exact_matching.patient_record import PatientRecordSurface
 
 from trials.models import Trial
 from trials.services.matching import status_equivalence as se
@@ -216,6 +219,68 @@ class TestRenalAdequacyMatcher:
         t = trial()
         pi = make_patient(estimated_glomerular_filtration_rate=20)
         assert verdict(t, pi) == 'matched'
+
+
+# ---------------------------------------------------------------------------
+# Record-backed surface: a deliberate creatinine clear
+# ---------------------------------------------------------------------------
+
+class _Record:
+    """A PROMOP row: unset columns are NULL, not missing."""
+
+    def __init__(self, **fields):
+        self.__dict__.update(fields)
+
+    def __getattr__(self, name):
+        if name.startswith('__'):
+            raise AttributeError(name)
+        return None
+
+
+class _BoundSurface(PatientRecordSurface):
+    # The matcher reads the schema off the host's PatientInfo class.
+    _meta = PatientInfo._meta
+
+
+def _cleared_pair_surface(**fields):
+    """A record whose creatinine pair was cleared but whose canonical mg/dL
+    column (and nothing else) still stands, as PROMOP leaves it after a clear."""
+    record = _Record(
+        disease='Multiple Myeloma',
+        # A reachable Person proves the age is not the unknown-DOB sentinel.
+        person=SimpleNamespace(year_of_birth=1965),
+        patient_age=60,
+        gender='M',
+        serum_creatinine_level=None,
+        serum_creatinine_level_units=None,
+        serum_creatinine_mg_dl=Decimal('1.0'),
+        estimated_glomerular_filtration_rate=None,
+        egfr_ml_min_173m2=None,
+        creatinine_clearance_rate=None,
+        creatinine_clearance_ml_min=None,
+        **fields,
+    )
+    return _BoundSurface(record)
+
+
+class TestRenalAdequacyRecordBackedClear:
+    def test_a_cleared_pair_does_not_derive_from_the_canonical_fallback(self):
+        surface = _cleared_pair_surface()
+        assert not any(c.startswith('egfr_') for c in codes(surface))
+
+    @pytest.mark.django_db
+    def test_an_egfr_only_trial_is_unknown_and_stays_in_search(self):
+        t = trial(renal_adequacy_criteria_required=['egfr_gte_60'])
+        surface = _cleared_pair_surface()
+        assert verdict(t, surface) == 'unknown'
+        assert t.id in search_ids(surface)
+
+    @pytest.mark.django_db
+    def test_sql_and_matcher_agree_for_a_cleared_pair(self):
+        trial(renal_adequacy_criteria_required=['egfr_gte_60'])
+        trial(renal_adequacy_criteria_required=['crcl_gte_60'])
+        surface = _cleared_pair_surface()
+        assert se.compare(Trial.objects.all(), surface) == []
 
 
 # ---------------------------------------------------------------------------
