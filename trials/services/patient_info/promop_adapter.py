@@ -444,10 +444,11 @@ _LAB_FALLBACKS = (
     ('pd_l1_tumor_cels', 'pd_l1_tumor_cells', None, 1),
 )
 
-#: Zero-reading fallback targets whose malformed boolean direct column is
-#: treated as absent so the canonical source (and unit) still reaches matching
-#: (#6045/#509). Other labs keep their existing malformed-boolean behaviour.
-_BOOLEAN_DIRECT_FALLBACK_TARGETS = frozenset({
+#: Zero-reading fallback targets whose unusable direct column (malformed
+#: boolean/string, non-finite or container) is treated as absent so the
+#: canonical source (and unit) still reaches matching (#6045/#509). Other labs
+#: keep their existing direct-column precedence.
+_UNUSABLE_DIRECT_FALLBACK_TARGETS = frozenset({
     'platelet_count', 'hemoglobin_level',
     'creatinine_clearance_rate', 'estimated_glomerular_filtration_rate',
     'serum_bilirubin_level_total',
@@ -691,8 +692,8 @@ def _normalize_canonical_labs(row):
         direct = row.get(target)
         direct_missing = direct is None or _is_blank_text(direct)
         missing_direct = direct_missing or (
-            isinstance(direct, bool)
-            and target in _BOOLEAN_DIRECT_FALLBACK_TARGETS
+            target in _UNUSABLE_DIRECT_FALLBACK_TARGETS
+            and _canonical_lab_value(direct, 1) is None
         )
         if (target == 'serum_creatinine_level'
                 and target in row and direct_missing):

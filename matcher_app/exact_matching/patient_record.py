@@ -27,6 +27,9 @@ prove the two agree before the injection is removed.
 
 It never persists anything and lives for one request.
 """
+from decimal import Decimal, DecimalException
+from math import isfinite
+
 from django.core.exceptions import ObjectDoesNotExist
 
 #: PROMOP's unknown date-of-birth sentinel. `patient_age` derived from it is not
@@ -46,16 +49,22 @@ def _normalize_numeric_reading(value):
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, str):
-        from decimal import Decimal, InvalidOperation
         text = value.strip()
-        if not text:
+        if not text or '_' in text:
             return None
         try:
             value = Decimal(text)
-        except (InvalidOperation, ValueError):
+        except (DecimalException, ValueError):
             return None
-        if not value.is_finite():
+    if not isinstance(value, (int, float, Decimal)):
+        return None
+    try:
+        if isinstance(value, Decimal) and not value.is_finite():
             return None
+        if not isfinite(value):
+            return None
+    except (DecimalException, ValueError, TypeError, ArithmeticError):
+        return None
     return value
 
 

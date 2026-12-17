@@ -222,18 +222,27 @@ def test_uln_fields_not_opted_in_keep_zero_blank_even_with_marker(field):
     assert attrs.get_uln_value(field) is None
 
 
-def test_surface_numeric_string_liver_enzyme_still_computes_uln():
-    """Numeric-string labs keep the ULN calculator's existing float() contract."""
+@pytest.mark.parametrize('raw, expected', [
+    ('80', 80 / 38),
+    ('0.0', None),
+    ('8__0', None),
+])
+def test_surface_numeric_string_liver_enzyme_uln(raw, expected):
+    """Numeric strings keep float() syntax, but zero still follows AST's policy."""
     surface = _Surface(_Record(
         disease=DISEASE, patient_age=65, ethnicity='asian', gender='M',
-        liver_enzyme_levels_ast='80',
+        liver_enzyme_levels_ast=raw,
     ))
-    assert PatientInfoAttributes(surface).get_uln_value(
-        'liver_enzyme_levels_ast') == pytest.approx(80 / 38)
+    uln = PatientInfoAttributes(surface).get_uln_value('liver_enzyme_levels_ast')
+    if expected is None:
+        assert uln is None
+    else:
+        assert uln == pytest.approx(expected)
 
-    trial = TrialFactory(disease=DISEASE, liver_enzyme_level_ast_uln_max=1.5)
-    assert _attr_status(trial, surface, 'liver_enzyme_levels_ast') == 'not_matched'
-    assert not _search_keeps(surface, trial)
+    if raw == '80':
+        trial = TrialFactory(disease=DISEASE, liver_enzyme_level_ast_uln_max=1.5)
+        assert _attr_status(trial, surface, 'liver_enzyme_levels_ast') == 'not_matched'
+        assert not _search_keeps(surface, trial)
 
 
 @pytest.mark.parametrize('field, uln_min_col, uln_max_col', [
@@ -258,6 +267,7 @@ def test_bilirubin_confirmed_zero_without_ethnicity_has_zero_uln_ratio(
     assert _search_keeps(patient, passing_max)
 
 
+@pytest.mark.parametrize('bad_direct', [False, 'bad'])
 @pytest.mark.parametrize('field, min_col, direct, source, normal, extra', [
     ('creatinine_clearance_rate', 'creatinine_clearance_rate_min',
      'creatinine_clearance_rate', 'creatinine_clearance_ml_min', 60, {}),
@@ -268,9 +278,9 @@ def test_bilirubin_confirmed_zero_without_ethnicity_has_zero_uln_ratio(
      'serum_bilirubin_level_total', 'bilirubin_total_mg_dl', 0.5,
      {'serum_bilirubin_level_total_units': False}),
 ])
-def test_canonical_zero_beside_malformed_boolean_direct_alias(
-        field, min_col, direct, source, normal, extra):
-    record_fields = {source: 0, direct: False, **extra}
+def test_canonical_zero_beside_unusable_direct_alias(
+        bad_direct, field, min_col, direct, source, normal, extra):
+    record_fields = {source: 0, direct: bad_direct, **extra}
     surface = _Surface(_Record(disease=DISEASE, **record_fields))
     assert field in surface._confirmed_zero_readings
     assert getattr(surface, field) == 0
@@ -287,6 +297,31 @@ def test_canonical_zero_beside_malformed_boolean_direct_alias(
     assert PatientInfoAttributes(patient).is_attr_blank(field) is False
     assert _attr_status(trial, patient, field) == 'not_matched'
     assert not _search_keeps(patient, trial)
+
+
+@pytest.mark.parametrize('bad_canonical', [
+    float('nan'), float('inf'), '1e1000000', [], {'bad': 2},
+])
+def test_nonfinite_or_non_reading_canonical_does_not_break_clearance(bad_canonical):
+    record_fields = {
+        'creatinine_clearance_rate': False,
+        'creatinine_clearance_ml_min': bad_canonical,
+    }
+    surface = _Surface(_Record(disease=DISEASE, **record_fields))
+    assert surface.creatinine_clearance_rate is None
+    assert PatientInfoAttributes(surface).is_attr_blank(
+        'creatinine_clearance_rate') is True
+
+    patient = build_patient_info_from_promop_row(
+        {**record_fields, 'disease': DISEASE, 'patient_age': 65})
+    assert PatientInfoAttributes(patient).is_attr_blank(
+        'creatinine_clearance_rate') is True
+
+    trial = TrialFactory(disease=DISEASE, creatinine_clearance_rate_min=60)
+    assert _attr_status(trial, surface, 'creatinine_clearance_rate') == 'unknown'
+    assert _search_keeps(surface, trial)
+    assert _attr_status(trial, patient, 'creatinine_clearance_rate') == 'unknown'
+    assert _search_keeps(patient, trial)
 
 
 def test_confirmed_creatinine_clearance_zero_reaches_crab_and_progression():
