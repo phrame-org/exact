@@ -209,3 +209,25 @@ def test_anc_row_with_boolean_canonical_sets_canonical_unit_on_direct_zero():
     assert UserToTrialAttrMatcher(
         trial, patient).attr_match_status('absolute_neutrophile_count') == 'not_matched'
     assert not _search_keeps(patient, trial)
+
+
+def test_boolean_canonical_count_resets_unit_when_reading_is_discarded():
+    row = normalize_promop_row({
+        'disease': 'multiple myeloma',
+        'anc_thousand_per_ul': False,
+        'absolute_neutrophile_count_units': False,
+    })
+    assert row['absolute_neutrophile_count'] is None
+    assert row['absolute_neutrophile_count_units'] == 'CELLS/UL'
+    patient = build_patient_info_from_promop_row({
+        'disease': 'multiple myeloma',
+        'anc_thousand_per_ul': False,
+        'absolute_neutrophile_count_units': False,
+    })
+    assert PatientInfoAttributes(
+        patient).is_attr_blank('absolute_neutrophile_count') is True
+    trial = TrialFactory(
+        disease='multiple myeloma', absolute_neutrophile_count_min=1000)
+    assert UserToTrialAttrMatcher(
+        trial, patient).attr_match_status('absolute_neutrophile_count') == 'unknown'
+    assert _search_keeps(patient, trial)

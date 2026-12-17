@@ -135,6 +135,26 @@ def edited_field_names(edited):
     return as_field_names(edited)
 
 
+def confirmed_zero_readings_for_sources(value_for_source, edited_fields):
+    """Shared PROMOP zero-proof rule over a source-column value accessor.
+
+    A measured zero in any mapped source column proves the reading even beside
+    a malformed boolean alias. Otherwise a `user_edited_fields` edit naming a
+    source proves it, unless the source value is a malformed boolean (#6045).
+    """
+    edited = edited_field_names(edited_fields)
+    confirmed = set()
+    for name, sources in PROMOP_ZERO_SOURCES.items():
+        values = [value_for_source(source) for source in sources]
+        if any(is_measured_zero(value) for value in values):
+            confirmed.add(name)
+            continue
+        if edited & set(sources):
+            if not any(isinstance(value, bool) for value in values):
+                confirmed.add(name)
+    return frozenset(confirmed)
+
+
 def record_confirmed_zero_readings(record):
     """Which blood-count zeros a PROMOP-shaped record proves are answers.
 
@@ -145,18 +165,7 @@ def record_confirmed_zero_readings(record):
     """
     if record is None:
         return frozenset()
-    edited = edited_field_names(getattr(record, 'user_edited_fields', None))
-    confirmed = set()
-    for name, sources in PROMOP_ZERO_SOURCES.items():
-        values = [getattr(record, source, None) for source in sources]
-        # A measured zero in any source column is evidence on its own; a
-        # malformed boolean alias beside it must not hide the reading (#6045).
-        if any(is_measured_zero(value) for value in values):
-            confirmed.add(name)
-            continue
-        if edited & set(sources):
-            # A boolean is malformed wire data, never a measured zero (#6045):
-            # do not let an edit marker turn it into one on the surface.
-            if not any(isinstance(value, bool) for value in values):
-                confirmed.add(name)
-    return frozenset(confirmed)
+    return confirmed_zero_readings_for_sources(
+        lambda source: getattr(record, source, None),
+        getattr(record, 'user_edited_fields', None),
+    )

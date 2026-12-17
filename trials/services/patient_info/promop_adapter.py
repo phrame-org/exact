@@ -635,23 +635,11 @@ def capture_confirmed_zero_readings(row):
     and must not exclude a patient from an authored minimum.
     """
     from exact_matching.patient_info.zero_readings import (
-        PROMOP_ZERO_SOURCES, edited_field_names, is_measured_zero,
+        confirmed_zero_readings_for_sources,
     )
 
-    edited = edited_field_names(row.get('user_edited_fields'))
-    confirmed = set()
-    for name, sources in PROMOP_ZERO_SOURCES.items():
-        values = [row.get(source) for source in sources]
-        # A measured zero in any source column is evidence on its own; a
-        # malformed boolean alias beside it must not hide the reading (#6045).
-        if any(is_measured_zero(value) for value in values):
-            confirmed.add(name)
-            continue
-        if edited & set(sources):
-            # A boolean is malformed wire data, not a measured zero (#6045).
-            if not any(isinstance(value, bool) for value in values):
-                confirmed.add(name)
-    return frozenset(confirmed)
+    return confirmed_zero_readings_for_sources(
+        row.get, row.get('user_edited_fields'))
 
 
 def _normalize_canonical_labs(row):
@@ -681,8 +669,12 @@ def _normalize_canonical_labs(row):
                     if unit is not None:
                         row[f'{target}_units'] = unit
                 else:
-                    # It also cannot leave an untrusted nonzero alias in place.
+                    # It also cannot leave an untrusted nonzero alias in place,
+                    # and a malformed direct unit must not break conversion of
+                    # the discarded (None) reading (#6045).
                     row[target] = None
+                    if unit is not None:
+                        row[f'{target}_units'] = unit
             elif is_measured_zero(row.get(target)):
                 # Canonical absent/blank: normalize a confirmed direct zero to
                 # the canonical unit for the same reason (#6045).

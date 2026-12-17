@@ -39,10 +39,22 @@ UNKNOWN_YEAR_OF_BIRTH = 1900
 def _scaled(value, factor):
     """Multiply a numeric value by a unit-scale factor, preserving None (= unknown).
 
-    Booleans are malformed wire data, never numeric readings (#6045).
+    Booleans and unparseable strings are malformed wire data, never numeric
+    readings; numeric strings (e.g. '0.0') normalize to a number first (#6045).
     """
     if value is None or isinstance(value, bool):
         return None
+    if isinstance(value, str):
+        from decimal import Decimal, InvalidOperation
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            value = Decimal(text)
+        except (InvalidOperation, ValueError):
+            return None
+        if not value.is_finite():
+            return None
     return value * factor
 
 
@@ -51,7 +63,21 @@ def _usable_direct(record, field):
     direct = getattr(record, field, None)
     if direct is None or isinstance(direct, bool):
         return None
+    if isinstance(direct, str):
+        from exact_matching.patient_info.zero_readings import is_measured_zero
+        if is_measured_zero(direct):
+            return 0
     return direct
+
+
+def _normalize_zero_reading(value):
+    """Normalize a measured zero (including untyped string zeros) to numeric 0."""
+    if isinstance(value, bool):
+        return None
+    from exact_matching.patient_info.zero_readings import is_measured_zero
+    if is_measured_zero(value):
+        return 0
+    return value
 
 
 def _prefer_direct(record, field, otherwise):
@@ -737,6 +763,9 @@ _FIELD_MAPS = {
         lambda r: _canonical_or_confirmed_direct_zero(
             r.alc_thousand_per_ul,
             getattr(r, 'absolute_lymphocyte_count', None), 1000),
+    'clonal_plasma_cells':
+        lambda r: _normalize_zero_reading(
+            getattr(r, 'clonal_plasma_cells', None)),
     # Demographics (#4887). PROMOP's derivation speaks its own dialect for both of these, so the
     # surface converts them back into the vocabulary the matcher's configs are written against.
     #

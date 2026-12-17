@@ -469,3 +469,49 @@ def test_boolean_direct_alias_with_canonical_zero_matches_both_surfaces():
         assert UserToTrialAttrMatcher(
             trial, patient).attr_match_status('hemoglobin_level') == 'not_matched'
         assert not _search_keeps(patient, trial)
+
+
+@pytest.mark.parametrize('field, min_col, max_col, normal, disease, sources',
+                         FIELDS, ids=FIELD_IDS)
+def test_string_zero_sources_are_numeric_readings_on_surface(
+        field, min_col, max_col, normal, disease, sources):
+    failing = TrialFactory(disease=disease, **{min_col: normal})
+    for source in sources:
+        surface = _Surface(_Record(disease=disease, **{source: '0.0'}))
+        assert surface._confirmed_zero_readings
+        assert getattr(surface, field) == 0
+        assert PatientInfoAttributes(surface).is_attr_blank(field) is False
+        assert UserToTrialAttrMatcher(
+            failing, surface).attr_match_status(field) == 'not_matched'
+        assert not _search_keeps(surface, failing)
+
+
+def test_platelet_surface_string_zero_fallback_beside_boolean_direct():
+    surface = _Surface(_Record(
+        disease='multiple myeloma',
+        platelet_count=False,
+        platelet_count_thousand_per_ul='0.0',
+    ))
+    assert surface.platelet_count == 0
+    assert PatientInfoAttributes(surface).is_attr_blank('platelet_count') is False
+    trial = TrialFactory(disease='multiple myeloma', platelet_count_min=100000)
+    assert UserToTrialAttrMatcher(
+        trial, surface).attr_match_status('platelet_count') == 'not_matched'
+    assert not _search_keeps(surface, trial)
+
+
+def test_host_boolean_numeric_value_is_unknown_before_unit_conversion():
+    patient = PatientInfo(
+        disease='multiple myeloma',
+        patient_age=65,
+        white_blood_cell_count=False,
+        white_blood_cell_count_units='CELLS/UL',
+    )
+    patient._confirmed_zero_readings = frozenset({'white_blood_cell_count'})
+    assert PatientInfoAttributes(patient).get_value('white_blood_cell_count') is None
+    assert PatientInfoAttributes(patient).is_attr_blank('white_blood_cell_count') is True
+    trial = TrialFactory(
+        disease='multiple myeloma', white_blood_cell_count_min=7000)
+    assert UserToTrialAttrMatcher(
+        trial, patient).attr_match_status('white_blood_cell_count') == 'unknown'
+    assert _search_keeps(patient, trial)

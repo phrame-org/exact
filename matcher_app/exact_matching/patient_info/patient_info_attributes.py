@@ -418,6 +418,20 @@ class PatientInfoAttributes:
             except:
                 pass
 
+        if isinstance(user_attr_value, bool):
+            if 'computed_value_type' in trial_attr_meta:
+                attr_type = trial_attr_meta['computed_value_type']
+            else:
+                attr_type = type(self.patient_info.__class__._meta.get_field(attr_name))
+            if attr_type in (
+                'int', models.fields.IntegerField,
+                'float', models.fields.DecimalField,
+                'float', models.fields.FloatField,
+            ):
+                # Malformed boolean wire data is not numeric: reject before
+                # a unit conversion can turn False into 0 (#6045).
+                return None
+
         if "units_convertor" in trial_attr_meta:
             from_unit = getattr(self.patient_info, trial_attr_meta["user_input_units_attr"])
             if isinstance(from_unit, str):
