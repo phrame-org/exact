@@ -57,6 +57,12 @@ def _usable_direct(record, field):
 def _prefer_direct(record, field, otherwise):
     """The direct CB-parity value if PROMOP populated it (post pin-bump #4800 dev derives several
     directly), else the fallback conversion. Keeps the maps non-throwaway across the bump."""
+    direct = getattr(record, field, None)
+    return direct if direct is not None else otherwise
+
+
+def _prefer_direct_zero_lab(record, field, otherwise):
+    """`_prefer_direct` for the zero-reading labs (#6045): ignore malformed booleans."""
     direct = _usable_direct(record, field)
     return direct if direct is not None else otherwise
 
@@ -137,7 +143,7 @@ def _creatinine_unit(record):
     calculator and the criteria gate both read it as unknown.
     """
     from exact_matching.patient_info.creatinine_units import canonical_creatinine_unit
-    if _usable_direct(record, 'serum_creatinine_level') is None:
+    if getattr(record, 'serum_creatinine_level', None) is None:
         return 'mg/dL'
     raw = getattr(record, 'serum_creatinine_level_units', None)
     return canonical_creatinine_unit(raw) or raw
@@ -696,7 +702,8 @@ _FIELD_MAPS = {
     # that value to None. So prefer the direct value (correct value+unit) and fall back to the ×1000
     # canonical (#4764: CB's canonical is now cells/µL) when only the LOINC/source-value path populated it.
     'platelet_count':
-        lambda r: _prefer_direct(r, 'platelet_count', _scaled(r.platelet_count_thousand_per_ul, 1000)),
+        lambda r: _prefer_direct_zero_lab(
+            r, 'platelet_count', _scaled(r.platelet_count_thousand_per_ul, 1000)),
     'platelet_count_units':
         lambda r: r.platelet_count_units
         if _usable_direct(r, 'platelet_count') is not None else 'CELLS/UL',
@@ -713,8 +720,7 @@ _FIELD_MAPS = {
         lambda r: _prefer_direct(r, 'red_blood_cell_count', r.rbc_million_per_ul),
     'red_blood_cell_count_units':
         lambda r: '10*6/uL'
-        if (_usable_direct(r, 'red_blood_cell_count') is not None
-            or r.rbc_million_per_ul is not None)
+        if (r.red_blood_cell_count is not None or r.rbc_million_per_ul is not None)
         else r.red_blood_cell_count_units,
     # absolute_lymphocyte_count (MCL/CLL lymphocytosis, cells/µL) — ×1000 from the 10³/µL source, no
     # *_units field. Deliberately NOT _prefer_direct here (#4825): the PROMOP `absolute_lymphocyte_count`
@@ -787,7 +793,7 @@ _FIELD_MAPS = {
     # is correct, and this is strictly better than the pre-fix read-gap (unknown), so it does not block.
 
     'hemoglobin_level':
-        lambda r: _prefer_direct(r, 'hemoglobin_level', r.hemoglobin_g_dl),
+        lambda r: _prefer_direct_zero_lab(r, 'hemoglobin_level', r.hemoglobin_g_dl),
     'hemoglobin_level_units':
         lambda r: r.hemoglobin_level_units
         if _usable_direct(r, 'hemoglobin_level') is not None else 'g/dL',
@@ -797,13 +803,11 @@ _FIELD_MAPS = {
     'albumin_level':
         lambda r: _prefer_direct(r, 'albumin_level', r.albumin_g_dl),
     'albumin_level_units':
-        lambda r: r.albumin_level_units
-        if _usable_direct(r, 'albumin_level') is not None else 'g/dL',
+        lambda r: r.albumin_level_units if r.albumin_level is not None else 'g/dL',
     'serum_calcium_level':
         lambda r: _prefer_direct(r, 'serum_calcium_level', r.serum_calcium_mg_dl),
     'serum_calcium_level_units':
-        lambda r: r.serum_calcium_level_units
-        if _usable_direct(r, 'serum_calcium_level') is not None else 'mg/dL',
+        lambda r: r.serum_calcium_level_units if r.serum_calcium_level is not None else 'mg/dL',
     # serum_creatinine / total-bilirubin — same Group-R pattern (rename, no scale; SimpleCToSiConvertor
     # cf 88.42/17.1 is identity when from==to, so the paired 'mg/dL' unit keeps the canonical fallback
     # un-rescaled). This enables the ABSOLUTE-threshold match (trial *_abs_min/max, read via the mapping
@@ -815,8 +819,7 @@ _FIELD_MAPS = {
     'serum_bilirubin_level_total':
         lambda r: _prefer_direct(r, 'serum_bilirubin_level_total', r.bilirubin_total_mg_dl),
     'serum_bilirubin_level_total_units':
-        lambda r: r.serum_bilirubin_level_total_units
-        if _usable_direct(r, 'serum_bilirubin_level_total') is not None else 'mg/dL',
+        lambda r: r.serum_bilirubin_level_total_units if r.serum_bilirubin_level_total is not None else 'mg/dL',
     # cytogenic_markers — PROMOP renamed the column (`cytogenic` -> `cytogenetic`) and
     # owns its own canonical vocabulary, so translate to CB's codes on the way in
     # (#5483, W6). Without this the field reads None for every PROMOP patient and the

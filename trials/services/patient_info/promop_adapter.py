@@ -444,6 +444,13 @@ _LAB_FALLBACKS = (
     ('pd_l1_tumor_cels', 'pd_l1_tumor_cells', None, 1),
 )
 
+#: Zero-reading fallback targets whose malformed boolean direct column is
+#: treated as absent so the canonical source (and unit) still reaches matching
+#: (#6045). Other labs keep their existing malformed-boolean behaviour.
+_BOOLEAN_DIRECT_FALLBACK_TARGETS = frozenset({
+    'platelet_count', 'hemoglobin_level',
+})
+
 # Counts whose DIRECT CB-parity column is an unreliable copy of the canonical
 # thousands/µL source, so the canonical value wins whenever it is supplied
 # (#627 for WBC, #628 for ANC/ALC). CB's `promop_surface._FIELD_MAPS` documents
@@ -665,11 +672,23 @@ def _normalize_canonical_labs(row):
         canonical = row.get(source)
         if (canonical is None or isinstance(canonical, bool)
                 or _is_blank_text(canonical)):
-            if isinstance(canonical, bool) and not is_measured_zero(row.get(target)):
-                # A malformed canonical boolean does not overwrite a measured
-                # direct zero, but it also cannot leave an untrusted nonzero
-                # alias in place (#6045).
-                row[target] = None
+            if isinstance(canonical, bool):
+                if is_measured_zero(row.get(target)):
+                    # A malformed canonical boolean does not overwrite a
+                    # measured direct zero, and the canonical unit is rewritten
+                    # so a malformed direct unit cannot crash conversion (#6045).
+                    row[target] = 0
+                    if unit is not None:
+                        row[f'{target}_units'] = unit
+                else:
+                    # It also cannot leave an untrusted nonzero alias in place.
+                    row[target] = None
+            elif is_measured_zero(row.get(target)):
+                # Canonical absent/blank: normalize a confirmed direct zero to
+                # the canonical unit for the same reason (#6045).
+                row[target] = 0
+                if unit is not None:
+                    row[f'{target}_units'] = unit
             continue
         row[target] = _canonical_lab_value(canonical, scale)
         if unit is not None:
@@ -677,7 +696,10 @@ def _normalize_canonical_labs(row):
     for target, source, unit, scale in _LAB_FALLBACKS:
         direct = row.get(target)
         direct_missing = direct is None or _is_blank_text(direct)
-        missing_direct = direct_missing or isinstance(direct, bool)
+        missing_direct = direct_missing or (
+            isinstance(direct, bool)
+            and target in _BOOLEAN_DIRECT_FALLBACK_TARGETS
+        )
         if (target == 'serum_creatinine_level'
                 and target in row and direct_missing):
             # The source named the pair as null on purpose. Keep it null and
