@@ -114,7 +114,18 @@ def _prefer_direct_zero_lab(record, field, otherwise):
 
 def _prefer_direct_numeric(record, field, otherwise):
     """`_prefer_direct` with numeric wire strings normalized (#509)."""
-    return _normalize_numeric_reading(_prefer_direct(record, field, otherwise))
+    direct = _usable_direct(record, field)
+    if direct is not None:
+        return direct
+    return _normalize_numeric_reading(otherwise)
+
+
+def _canonical_first_lab(record, source, field):
+    """Prefer a populated canonical column over its unreliable mirror (#557)."""
+    canonical = getattr(record, source, None)
+    if canonical is not None and not (isinstance(canonical, str) and not canonical.strip()):
+        return _normalize_numeric_reading(canonical)
+    return _usable_direct(record, field)
 
 
 def _canonical_or_confirmed_direct_zero(canonical, direct, factor):
@@ -193,7 +204,7 @@ def _creatinine_unit(record):
     calculator and the criteria gate both read it as unknown.
     """
     from exact_matching.patient_info.creatinine_units import canonical_creatinine_unit
-    if getattr(record, 'serum_creatinine_level', None) is None:
+    if _usable_direct(record, 'serum_creatinine_level') is None:
         return 'mg/dL'
     raw = getattr(record, 'serum_creatinine_level_units', None)
     return canonical_creatinine_unit(raw) or raw
@@ -824,8 +835,8 @@ _FIELD_MAPS = {
     # This is a read adapter, not evidence of host source-write support.
     'stem_cell_transplant_date': lambda r: r.sct_date,
     'lactate_dehydrogenase_level':
-        lambda r: _prefer_direct_numeric(
-            r, 'lactate_dehydrogenase_level', r.ldh_u_l),
+        lambda r: _canonical_first_lab(
+            r, 'ldh_u_l', 'lactate_dehydrogenase_level'),
     'liver_enzyme_levels_alt':
         lambda r: _prefer_direct_numeric(
             r, 'liver_enzyme_levels_alt', r.alt_u_l),
@@ -873,12 +884,14 @@ _FIELD_MAPS = {
         lambda r: _prefer_direct_numeric(
             r, 'albumin_level', r.albumin_g_dl),
     'albumin_level_units':
-        lambda r: r.albumin_level_units if r.albumin_level is not None else 'g/dL',
+        lambda r: r.albumin_level_units
+        if _usable_direct(r, 'albumin_level') is not None else 'g/dL',
     'serum_calcium_level':
         lambda r: _prefer_direct_numeric(
             r, 'serum_calcium_level', r.serum_calcium_mg_dl),
     'serum_calcium_level_units':
-        lambda r: r.serum_calcium_level_units if r.serum_calcium_level is not None else 'mg/dL',
+        lambda r: r.serum_calcium_level_units
+        if _usable_direct(r, 'serum_calcium_level') is not None else 'mg/dL',
     # serum_creatinine / total-bilirubin — same Group-R pattern (rename, no scale; SimpleCToSiConvertor
     # cf 88.42/17.1 is identity when from==to, so the paired 'mg/dL' unit keeps the canonical fallback
     # un-rescaled). This enables the ABSOLUTE-threshold match (trial *_abs_min/max, read via the mapping
@@ -1133,7 +1146,8 @@ class PatientRecordSurface:
         # Read the record's own pair, not `self.serum_creatinine_level`: that
         # mapping substitutes the canonical mg/dL column when the pair is
         # cleared, which would resurrect a stale answer after a deliberate clear.
-        value = getattr(record, 'serum_creatinine_level', None)
+        value = _normalize_numeric_reading(
+            getattr(record, 'serum_creatinine_level', None))
         units_l = canonical_creatinine_unit(
             getattr(record, 'serum_creatinine_level_units', None))
         computed = None

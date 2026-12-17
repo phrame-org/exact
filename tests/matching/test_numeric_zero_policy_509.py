@@ -8,7 +8,10 @@ unconfirmed/legacy 0 stays Unknown. Every other numeric field keeps the legacy
 "0 means not entered" rule, including fields with a ULN calculator whose zero is
 not opted in. `get_uln_value` no longer drops a confirmed-zero ratio of 0.
 """
+import json
+
 import pytest
+from rest_framework.renderers import JSONRenderer
 
 from exact_matching.matcher import UserToTrialAttrMatcher
 from exact_matching.patient_info.configs import USER_TO_TRIAL_ATTRS_MAPPING
@@ -269,12 +272,54 @@ def test_strict_inline_underscore_numeric_string_is_refused():
             _row('creatinine_clearance_rate', '8_0'), strict=True)
 
 
+def test_surface_egfr_ignores_malformed_creatinine_string():
+    record = _Record(
+        disease=DISEASE, patient_age=65, gender='M',
+        serum_creatinine_level='1_2',
+        serum_creatinine_level_units='MG/DL',
+    )
+    surface = _Surface(record)
+    assert surface.serum_creatinine_level is None
+    assert surface.estimated_glomerular_filtration_rate is None
+
+
+def test_surface_prefers_canonical_ldh_over_malformed_mirror():
+    surface = _Surface(_Record(
+        disease=DISEASE, patient_age=65,
+        ldh_u_l=300, lactate_dehydrogenase_level='3_00',
+    ))
+    assert surface.lactate_dehydrogenase_level == 300
+    assert PatientInfoAttributes(surface).get_value(
+        'lactate_dehydrogenase_level') == 300
+
+
+def test_blank_direct_lab_falls_back_to_canonical_on_both_paths():
+    record = _Record(
+        disease=DISEASE, patient_age=65,
+        liver_enzyme_levels_ast='', ast_u_l=80,
+    )
+    surface = _Surface(record)
+    assert surface.liver_enzyme_levels_ast == 80
+    row = {
+        'disease': DISEASE, 'patient_age': 65,
+        'liver_enzyme_levels_ast': '', 'ast_u_l': 80,
+    }
+    patient = build_patient_info_from_promop_row(dict(row))
+    assert patient.liver_enzyme_levels_ast == pytest.approx(80)
+
+
 def test_malformed_direct_lab_without_canonical_stays_unknown_on_both_paths():
     record = _Record(disease=DISEASE, creatinine_clearance_rate='8_0')
     surface = _Surface(record)
     assert surface.creatinine_clearance_rate is None
     row = {'disease': DISEASE, 'patient_age': 65,
            'creatinine_clearance_rate': '8_0'}
+    normalized = normalize_promop_row(dict(row))
+    assert normalized['creatinine_clearance_rate'] is None
+    # The normalized row must remain valid for the strict inline round trip.
+    strict = _build_in_memory(json.loads(JSONRenderer().render(normalized)), strict=True)
+    assert PatientInfoAttributes(strict).is_attr_blank(
+        'creatinine_clearance_rate') is True
     patient = build_patient_info_from_promop_row(dict(row))
     assert PatientInfoAttributes(surface).is_attr_blank(
         'creatinine_clearance_rate') is True
