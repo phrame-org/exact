@@ -659,18 +659,27 @@ def _normalize_canonical_labs(row):
     # Any other supplied canonical value still wins even when unparseable —
     # the alias is then untrustworthy (it may be the 1000x-low copy), so the
     # honest answer is unknown rather than a number that could be 10^3 wrong.
+    from exact_matching.patient_info.zero_readings import is_measured_zero
+
     for target, source, unit, scale in _CANONICAL_WINS:
         canonical = row.get(source)
-        if canonical is None or _is_blank_text(canonical):
+        if (canonical is None or isinstance(canonical, bool)
+                or _is_blank_text(canonical)):
+            if isinstance(canonical, bool) and not is_measured_zero(row.get(target)):
+                # A malformed canonical boolean does not overwrite a measured
+                # direct zero, but it also cannot leave an untrusted nonzero
+                # alias in place (#6045).
+                row[target] = None
             continue
         row[target] = _canonical_lab_value(canonical, scale)
         if unit is not None:
             row[f'{target}_units'] = unit
     for target, source, unit, scale in _LAB_FALLBACKS:
         direct = row.get(target)
-        missing_direct = direct is None or _is_blank_text(direct)
+        direct_missing = direct is None or _is_blank_text(direct)
+        missing_direct = direct_missing or isinstance(direct, bool)
         if (target == 'serum_creatinine_level'
-                and target in row and missing_direct):
+                and target in row and direct_missing):
             # The source named the pair as null on purpose. Keep it null and
             # carry the canonical column separately: eGFR stays unknown, and
             # the scr_* arm can still read the canonical fact. This is the

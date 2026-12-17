@@ -173,3 +173,20 @@ def test_measured_source_zero_survives_a_boolean_alias_with_an_edit_marker():
     assert UserToTrialAttrMatcher(
         trial, patient).attr_match_status('absolute_lymphocyte_count') == 'not_matched'
     assert not _search_keeps(patient, trial)
+
+
+def test_anc_row_preserves_a_direct_zero_beside_a_boolean_canonical():
+    patient = build_patient_info_from_promop_row({
+        'disease': 'multiple myeloma',
+        'patient_age': 65,
+        'anc_thousand_per_ul': False,
+        'absolute_neutrophile_count': 0,
+    })
+    assert zero_is_confirmed_answer(patient, 'absolute_neutrophile_count') is True
+    assert PatientInfoAttributes(
+        patient).is_attr_blank('absolute_neutrophile_count') is False
+    trial = TrialFactory(
+        disease='multiple myeloma', absolute_neutrophile_count_min=1000)
+    assert UserToTrialAttrMatcher(
+        trial, patient).attr_match_status('absolute_neutrophile_count') == 'not_matched'
+    assert not _search_keeps(patient, trial)

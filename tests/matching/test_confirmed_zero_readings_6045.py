@@ -415,3 +415,57 @@ def test_record_surface_does_not_require_optional_direct_alias_attributes():
     ))
     assert surface.white_blood_cell_count == 7500
     assert surface.absolute_lymphocyte_count == 5000
+
+
+def test_boolean_direct_alias_uses_canonical_unit():
+    surface = _Surface(_Record(
+        disease='multiple myeloma',
+        hemoglobin_level=False,
+        hemoglobin_level_units='G/L',
+        hemoglobin_g_dl=12,
+    ))
+    assert surface.hemoglobin_level == 12
+    assert surface.hemoglobin_level_units == 'g/dL'
+    trial = TrialFactory(disease='multiple myeloma', hemoglobin_level_min=9)
+    assert UserToTrialAttrMatcher(trial, surface).attr_match_status('hemoglobin_level') == 'matched'
+    assert _search_keeps(surface, trial)
+
+
+def test_anc_surface_preserves_a_direct_zero_beside_a_boolean_canonical():
+    surface = _Surface(_Record(
+        disease='multiple myeloma',
+        anc_thousand_per_ul=False,
+        absolute_neutrophile_count=0,
+    ))
+    assert 'absolute_neutrophile_count' in surface._confirmed_zero_readings
+    assert surface.absolute_neutrophile_count == 0
+    assert PatientInfoAttributes(surface).is_attr_blank('absolute_neutrophile_count') is False
+    trial = TrialFactory(
+        disease='multiple myeloma', absolute_neutrophile_count_min=1000)
+    assert UserToTrialAttrMatcher(
+        trial, surface).attr_match_status('absolute_neutrophile_count') == 'not_matched'
+    assert not _search_keeps(surface, trial)
+
+
+def test_boolean_direct_alias_with_canonical_zero_matches_both_surfaces():
+    from trials.services.patient_info.promop_adapter import build_patient_info_from_promop_row
+
+    row = {
+        'disease': 'multiple myeloma',
+        'patient_age': 65,
+        'hemoglobin_g_dl': 0,
+        'hemoglobin_level': False,
+        'hemoglobin_level_units': 'G/L',
+        'user_edited_fields': ['hemoglobin_g_dl'],
+    }
+    trial = TrialFactory(disease='multiple myeloma', hemoglobin_level_min=9)
+    patients = (
+        _Surface(_Record(**row)),
+        build_patient_info_from_promop_row(dict(row)),
+    )
+    for patient in patients:
+        assert 'hemoglobin_level' in patient._confirmed_zero_readings
+        assert PatientInfoAttributes(patient).is_attr_blank('hemoglobin_level') is False
+        assert UserToTrialAttrMatcher(
+            trial, patient).attr_match_status('hemoglobin_level') == 'not_matched'
+        assert not _search_keeps(patient, trial)
