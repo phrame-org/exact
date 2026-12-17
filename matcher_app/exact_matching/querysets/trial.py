@@ -2283,13 +2283,17 @@ class TrialQuerySet(models.QuerySet):
                 )
 
                 user_attr_value_uln = patient_info_attr.get_uln_value(user_attr)
-                if user_attr_value_uln:
+                if user_attr_value_uln is not None:
                     uln_attr_min_name = trial_attr_meta["uln_attr_min"]
                     uln_attr_max_name = trial_attr_meta["uln_attr_max"]
-                    # The only call site that passes it (cb#4863) — see the note on
-                    # min_max_match. The absolute pair a few lines up deliberately does not.
+                    # #509: a confirmed zero's ULN ratio is 0, not "blank";
+                    # only `zero_reading` may bypass the helper's 0-skip.
+                    # The only call site that passes equal_bounds_are_ceiling
+                    # (cb#4863) — see the note on min_max_match. The absolute
+                    # pair a few lines up deliberately does not.
                     scope = scope.eligible_for_min_max_value(
                         uln_attr_min_name, uln_attr_max_name, user_attr_value_uln,
+                        skip_blank=not zero_reading,
                         equal_bounds_are_ceiling=True,
                         trial_disease_scope=trial_disease_scope)
 

@@ -247,6 +247,25 @@ def _as_reading(value):
     return value
 
 
+def _uln_reading(value):
+    """A finite numeric lab value for a ULN calculator, including wire strings.
+
+    The package surface can expose a raw numeric string for labs whose
+    `_FIELD_MAPS` entry is not normalized. The ULN calculators have always
+    accepted those through `float()`, so match that syntax here while rejecting
+    malformed/boolean/non-finite values (#509).
+    """
+    if isinstance(value, str):
+        text = value.strip()
+        if not text or '_' in text:
+            return None
+        try:
+            value = float(text)
+        except (ValueError, TypeError, OverflowError):
+            return None
+    return _as_reading(value)
+
+
 class PatientInfoAttributes:
     def __init__(self, patient_info):
         self.patient_info = patient_info
@@ -313,8 +332,8 @@ class PatientInfoAttributes:
                 is_blank = True
             if user_attr_type in ['str', models.fields.CharField] and user_attr_value == '':
                 is_blank = True
-            # #5986/#786: for the flagged blood counts a measured 0 is a real
-            # reading (a life-threatening count), not "not entered" — but only
+            # #5986/#786/#509: a field opted into `zero_is_a_reading` treats
+            # its measured 0 as a real reading, not "not entered" — but only
             # when the host has proven the stored 0 is an answer. Without the
             # marker it stays Unknown, so a former `create_missing_info` seed
             # (or an unproven web-form zero) cannot exclude a patient from an
@@ -497,10 +516,22 @@ class PatientInfoAttributes:
         uln_user_attr_value = None
 
         if "uln_calculator" in trial_attr_meta:
-            user_attr_value = self.get_value(attr_name)
+            # #509: `0` is a value, not "no reading", but whether it is a
+            # reading is the field's explicit zero policy — `is_attr_blank`
+            # owns it (a confirmed zero on a flagged bilirubin yields ratio 0;
+            # an unconfirmed/blank zero still yields None).
+            user_attr_value = _uln_reading(self.get_value(attr_name))
 
-            if user_attr_value:
-                uln_user_attr_value = trial_attr_meta["uln_calculator"].call(user_attr_value, self.patient_info)
+            if user_attr_value is not None:
+                if user_attr_value == 0:
+                    if is_zero_reading(trial_attr_meta, self.patient_info, attr_name):
+                        # A confirmed zero is 0 / any positive ULN norm, even
+                        # when ethnicity is missing and the calculator cannot
+                        # pick a norm; otherwise it would hide behind Unknown
+                        # (#509).
+                        uln_user_attr_value = 0.0
+                elif not self.is_attr_blank(attr_name):
+                    uln_user_attr_value = trial_attr_meta["uln_calculator"].call(user_attr_value, self.patient_info)
 
         return uln_user_attr_value
 
@@ -951,6 +982,8 @@ class PatientInfoAttributes:
     @staticmethod
     def _renal_decimal(value):
         if value is None:
+            return None
+        if isinstance(value, str) and '_' in value:
             return None
         try:
             return Decimal(str(value))

@@ -27,6 +27,9 @@ prove the two agree before the injection is removed.
 
 It never persists anything and lives for one request.
 """
+from decimal import Decimal, DecimalException
+from math import isfinite
+
 from django.core.exceptions import ObjectDoesNotExist
 
 #: PROMOP's unknown date-of-birth sentinel. `patient_age` derived from it is not
@@ -46,22 +49,27 @@ def _normalize_numeric_reading(value):
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, str):
-        from decimal import Decimal, InvalidOperation
         text = value.strip()
-        if not text:
+        if not text or '_' in text:
             return None
         try:
             value = Decimal(text)
-        except (InvalidOperation, ValueError):
+        except (DecimalException, ValueError):
             return None
-        if not value.is_finite():
+    if not isinstance(value, (int, float, Decimal)):
+        return None
+    try:
+        if isinstance(value, Decimal) and not value.is_finite():
             return None
+        if not isfinite(value):
+            return None
+    except (DecimalException, ValueError, TypeError, ArithmeticError):
+        return None
     return value
 
 
 def _scaled(value, factor):
     """Multiply a numeric value by a unit-scale factor, preserving None (= unknown)."""
-    from decimal import DecimalException
     value = _normalize_numeric_reading(value)
     if value is None:
         return None
@@ -102,6 +110,22 @@ def _prefer_direct_zero_lab(record, field, otherwise):
     if direct is not None:
         return direct
     return _normalize_numeric_reading(otherwise)
+
+
+def _prefer_direct_numeric(record, field, otherwise):
+    """`_prefer_direct` with numeric wire strings normalized (#509)."""
+    direct = _usable_direct(record, field)
+    if direct is not None:
+        return direct
+    return _normalize_numeric_reading(otherwise)
+
+
+def _canonical_first_lab(record, source, field):
+    """Prefer a populated canonical column over its unreliable mirror (#557)."""
+    canonical = getattr(record, source, None)
+    if canonical is not None and not (isinstance(canonical, str) and not canonical.strip()):
+        return _normalize_numeric_reading(canonical)
+    return _usable_direct(record, field)
 
 
 def _canonical_or_confirmed_direct_zero(canonical, direct, factor):
@@ -180,7 +204,7 @@ def _creatinine_unit(record):
     calculator and the criteria gate both read it as unknown.
     """
     from exact_matching.patient_info.creatinine_units import canonical_creatinine_unit
-    if getattr(record, 'serum_creatinine_level', None) is None:
+    if _usable_direct(record, 'serum_creatinine_level') is None:
         return 'mg/dL'
     raw = getattr(record, 'serum_creatinine_level_units', None)
     return canonical_creatinine_unit(raw) or raw
@@ -754,7 +778,8 @@ _FIELD_MAPS = {
     # while the canonical column still holds the pre-edit value. Fall back to the
     # canonical column when the direct one is empty. Both hold million/µL.
     'red_blood_cell_count':
-        lambda r: _prefer_direct(r, 'red_blood_cell_count', r.rbc_million_per_ul),
+        lambda r: _prefer_direct_numeric(
+            r, 'red_blood_cell_count', r.rbc_million_per_ul),
     'red_blood_cell_count_units':
         lambda r: '10*6/uL'
         if (r.red_blood_cell_count is not None or r.rbc_million_per_ul is not None)
@@ -809,12 +834,24 @@ _FIELD_MAPS = {
     # unknown in PatientInfoAttributes; never substitute the native CB date.
     # This is a read adapter, not evidence of host source-write support.
     'stem_cell_transplant_date': lambda r: r.sct_date,
-    'lactate_dehydrogenase_level': lambda r: _prefer_direct(r, 'lactate_dehydrogenase_level', r.ldh_u_l),
-    'liver_enzyme_levels_alt': lambda r: _prefer_direct(r, 'liver_enzyme_levels_alt', r.alt_u_l),
-    'liver_enzyme_levels_ast': lambda r: _prefer_direct(r, 'liver_enzyme_levels_ast', r.ast_u_l),
-    'liver_enzyme_levels_alp': lambda r: _prefer_direct(r, 'liver_enzyme_levels_alp', r.alkaline_phosphatase_u_l),
-    'creatinine_clearance_rate': lambda r: _prefer_direct(r, 'creatinine_clearance_rate', r.creatinine_clearance_ml_min),
-    'pd_l1_tumor_cels': lambda r: r.pd_l1_tumor_cells,  # CB field name is a typo of the PROMOP column
+    'lactate_dehydrogenase_level':
+        lambda r: _canonical_first_lab(
+            r, 'ldh_u_l', 'lactate_dehydrogenase_level'),
+    'liver_enzyme_levels_alt':
+        lambda r: _prefer_direct_numeric(
+            r, 'liver_enzyme_levels_alt', r.alt_u_l),
+    'liver_enzyme_levels_ast':
+        lambda r: _prefer_direct_numeric(
+            r, 'liver_enzyme_levels_ast', r.ast_u_l),
+    'liver_enzyme_levels_alp':
+        lambda r: _prefer_direct_numeric(
+            r, 'liver_enzyme_levels_alp', r.alkaline_phosphatase_u_l),
+    'creatinine_clearance_rate':
+        lambda r: _prefer_direct_zero_lab(
+            r, 'creatinine_clearance_rate', r.creatinine_clearance_ml_min),
+    'pd_l1_tumor_cels':
+        lambda r: _normalize_numeric_reading(
+            getattr(r, 'pd_l1_tumor_cells', None)),  # CB field name is a typo of the PROMOP column
     'cytogenic_markers': lambda r: r.cytogenetic_markers,  # PROMOP corrected the legacy spelling
     # Organ-function labs (#4827): the matcher reads the CB-parity name, but the RELIABLE PROMOP source
     # is a differently-named LOINC-coded column. `_get_laboratory_data` also fills the direct CB-parity
@@ -844,25 +881,37 @@ _FIELD_MAPS = {
     # filled only by the loose concept-name map, so prefer it when present and
     # fall back to the LOINC-coded canonical column, same unit (#5555).
     'albumin_level':
-        lambda r: _prefer_direct(r, 'albumin_level', r.albumin_g_dl),
+        lambda r: _prefer_direct_numeric(
+            r, 'albumin_level', r.albumin_g_dl),
     'albumin_level_units':
-        lambda r: r.albumin_level_units if r.albumin_level is not None else 'g/dL',
+        lambda r: r.albumin_level_units
+        if _usable_direct(r, 'albumin_level') is not None else 'g/dL',
     'serum_calcium_level':
-        lambda r: _prefer_direct(r, 'serum_calcium_level', r.serum_calcium_mg_dl),
+        lambda r: _prefer_direct_numeric(
+            r, 'serum_calcium_level', r.serum_calcium_mg_dl),
     'serum_calcium_level_units':
-        lambda r: r.serum_calcium_level_units if r.serum_calcium_level is not None else 'mg/dL',
+        lambda r: r.serum_calcium_level_units
+        if _usable_direct(r, 'serum_calcium_level') is not None else 'mg/dL',
     # serum_creatinine / total-bilirubin — same Group-R pattern (rename, no scale; SimpleCToSiConvertor
     # cf 88.42/17.1 is identity when from==to, so the paired 'mg/dL' unit keeps the canonical fallback
     # un-rescaled). This enables the ABSOLUTE-threshold match (trial *_abs_min/max, read via the mapping
     # key here). The ULN-RATIO paths (get_uln_value → Scr/BiliT UlnCalculator) key on race/ethnicity
     # vocab and stay a KNOWN-INTERIM miss→None (promop#526) — unaffected here.
     'serum_creatinine_level':
-        lambda r: _prefer_direct(r, 'serum_creatinine_level', r.serum_creatinine_mg_dl),
+        lambda r: _prefer_direct_numeric(
+            r, 'serum_creatinine_level', r.serum_creatinine_mg_dl),
     'serum_creatinine_level_units': _creatinine_unit,
     'serum_bilirubin_level_total':
-        lambda r: _prefer_direct(r, 'serum_bilirubin_level_total', r.bilirubin_total_mg_dl),
+        lambda r: _prefer_direct_zero_lab(
+            r, 'serum_bilirubin_level_total', r.bilirubin_total_mg_dl),
     'serum_bilirubin_level_total_units':
-        lambda r: r.serum_bilirubin_level_total_units if r.serum_bilirubin_level_total is not None else 'mg/dL',
+        lambda r: r.serum_bilirubin_level_total_units
+        if _usable_direct(r, 'serum_bilirubin_level_total') is not None else 'mg/dL',
+    # PROMOP has no canonical direct-bilirubin column; if a host record carries
+    # the CB-parity field directly, normalize it like the other zero-reading labs.
+    'serum_bilirubin_level_direct':
+        lambda r: _normalize_numeric_reading(
+            getattr(r, 'serum_bilirubin_level_direct', None)),
     # cytogenic_markers — PROMOP renamed the column (`cytogenic` -> `cytogenetic`) and
     # owns its own canonical vocabulary, so translate to CB's codes on the way in
     # (#5483, W6). Without this the field reads None for every PROMOP patient and the
@@ -876,9 +925,10 @@ _FIELD_MAPS = {
     # the re-pin (#5483). `getattr`, not attribute access: the pin transition is exactly
     # when the column is missing.
     'lactate_dehydrogenase_level_uln':
-        lambda r: getattr(r, 'ldh_upper_limit_normal', None),
-    # NOTE: serum_bilirubin_level_direct is intentionally NOT mapped — PROMOP has no direct-bilirubin
-    # source column, so it stays None (unknown); a separate follow-up if/when a source is derived.
+        lambda r: _normalize_numeric_reading(
+            getattr(r, 'ldh_upper_limit_normal', None)),
+    # NOTE: PROMOP has no canonical direct-bilirubin source column. The self-named host field above
+    # is only normalized when a record actually carries it; no total-bilirubin substitution is made.
 }
 
 
@@ -1096,7 +1146,8 @@ class PatientRecordSurface:
         # Read the record's own pair, not `self.serum_creatinine_level`: that
         # mapping substitutes the canonical mg/dL column when the pair is
         # cleared, which would resurrect a stale answer after a deliberate clear.
-        value = getattr(record, 'serum_creatinine_level', None)
+        value = _normalize_numeric_reading(
+            getattr(record, 'serum_creatinine_level', None))
         units_l = canonical_creatinine_unit(
             getattr(record, 'serum_creatinine_level_units', None))
         computed = None
@@ -1113,7 +1164,7 @@ class PatientRecordSurface:
         if computed is not None:
             return computed
         for name in ('estimated_glomerular_filtration_rate', 'egfr_ml_min_173m2'):
-            stored = getattr(record, name, None)
+            stored = _normalize_numeric_reading(getattr(record, name, None))
             if stored is not None:
                 return stored
         return None

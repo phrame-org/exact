@@ -444,13 +444,6 @@ _LAB_FALLBACKS = (
     ('pd_l1_tumor_cels', 'pd_l1_tumor_cells', None, 1),
 )
 
-#: Zero-reading fallback targets whose malformed boolean direct column is
-#: treated as absent so the canonical source (and unit) still reaches matching
-#: (#6045). Other labs keep their existing malformed-boolean behaviour.
-_BOOLEAN_DIRECT_FALLBACK_TARGETS = frozenset({
-    'platelet_count', 'hemoglobin_level',
-})
-
 # Counts whose DIRECT CB-parity column is an unreliable copy of the canonical
 # thousands/µL source, so the canonical value wins whenever it is supplied
 # (#627 for WBC, #628 for ANC/ALC). CB's `promop_surface._FIELD_MAPS` documents
@@ -469,6 +462,8 @@ _CANONICAL_WINS = (
 
 def _canonical_lab_value(value, scale):
     if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, str) and '_' in value:
         return None
     try:
         value = Decimal(str(value)) * scale
@@ -688,10 +683,7 @@ def _normalize_canonical_labs(row):
     for target, source, unit, scale in _LAB_FALLBACKS:
         direct = row.get(target)
         direct_missing = direct is None or _is_blank_text(direct)
-        missing_direct = direct_missing or (
-            isinstance(direct, bool)
-            and target in _BOOLEAN_DIRECT_FALLBACK_TARGETS
-        )
+        missing_direct = direct_missing or _canonical_lab_value(direct, 1) is None
         if (target == 'serum_creatinine_level'
                 and target in row and direct_missing):
             # The source named the pair as null on purpose. Keep it null and
@@ -1102,7 +1094,30 @@ def normalize_promop_row(row: dict) -> dict:
             elif gci == 8532:
                 row['gender'] = 'F'
 
+    _null_malformed_underscore_numbers(row)
     return row
+
+
+def _null_malformed_underscore_numbers(row):
+    """Clear PEP 515 underscore-malformed numeric strings before returning a row.
+
+    `/normalize-promop-row/` responses are posted back as strict inline
+    payloads. Upstream coercion drops these strings to unknown, so the
+    normalized row must carry null rather than a value strict validation would
+    reject on the return trip (#509).
+    """
+    from django.db import models
+    from trials.services.patient_info.patient_info import PatientInfo
+
+    numeric = {
+        f.name for f in PatientInfo._meta.get_fields()
+        if hasattr(f, 'column')
+        and isinstance(f, (models.IntegerField, models.FloatField, models.DecimalField))
+    }
+    for name in numeric & row.keys():
+        value = row[name]
+        if isinstance(value, str) and '_' in value:
+            row[name] = None
 
 
 #: Adequacy answers are PatientRecord columns since cb#5986 / promop#2957; a row
