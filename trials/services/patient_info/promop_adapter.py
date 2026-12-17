@@ -473,6 +473,8 @@ _CANONICAL_WINS = (
 def _canonical_lab_value(value, scale):
     if value is None or isinstance(value, bool):
         return None
+    if isinstance(value, str) and '_' in value:
+        return None
     try:
         value = Decimal(str(value)) * scale
         # DRF serializes Decimals through float. A Decimal can be finite yet

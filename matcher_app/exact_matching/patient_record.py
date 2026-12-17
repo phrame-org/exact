@@ -50,7 +50,7 @@ def _normalize_numeric_reading(value):
         return None
     if isinstance(value, str):
         text = value.strip()
-        if not text:
+        if not text or '_' in text:
             return None
         try:
             value = Decimal(text)

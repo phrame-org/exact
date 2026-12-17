@@ -268,7 +268,7 @@ def test_bilirubin_confirmed_zero_without_ethnicity_has_zero_uln_ratio(
     assert _search_keeps(patient, passing_max)
 
 
-@pytest.mark.parametrize('bad_direct', [False, 'bad'])
+@pytest.mark.parametrize('bad_direct', [False, 'bad', '0__9'])
 @pytest.mark.parametrize('field, min_col, direct, source, normal, extra', [
     ('creatinine_clearance_rate', 'creatinine_clearance_rate_min',
      'creatinine_clearance_rate', 'creatinine_clearance_ml_min', 60, {}),
