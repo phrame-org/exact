@@ -247,6 +247,25 @@ def _as_reading(value):
     return value
 
 
+def _uln_reading(value):
+    """A finite numeric lab value for a ULN calculator, including wire strings.
+
+    The package surface can expose a raw numeric string for labs whose
+    `_FIELD_MAPS` entry is not normalized. The ULN calculators have always
+    accepted those through `float()`, so normalizing here preserves that
+    contract while rejecting malformed/boolean/non-finite values (#509).
+    """
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            value = Decimal(text)
+        except (InvalidOperation, ValueError, TypeError, ArithmeticError):
+            return None
+    return _as_reading(value)
+
+
 class PatientInfoAttributes:
     def __init__(self, patient_info):
         self.patient_info = patient_info
@@ -499,12 +518,18 @@ class PatientInfoAttributes:
         if "uln_calculator" in trial_attr_meta:
             # #509: `0` is a value, not "no reading", but whether it is a
             # reading is the field's explicit zero policy — `is_attr_blank`
-            # owns it (a confirmed zero on a flagged bilirubin computes ratio
-            # 0; an unconfirmed/blank zero still yields None).
-            user_attr_value = _as_reading(self.get_value(attr_name))
+            # owns it (a confirmed zero on a flagged bilirubin yields ratio 0;
+            # an unconfirmed/blank zero still yields None).
+            user_attr_value = _uln_reading(self.get_value(attr_name))
 
             if user_attr_value is not None and not self.is_attr_blank(attr_name):
-                uln_user_attr_value = trial_attr_meta["uln_calculator"].call(user_attr_value, self.patient_info)
+                if user_attr_value == 0:
+                    # A confirmed zero is 0 / any positive ULN norm, even
+                    # when ethnicity is missing and the calculator cannot pick
+                    # a norm; otherwise it would hide behind Unknown (#509).
+                    uln_user_attr_value = 0.0
+                else:
+                    uln_user_attr_value = trial_attr_meta["uln_calculator"].call(user_attr_value, self.patient_info)
 
         return uln_user_attr_value
 

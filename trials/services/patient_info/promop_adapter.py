@@ -446,9 +446,11 @@ _LAB_FALLBACKS = (
 
 #: Zero-reading fallback targets whose malformed boolean direct column is
 #: treated as absent so the canonical source (and unit) still reaches matching
-#: (#6045). Other labs keep their existing malformed-boolean behaviour.
+#: (#6045/#509). Other labs keep their existing malformed-boolean behaviour.
 _BOOLEAN_DIRECT_FALLBACK_TARGETS = frozenset({
     'platelet_count', 'hemoglobin_level',
+    'creatinine_clearance_rate', 'estimated_glomerular_filtration_rate',
+    'serum_bilirubin_level_total',
 })
 
 # Counts whose DIRECT CB-parity column is an unreliable copy of the canonical

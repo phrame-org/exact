@@ -222,6 +222,73 @@ def test_uln_fields_not_opted_in_keep_zero_blank_even_with_marker(field):
     assert attrs.get_uln_value(field) is None
 
 
+def test_surface_numeric_string_liver_enzyme_still_computes_uln():
+    """Numeric-string labs keep the ULN calculator's existing float() contract."""
+    surface = _Surface(_Record(
+        disease=DISEASE, patient_age=65, ethnicity='asian', gender='M',
+        liver_enzyme_levels_ast='80',
+    ))
+    assert PatientInfoAttributes(surface).get_uln_value(
+        'liver_enzyme_levels_ast') == pytest.approx(80 / 38)
+
+    trial = TrialFactory(disease=DISEASE, liver_enzyme_level_ast_uln_max=1.5)
+    assert _attr_status(trial, surface, 'liver_enzyme_levels_ast') == 'not_matched'
+    assert not _search_keeps(surface, trial)
+
+
+@pytest.mark.parametrize('field, uln_min_col, uln_max_col', [
+    ('serum_bilirubin_level_total',
+     'serum_bilirubin_total_level_uln_min',
+     'serum_bilirubin_total_level_uln_max'),
+    ('serum_bilirubin_level_direct',
+     'serum_bilirubin_direct_level_uln_min',
+     'serum_bilirubin_direct_level_uln_max'),
+])
+def test_bilirubin_confirmed_zero_without_ethnicity_has_zero_uln_ratio(
+        field, uln_min_col, uln_max_col):
+    """Zero over any positive ULN norm is 0 even when ethnicity is unset."""
+    patient = _patient(field, confirmed=True)
+    assert PatientInfoAttributes(patient).get_uln_value(field) == pytest.approx(0.0)
+
+    failing_min = TrialFactory(disease=DISEASE, **{uln_min_col: 1.0})
+    passing_max = TrialFactory(disease=DISEASE, **{uln_max_col: 2.0})
+    assert _attr_status(failing_min, patient, field) == 'not_matched'
+    assert _attr_status(passing_max, patient, field) == 'matched'
+    assert not _search_keeps(patient, failing_min)
+    assert _search_keeps(patient, passing_max)
+
+
+@pytest.mark.parametrize('field, min_col, direct, source, normal, extra', [
+    ('creatinine_clearance_rate', 'creatinine_clearance_rate_min',
+     'creatinine_clearance_rate', 'creatinine_clearance_ml_min', 60, {}),
+    ('estimated_glomerular_filtration_rate',
+     'estimated_glomerular_filtration_rate_min',
+     'estimated_glomerular_filtration_rate', 'egfr_ml_min_173m2', 60, {}),
+    ('serum_bilirubin_level_total', 'serum_bilirubin_total_level_abs_min',
+     'serum_bilirubin_level_total', 'bilirubin_total_mg_dl', 0.5,
+     {'serum_bilirubin_level_total_units': False}),
+])
+def test_canonical_zero_beside_malformed_boolean_direct_alias(
+        field, min_col, direct, source, normal, extra):
+    record_fields = {source: 0, direct: False, **extra}
+    surface = _Surface(_Record(disease=DISEASE, **record_fields))
+    assert field in surface._confirmed_zero_readings
+    assert getattr(surface, field) == 0
+    assert PatientInfoAttributes(surface).is_attr_blank(field) is False
+    trial = TrialFactory(disease=DISEASE, **{min_col: normal})
+    assert _attr_status(trial, surface, field) == 'not_matched'
+    assert not _search_keeps(surface, trial)
+
+    row = {**record_fields, 'disease': DISEASE, 'patient_age': 65}
+    normalized = normalize_promop_row(dict(row))
+    assert normalized[field] == 0
+    patient = build_patient_info_from_promop_row(dict(row))
+    assert zero_is_confirmed_answer(patient, field) is True
+    assert PatientInfoAttributes(patient).is_attr_blank(field) is False
+    assert _attr_status(trial, patient, field) == 'not_matched'
+    assert not _search_keeps(patient, trial)
+
+
 def test_confirmed_creatinine_clearance_zero_reaches_crab_and_progression():
     payload = {'disease': DISEASE, 'patient_age': 65,
                'creatinine_clearance_rate': 0}
