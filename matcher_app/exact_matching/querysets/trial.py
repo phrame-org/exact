@@ -52,6 +52,34 @@ if TYPE_CHECKING:
     from trials.models import Trial
 
 
+#: Disease codes used by USER_TO_TRIAL_ATTRS_MAPPING -> corpus disease titles.
+#: Ported from CB's DISEASE_TITLE_TO_CODE for the trial-scoped disease gate (#6045).
+_DISEASE_TITLE_BY_CODE = {
+    'MM': 'multiple myeloma',
+    'FL': 'follicular lymphoma',
+    'BC': 'breast cancer',
+    'CLL': 'chronic lymphocytic leukemia',
+    'MCL': 'mantle cell lymphoma',
+}
+
+
+def _trial_disease_matches_q(disease):
+    """Q matching trials whose disease resolves to one of the allowed codes.
+
+    Mirrors CB's `_narrow_for_zero_readings` disease scope: case-insensitive
+    and tolerant of surrounding whitespace in the stored trial title. Returns
+    None when no code maps to a known title (the caller then skips the
+    criterion, as CB does).
+    """
+    codes = (disease,) if isinstance(disease, str) else tuple(disease)
+    matches = Q()
+    for code in codes:
+        title = _DISEASE_TITLE_BY_CODE.get(code)
+        if title:
+            matches |= Q(disease__iregex=rf'^\s*{re.escape(title)}\s*$')
+    return matches if matches.children else None
+
+
 def cast_str_to_int(value):
     if value is None:
         return value
@@ -1135,7 +1163,8 @@ class TrialQuerySet(models.QuerySet):
         )
 
     def eligible_for_min_max_value(self, attr_min_name, attr_max_name, value, skip_blank=True,
-                                   sane_range=None, equal_bounds_are_ceiling=False):
+                                   sane_range=None, equal_bounds_are_ceiling=False,
+                                   trial_disease_scope=None):
         if value is None:
             return self
         if skip_blank and value == 0:
@@ -1164,6 +1193,15 @@ class TrialQuerySet(models.QuerySet):
         def bounds_are_equal(min_name, max_name):
             return Q(**{f'{min_name}__exact': F(max_name)})
 
+        def applies_to_trial(cond):
+            if trial_disease_scope is None:
+                return cond
+            # #6045: a trial whose disease does not evaluate this criterion is
+            # not narrowed by the patient's reading. NULL disease and any
+            # non-matching title pass; CB's `_narrow_for_zero_readings` scopes
+            # the same way (e.g. ALC is CLL-only).
+            return cond | Q(disease__isnull=True) | ~trial_disease_scope
+
         scope = self
         if attr_min_name is not None:
             cond = Q(**{f'{attr_min_name}__lte': value}) | Q(**{f'{attr_min_name}__isnull': True})
@@ -1171,12 +1209,12 @@ class TrialQuerySet(models.QuerySet):
                 cond |= out_of_band(attr_min_name)
             if equal_bounds_are_ceiling and attr_max_name is not None:
                 cond |= bounds_are_equal(attr_min_name, attr_max_name)
-            scope = scope.filter(cond)
+            scope = scope.filter(applies_to_trial(cond))
         if attr_max_name is not None:
             cond = Q(**{f'{attr_max_name}__gte': value}) | Q(**{f'{attr_max_name}__isnull': True})
             if sane_range is not None:
                 cond |= out_of_band(attr_max_name)
-            scope = scope.filter(cond)
+            scope = scope.filter(applies_to_trial(cond))
 
         return scope
 
@@ -2147,11 +2185,26 @@ class TrialQuerySet(models.QuerySet):
 
             # do the search now
             trial_attr_name = trial_attr_meta["attr"]
-            if "disease" in trial_attr_meta and (
-                patient_info_attr.disease_code is None
-                or not disease_attr_applies(trial_attr_meta["disease"], patient_info_attr.disease_code)
-            ):
-                continue
+            trial_disease_scope = None
+            if "disease" in trial_attr_meta:
+                if (zero_reading
+                        and trial_attr_meta["type"] in (
+                            "min_value", "max_value", "min_max_value")
+                        and not trial_attr_meta.get("custom_search")):
+                    # #6045: a confirmed zero on a disease-gated numeric
+                    # criterion (ALC is CLL-only) is trial-scoped like CB's
+                    # `_narrow_for_zero_readings`: only trials whose own
+                    # disease evaluates the criterion are narrowed, even when
+                    # the patient's diagnosis is blank. Non-matching trials
+                    # are left untouched by `eligible_for_min_max_value`.
+                    trial_disease_scope = _trial_disease_matches_q(
+                        trial_attr_meta["disease"])
+                    if trial_disease_scope is None:
+                        continue
+                elif (patient_info_attr.disease_code is None
+                        or not disease_attr_applies(
+                            trial_attr_meta["disease"], patient_info_attr.disease_code)):
+                    continue
 
             if "custom_search" in trial_attr_meta and trial_attr_meta["custom_search"] is True:
                 ctx = {
@@ -2197,14 +2250,20 @@ class TrialQuerySet(models.QuerySet):
                     attr_min_name = trial_attr_meta["attr_min"]
                 else:
                     attr_min_name = f'{trial_attr_meta["attr"]}_min'
-                scope = scope.eligible_for_min_max_value(attr_min_name, None, user_attr_value, skip_blank=not allow_blank_values and not zero_reading)
+                scope = scope.eligible_for_min_max_value(
+                    attr_min_name, None, user_attr_value,
+                    skip_blank=not allow_blank_values and not zero_reading,
+                    trial_disease_scope=trial_disease_scope)
 
             elif trial_attr_meta["type"] == "max_value":
                 if 'attr_max' in trial_attr_meta:
                     attr_max_name = trial_attr_meta["attr_max"]
                 else:
                     attr_max_name = f'{trial_attr_meta["attr"]}_max'
-                scope = scope.eligible_for_min_max_value(None, attr_max_name, user_attr_value, skip_blank=not allow_blank_values and not zero_reading)
+                scope = scope.eligible_for_min_max_value(
+                    None, attr_max_name, user_attr_value,
+                    skip_blank=not allow_blank_values and not zero_reading,
+                    trial_disease_scope=trial_disease_scope)
 
             elif trial_attr_meta["type"] == "min_max_value":
                 if "attr_min" in trial_attr_meta:
@@ -2224,6 +2283,7 @@ class TrialQuerySet(models.QuerySet):
                     skip_blank=not allow_blank_values and not zero_reading,
                     sane_range=trial_attr_meta.get("sane_range"),
                     equal_bounds_are_ceiling=trial_attr_meta.get("equal_bounds_are_ceiling", False),
+                    trial_disease_scope=trial_disease_scope,
                 )
 
                 user_attr_value_uln = patient_info_attr.get_uln_value(user_attr)
@@ -2234,7 +2294,8 @@ class TrialQuerySet(models.QuerySet):
                     # min_max_match. The absolute pair a few lines up deliberately does not.
                     scope = scope.eligible_for_min_max_value(
                         uln_attr_min_name, uln_attr_max_name, user_attr_value_uln,
-                        equal_bounds_are_ceiling=True)
+                        equal_bounds_are_ceiling=True,
+                        trial_disease_scope=trial_disease_scope)
 
             else:
                 raise Exception(f'type "{trial_attr_meta["type"]}" is not supported')

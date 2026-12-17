@@ -247,7 +247,10 @@ class UserToTrialAttrMatcher:
         self._data = data
 
     def get_disease_code_from_trial(self, trial: 'Trial') -> Optional[str]:
-        disease = str(trial.disease).lower()
+        # #6045: tolerate surrounding whitespace like CB's `disease_code_for`
+        # and PatientInfoAttributes.disease_code, so a padded trial title still
+        # gates a disease-scoped criterion (e.g. ALC is CLL-only).
+        disease = str(trial.disease or '').strip().lower()
         if disease == 'multiple myeloma':
             return 'MM'
         elif disease == 'follicular lymphoma':
