@@ -406,18 +406,6 @@ class PatientInfoAttributes:
 
         trial_attr_meta = self.mapping[attr_name]
 
-        if attr_name == 'trial_type':
-            try:
-                user_attr_value = user_attr_value.code
-            except:
-                user_attr_value = None
-
-        if attr_name == 'biopsy_grade':
-            try:
-                user_attr_value = int(user_attr_value)
-            except:
-                pass
-
         if isinstance(user_attr_value, bool):
             if 'computed_value_type' in trial_attr_meta:
                 attr_type = trial_attr_meta['computed_value_type']
@@ -429,8 +417,20 @@ class PatientInfoAttributes:
                 'float', models.fields.FloatField,
             ):
                 # Malformed boolean wire data is not numeric: reject before
-                # a unit conversion can turn False into 0 (#6045).
+                # casts/unit conversion can turn it into a number (#6045).
                 return None
+
+        if attr_name == 'trial_type':
+            try:
+                user_attr_value = user_attr_value.code
+            except:
+                user_attr_value = None
+
+        if attr_name == 'biopsy_grade':
+            try:
+                user_attr_value = int(user_attr_value)
+            except:
+                pass
 
         if "units_convertor" in trial_attr_meta:
             from_unit = getattr(self.patient_info, trial_attr_meta["user_input_units_attr"])

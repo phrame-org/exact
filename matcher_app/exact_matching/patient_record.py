@@ -36,11 +36,12 @@ from django.core.exceptions import ObjectDoesNotExist
 UNKNOWN_YEAR_OF_BIRTH = 1900
 
 
-def _scaled(value, factor):
-    """Multiply a numeric value by a unit-scale factor, preserving None (= unknown).
+def _normalize_numeric_reading(value):
+    """Coerce a numeric wire string to a number; malformed values are None.
 
-    Booleans and unparseable strings are malformed wire data, never numeric
-    readings; numeric strings (e.g. '0.0') normalize to a number first (#6045).
+    Booleans, blanks, non-finite and unparseable strings are malformed wire
+    data, never numeric readings; numeric strings (e.g. '0.0') become Decimal
+    so comparisons never multiply/concatenate the string (#6045).
     """
     if value is None or isinstance(value, bool):
         return None
@@ -55,19 +56,27 @@ def _scaled(value, factor):
             return None
         if not value.is_finite():
             return None
-    return value * factor
+    return value
+
+
+def _scaled(value, factor):
+    """Multiply a numeric value by a unit-scale factor, preserving None (= unknown)."""
+    from decimal import DecimalException
+    value = _normalize_numeric_reading(value)
+    if value is None:
+        return None
+    try:
+        result = value * factor
+    except (DecimalException, OverflowError, TypeError, ValueError):
+        return None
+    if hasattr(result, 'is_finite') and not result.is_finite():
+        return None
+    return result
 
 
 def _usable_direct(record, field):
     """The direct column value, or None when absent/malformed boolean."""
-    direct = getattr(record, field, None)
-    if direct is None or isinstance(direct, bool):
-        return None
-    if isinstance(direct, str):
-        from exact_matching.patient_info.zero_readings import is_measured_zero
-        if is_measured_zero(direct):
-            return 0
-    return direct
+    return _normalize_numeric_reading(getattr(record, field, None))
 
 
 def _normalize_zero_reading(value):
@@ -77,7 +86,7 @@ def _normalize_zero_reading(value):
     from exact_matching.patient_info.zero_readings import is_measured_zero
     if is_measured_zero(value):
         return 0
-    return value
+    return _normalize_numeric_reading(value)
 
 
 def _prefer_direct(record, field, otherwise):
@@ -90,7 +99,9 @@ def _prefer_direct(record, field, otherwise):
 def _prefer_direct_zero_lab(record, field, otherwise):
     """`_prefer_direct` for the zero-reading labs (#6045): ignore malformed booleans."""
     direct = _usable_direct(record, field)
-    return direct if direct is not None else otherwise
+    if direct is not None:
+        return direct
+    return _normalize_numeric_reading(otherwise)
 
 
 def _canonical_or_confirmed_direct_zero(canonical, direct, factor):
@@ -766,6 +777,9 @@ _FIELD_MAPS = {
     'clonal_plasma_cells':
         lambda r: _normalize_zero_reading(
             getattr(r, 'clonal_plasma_cells', None)),
+    'flipi_score':
+        lambda r: _normalize_numeric_reading(
+            getattr(r, 'flipi_score', None)),
     # Demographics (#4887). PROMOP's derivation speaks its own dialect for both of these, so the
     # surface converts them back into the vocabulary the matcher's configs are written against.
     #

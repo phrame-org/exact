@@ -515,3 +515,57 @@ def test_host_boolean_numeric_value_is_unknown_before_unit_conversion():
     assert UserToTrialAttrMatcher(
         trial, patient).attr_match_status('white_blood_cell_count') == 'unknown'
     assert _search_keeps(patient, trial)
+
+
+def test_hemoglobin_and_flipi_string_zeros_are_numeric_on_surface():
+    hemoglobin = _Surface(_Record(
+        disease='multiple myeloma', hemoglobin_g_dl='0.0'))
+    assert 'hemoglobin_level' in hemoglobin._confirmed_zero_readings
+    assert hemoglobin.hemoglobin_level == 0
+    assert PatientInfoAttributes(hemoglobin).is_attr_blank('hemoglobin_level') is False
+    hgb_trial = TrialFactory(disease='multiple myeloma', hemoglobin_level_min=9)
+    assert UserToTrialAttrMatcher(
+        hgb_trial, hemoglobin).attr_match_status('hemoglobin_level') == 'not_matched'
+    assert not _search_keeps(hemoglobin, hgb_trial)
+
+    flipi = _Surface(_Record(
+        disease='follicular lymphoma', flipi_score='0.0'))
+    assert 'flipi_score' in flipi._confirmed_zero_readings
+    assert flipi.flipi_score == 0
+    assert PatientInfoAttributes(flipi).is_attr_blank('flipi_score') is False
+    flipi_trial = TrialFactory(
+        disease='follicular lymphoma', flipi_score_min=2)
+    assert UserToTrialAttrMatcher(
+        flipi_trial, flipi).attr_match_status('flipi_score') == 'not_matched'
+    assert not _search_keeps(flipi, flipi_trial)
+
+
+def test_biopsy_grade_boolean_is_rejected_before_int_cast():
+    patient = PatientInfo(
+        disease='breast cancer', patient_age=50, biopsy_grade=True)
+    assert PatientInfoAttributes(patient).get_value('biopsy_grade') is None
+
+
+def test_unrepresentable_string_fallback_is_unknown_and_keeps_direct_value():
+    surface = _Surface(_Record(
+        disease='multiple myeloma',
+        platelet_count=110000,
+        platelet_count_units='CELLS/UL',
+        platelet_count_thousand_per_ul='1e999999',
+    ))
+    assert surface.platelet_count == 110000
+    trial = TrialFactory(disease='multiple myeloma', platelet_count_min=100000)
+    assert UserToTrialAttrMatcher(
+        trial, surface).attr_match_status('platelet_count') == 'matched'
+    assert _search_keeps(surface, trial)
+
+    malformed = _Surface(_Record(
+        disease='multiple myeloma',
+        wbc_count_thousand_per_ul='1e999999',
+    ))
+    assert malformed.white_blood_cell_count is None
+    wbc_trial = TrialFactory(
+        disease='multiple myeloma', white_blood_cell_count_min=7000)
+    assert UserToTrialAttrMatcher(
+        wbc_trial, malformed).attr_match_status('white_blood_cell_count') == 'unknown'
+    assert _search_keeps(malformed, wbc_trial)
