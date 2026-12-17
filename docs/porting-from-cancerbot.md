@@ -117,7 +117,8 @@ Keep it thin: an operations profile with the items above, two concrete profiles,
   `exact_matching/patient_info/zero_readings.py`). EXACT's PROMOP row adapter derives it from a
   populated source column or a `user_edited_fields` edit, and the package's `PatientRecordSurface`
   derives the same marker (#6045 source mappings for WBC/ALC/clonal plasma cells, plus eGFR/CrCl/
-  total/direct bilirubin for #509); an inline payload may name it, and its own lab value cannot
+  total bilirubin for #509; direct bilirubin has no canonical source, so only a self-named direct
+  field/edit can prove it); an inline payload may name it, and its own lab value cannot
   prove itself (the retired seed wrote the same 0). A host that has not adopted the contract keeps
   the legacy behaviour, so this is not a port to "fix" by adding a second filter. **CB must set
   this marker in the same change that deletes its pre-filter** — otherwise its confirmed zeros fall

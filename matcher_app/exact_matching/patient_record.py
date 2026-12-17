@@ -50,7 +50,7 @@ def _normalize_numeric_reading(value):
         return None
     if isinstance(value, str):
         text = value.strip()
-        if not text or '_' in text:
+        if not text:
             return None
         try:
             value = Decimal(text)
@@ -895,8 +895,8 @@ _FIELD_MAPS = {
     # when the column is missing.
     'lactate_dehydrogenase_level_uln':
         lambda r: getattr(r, 'ldh_upper_limit_normal', None),
-    # NOTE: serum_bilirubin_level_direct is intentionally NOT mapped — PROMOP has no direct-bilirubin
-    # source column, so it stays None (unknown); a separate follow-up if/when a source is derived.
+    # NOTE: PROMOP has no canonical direct-bilirubin source column. The self-named host field above
+    # is only normalized when a record actually carries it; no total-bilirubin substitution is made.
 }
 
 

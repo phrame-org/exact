@@ -27,6 +27,7 @@ from trials.services.patient_info.promop_adapter import (
     normalize_promop_row,
 )
 from trials.services.patient_info.resolve import _build_in_memory
+from trials.services.trial_details.trial_attributes import TrialAttributes
 from tests.factories import TrialFactory
 
 pytestmark = pytest.mark.django_db
@@ -322,6 +323,22 @@ def test_nonfinite_or_non_reading_canonical_does_not_break_clearance(bad_canonic
     assert _search_keeps(surface, trial)
     assert _attr_status(trial, patient, 'creatinine_clearance_rate') == 'unknown'
     assert _search_keeps(patient, trial)
+
+
+def test_trial_details_renders_confirmed_zero_bilirubin_uln_ratio():
+    extra = {'ethnicity': 'caucasian_or_european', 'gender': 'M'}
+    confirmed = _patient('serum_bilirubin_level_total', confirmed=True, **extra)
+    unconfirmed = _patient('serum_bilirubin_level_total', **extra)
+
+    confirmed_row = TrialAttributes(
+        TrialFactory(disease=DISEASE), patient_info=confirmed,
+    ).get_user_details(subform_attrs={})['serum_bilirubin_total_level_uln_min']
+    blank_row = TrialAttributes(
+        TrialFactory(disease=DISEASE), patient_info=unconfirmed,
+    ).get_user_details(subform_attrs={})['serum_bilirubin_total_level_uln_min']
+
+    assert confirmed_row['uvalue'] == 0.0
+    assert blank_row['uvalue'] is None
 
 
 def test_confirmed_creatinine_clearance_zero_reaches_crab_and_progression():
