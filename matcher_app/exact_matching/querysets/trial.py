@@ -44,23 +44,12 @@ from exact_matching.patient_info.genetic_mutations import GeneticMutations
 from exact_matching.patient_info.zero_readings import is_zero_reading
 from exact_matching.trial_details.configs import PHASE_CODE_MAPPING
 from exact_matching.user_to_trial_attrs_mapper import UserToTrialAttrsMapper
-from exact_matching.utils import disease_attr_applies
+from exact_matching.utils import DISEASE_TITLE_BY_CODE, disease_attr_applies
 
 
 if TYPE_CHECKING:
     from trials.services.patient_info.patient_info import PatientInfo
     from trials.models import Trial
-
-
-#: Disease codes used by USER_TO_TRIAL_ATTRS_MAPPING -> corpus disease titles.
-#: Ported from CB's DISEASE_TITLE_TO_CODE for the trial-scoped disease gate (#6045).
-_DISEASE_TITLE_BY_CODE = {
-    'MM': 'multiple myeloma',
-    'FL': 'follicular lymphoma',
-    'BC': 'breast cancer',
-    'CLL': 'chronic lymphocytic leukemia',
-    'MCL': 'mantle cell lymphoma',
-}
 
 
 def _trial_disease_matches_q(disease):
@@ -74,7 +63,7 @@ def _trial_disease_matches_q(disease):
     codes = (disease,) if isinstance(disease, str) else tuple(disease)
     matches = Q()
     for code in codes:
-        title = _DISEASE_TITLE_BY_CODE.get(code)
+        title = DISEASE_TITLE_BY_CODE.get(code)
         if title:
             matches |= Q(disease__iregex=rf'^\s*{re.escape(title)}\s*$')
     return matches if matches.children else None
@@ -2171,10 +2160,17 @@ class TrialQuerySet(models.QuerySet):
                 user_attr_type = type(patient_info.__class__._meta.get_field(user_attr))
 
             allow_blank_values = trial_attr_meta.get("allow_blank_values", False)
-            # #5986/#786: a host-confirmed zero on a flagged blood count is a
-            # reading, so neither the loop's "0 means not entered" skip nor the
-            # min/max helper's blank short-circuit may swallow it.
-            zero_reading = is_zero_reading(trial_attr_meta, patient_info, user_attr)
+            # #5986/#786/#6045: a host-confirmed numeric zero on a flagged
+            # blood count is a reading, so neither the loop's "0 means not
+            # entered" skip nor the min/max helper's blank short-circuit may
+            # swallow it. Require an actual numeric zero: the marker can be
+            # present for an edited nonzero reading, and edit provenance must
+            # not change how ordinary values are filtered.
+            zero_reading = (
+                not isinstance(user_attr_value, bool)
+                and user_attr_value == 0
+                and is_zero_reading(trial_attr_meta, patient_info, user_attr)
+            )
             if not allow_blank_values and not zero_reading:
                 if user_attr_type in ['int', models.fields.IntegerField] and user_attr_value == 0:
                     continue

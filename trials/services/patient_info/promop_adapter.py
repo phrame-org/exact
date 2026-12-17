@@ -634,10 +634,13 @@ def capture_confirmed_zero_readings(row):
     edited = edited_field_names(row.get('user_edited_fields'))
     confirmed = set()
     for name, sources in PROMOP_ZERO_SOURCES.items():
+        values = [row.get(source) for source in sources]
         if edited & set(sources):
-            confirmed.add(name)
+            # A boolean is malformed wire data, not a measured zero (#6045).
+            if not any(isinstance(value, bool) for value in values):
+                confirmed.add(name)
             continue
-        if any(is_measured_zero(row.get(source)) for source in sources):
+        if any(is_measured_zero(value) for value in values):
             confirmed.add(name)
     return frozenset(confirmed)
 

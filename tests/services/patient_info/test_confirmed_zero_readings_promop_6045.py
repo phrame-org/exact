@@ -68,8 +68,20 @@ def test_non_zero_source_proves_nothing_about_zero(
 def test_boolean_false_source_is_not_a_zero_reading(
         field, min_col, max_col, normal, disease, sources):
     for source in sources:
-        row = normalize_promop_row(_row(disease, **{source: False}))
-        assert '_confirmed_zero_readings' not in row
+        for edited in (False, True):
+            row = dict(_row(disease, **{source: False}))
+            if edited:
+                row['user_edited_fields'] = [source]
+            normalized = normalize_promop_row(dict(row))
+            assert '_confirmed_zero_readings' not in normalized
+
+            patient = build_patient_info_from_promop_row(dict(row))
+            assert zero_is_confirmed_answer(patient, field) is False
+            assert PatientInfoAttributes(patient).is_attr_blank(field) is True
+            trial = TrialFactory(disease=disease, **{min_col: normal})
+            assert UserToTrialAttrMatcher(
+                trial, patient).attr_match_status(field) == 'unknown'
+            assert _search_keeps(patient, trial)
 
 
 @pytest.mark.parametrize('field, min_col, max_col, normal, disease, sources',

@@ -32,6 +32,7 @@ from exact_matching.patient_info.renal_adequacy import (
     SCR_UNITS,
 )
 from exact_matching.patient_info.zero_readings import is_zero_reading
+from exact_matching.utils import disease_code_for
 from exact_matching.trial_details.configs import *
 from exact_matching.therapies_mapper import *
 from exact_matching.user_to_trial_attrs_mapper import *
@@ -591,18 +592,7 @@ class PatientInfoAttributes:
         # str(None).lower() would be 'none'. Kept consistent with the MCL disease
         # gate in normalize._normalize_mcl_derivations so a padded title can't
         # resolve here to a code but skip derivation there.
-        disease = (self.patient_info.disease or '').strip().lower()
-        if disease == 'multiple myeloma':
-            return 'MM'
-        elif disease == 'follicular lymphoma':
-            return 'FL'
-        elif disease == 'breast cancer':
-            return 'BC'
-        elif disease == 'chronic lymphocytic leukemia':
-            return 'CLL'
-        elif disease == 'mantle cell lymphoma':
-            return 'MCL'
-        return None
+        return disease_code_for(self.patient_info.disease)
 
     @cached_property
     def kappa_lambda_ratio(self):

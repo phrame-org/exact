@@ -122,8 +122,10 @@ Keep it thin: an operations profile with the items above, two concrete profiles,
   applies a trial-scoped disease check using the trial's own disease title, case- and
   whitespace-insensitively, like CB's `_narrow_for_zero_readings`; non-applicable trials are not
   narrowed. The confirmed zero also feeds the clinical derivations that read the raw value (a
-  haemoglobin of 0 meets CRAB's anaemia criterion, which moves `meets_crab` and `progression`);
-  that is CB parity, not drift. A floor outside the attribute's `sane_range` is still nullified as
+  haemoglobin of 0 meets CRAB's anaemia criterion, which moves `meets_crab` and `progression`; a
+  confirmed 0% clonal plasma cell count resolves `meets_slim_s_sixty_percent` to False, moving
+  `meets_slim` from Unknown to False when the other SLiM inputs are known); that is CB parity, not
+  drift. A floor outside the attribute's `sane_range` is still nullified as
   "not in the canonical unit yet", for a confirmed zero too — CB's pre-filter applies the same
   band.
 - **Hepatic and haematological adequacy are investigator-assessed (cb#6155).** Both mapping

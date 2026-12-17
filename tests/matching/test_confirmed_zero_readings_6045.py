@@ -61,9 +61,10 @@ class _Surface(PatientRecordSurface):
 
 
 def _patient(field, disease, value=0, *, confirmed=False):
-    payload = {'patient_age': 65, field: value}
-    if disease is not None:
-        payload['disease'] = disease
+    # Always pass disease explicitly: omitting it leaves the PatientInfo model
+    # default ('multiple myeloma'), which would silently make a blank-diagnosis
+    # test exercise the wrong disease.
+    payload = {'disease': disease, 'patient_age': 65, field: value}
     if confirmed:
         return _build_in_memory(payload, confirmed_zero_readings=[field])
     return _build_in_memory(payload)
@@ -229,28 +230,67 @@ def test_confirmed_alc_zero_narrows_a_cll_trial_for_a_blank_diagnosis_patient(
         trial_disease):
     """The ALC zero gate is trial-scoped, even when the patient's diagnosis is blank."""
     patient = _patient('absolute_lymphocyte_count', None, confirmed=True)
-    trial = TrialFactory(
+    assert patient.disease is None
+    failing = TrialFactory(
         disease=trial_disease, absolute_lymphocyte_count_min=5000)
+    passing = TrialFactory(
+        disease=trial_disease, absolute_lymphocyte_count_min=0)
 
-    assert UserToTrialAttrMatcher(trial, patient).trial_match_status() == 'not_eligible'
-    assert not _search_keeps(patient, trial)
+    assert UserToTrialAttrMatcher(
+        failing, patient).trial_match_status() == 'not_eligible'
+    assert not _search_keeps(patient, failing)
+    # Control: the trial is only excluded because the confirmed zero fails the
+    # ALC floor, not because of a patient disease filter.
+    assert UserToTrialAttrMatcher(
+        passing, patient).trial_match_status() != 'not_eligible'
+    assert _search_keeps(patient, passing)
+
+
+def test_edited_nonzero_alc_keeps_the_existing_blank_diagnosis_behaviour():
+    """The trial-scoped zero branch must not fire for an edited nonzero reading."""
+    unedited = _patient(
+        'absolute_lymphocyte_count', None, value=1000, confirmed=False)
+    edited = _patient(
+        'absolute_lymphocyte_count', None, value=1000, confirmed=True)
+    trial = TrialFactory(
+        disease='chronic lymphocytic leukemia',
+        absolute_lymphocyte_count_min=5000)
+
+    assert _search_keeps(unedited, trial)
+    assert _search_keeps(edited, trial)
+    assert _attr_status(trial, edited, 'absolute_lymphocyte_count') == (
+        _attr_status(trial, unedited, 'absolute_lymphocyte_count'))
 
 
 @pytest.mark.parametrize('field, min_col, max_col, normal, disease, sources',
                          FIELDS, ids=FIELD_IDS)
 def test_promop_surface_populated_source_zero_is_a_reading(
         field, min_col, max_col, normal, disease, sources):
-    """The package's own record surface derives the marker from the source column."""
-    surface = _Surface(_Record(disease=disease, **{sources[0]: 0}))
-    assert field in surface._confirmed_zero_readings
-    assert PatientInfoAttributes(surface).is_attr_blank(field) is False
-
+    """Every mapped source column, including a direct WBC/ALC zero, is a reading."""
     failing = TrialFactory(disease=disease, **{min_col: normal})
     max_zero = TrialFactory(disease=disease, **{max_col: 0})
-    assert UserToTrialAttrMatcher(failing, surface).attr_match_status(field) == 'not_matched'
-    assert UserToTrialAttrMatcher(max_zero, surface).attr_match_status(field) == 'matched'
-    assert not _search_keeps(surface, failing)
-    assert _search_keeps(surface, max_zero)
+    for source in sources:
+        surface = _Surface(_Record(disease=disease, **{source: 0}))
+        assert field in surface._confirmed_zero_readings
+        assert PatientInfoAttributes(surface).is_attr_blank(field) is False
+        assert UserToTrialAttrMatcher(
+            failing, surface).attr_match_status(field) == 'not_matched'
+        assert UserToTrialAttrMatcher(
+            max_zero, surface).attr_match_status(field) == 'matched'
+        assert not _search_keeps(surface, failing)
+        assert _search_keeps(surface, max_zero)
+
+
+def test_canonical_nonzero_still_wins_over_a_direct_zero():
+    surface = _Surface(_Record(
+        disease='multiple myeloma',
+        wbc_count_thousand_per_ul=7.5,
+        white_blood_cell_count=0,
+        alc_thousand_per_ul=5,
+        absolute_lymphocyte_count=0,
+    ))
+    assert surface.white_blood_cell_count == 7500
+    assert surface.absolute_lymphocyte_count == 5000
 
 
 @pytest.mark.parametrize('field, min_col, max_col, normal, disease, sources',
@@ -291,3 +331,44 @@ def test_promop_surface_user_edited_field_confirms_zero(
 def test_promop_surface_accepts_untyped_zero_spelling_but_not_bool(source, field):
     assert field in _Surface(_Record(**{source: '0.0'}))._confirmed_zero_readings
     assert field not in _Surface(_Record(**{source: False}))._confirmed_zero_readings
+
+
+@pytest.mark.parametrize('field, min_col, max_col, normal, disease, sources',
+                         FIELDS, ids=FIELD_IDS)
+def test_edited_boolean_source_is_not_a_zero_reading(
+        field, min_col, max_col, normal, disease, sources):
+    """Malformed boolean values never become numeric zeros, edit or not."""
+    trial = TrialFactory(disease=disease, **{min_col: normal})
+    for source in sources:
+        for edited in (False, True):
+            record = _Record(disease=disease, **{source: False})
+            if edited:
+                record.user_edited_fields = [source]
+            surface = _Surface(record)
+            assert field not in surface._confirmed_zero_readings
+            assert PatientInfoAttributes(surface).is_attr_blank(field) is True
+            assert _attr_status(trial, surface, field) == 'unknown'
+            assert _search_keeps(surface, trial)
+
+
+
+def test_a_confirmed_clonal_plasma_cell_zero_reaches_slim():
+    """The derived SLiM consequence is CB parity, like haemoglobin/CRAB in #786."""
+    payload = {
+        'disease': 'multiple myeloma',
+        'patient_age': 65,
+        'clonal_plasma_cells': 0,
+        'kappa_flc': 1,
+        'lambda_flc': 1,
+        'bone_lesions': '1',
+    }
+    unconfirmed = _build_in_memory(dict(payload))
+    confirmed = _build_in_memory(
+        dict(payload), confirmed_zero_readings=['clonal_plasma_cells'])
+
+    assert PatientInfoAttributes(
+        unconfirmed).meets_slim_s_sixty_percent is None
+    assert PatientInfoAttributes(
+        confirmed).meets_slim_s_sixty_percent is False
+    assert unconfirmed.meets_slim is None
+    assert confirmed.meets_slim is False

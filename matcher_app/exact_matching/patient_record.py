@@ -48,6 +48,25 @@ def _prefer_direct(record, field, otherwise):
     return direct if direct is not None else otherwise
 
 
+def _canonical_or_confirmed_direct_zero(canonical, direct, factor):
+    """Canonical source wins; when absent only a measured direct zero is a reading.
+
+    WBC and ALC document their direct columns as unreliable copies, so a nonzero
+    direct value must never override the canonical column (#628/#4825). For
+    #6045 the direct column is itself a confirmed-zero source; a measurable 0
+    there is surfaced when the canonical column is absent (scaling 0 keeps 0).
+    Booleans are malformed and never become numeric zero.
+    """
+    if canonical is not None:
+        return None if isinstance(canonical, bool) else _scaled(canonical, factor)
+    from exact_matching.patient_info.zero_readings import is_measured_zero
+    if is_measured_zero(direct):
+        # The direct source may be untyped JSON ('0.0'); a measured zero is
+        # numeric zero, never a string repetition.
+        return 0
+    return None
+
+
 #: PROMOP's canonical cytogenetic markers -> CB's `CytogenicMarker.code`. The two
 #: vocabularies only overlap on `hyperdiploidy`; CB's matcher and its
 #: `cytogenic_markers_required/excluded` trial codes speak CB's codes, so a raw
@@ -645,7 +664,8 @@ _FIELD_MAPS = {
     # integration's own writes; prefer-direct is NOT an alternative (it reads the co-populated 10³/µL alias
     # 1000× low and breaks the CB round-trip).
     'white_blood_cell_count':
-        lambda r: _scaled(r.wbc_count_thousand_per_ul, 1000),
+        lambda r: _canonical_or_confirmed_direct_zero(
+            r.wbc_count_thousand_per_ul, r.white_blood_cell_count, 1000),
     'white_blood_cell_count_units':
         lambda r: 'CELLS/UL',
     'absolute_neutrophile_count':
@@ -690,7 +710,8 @@ _FIELD_MAPS = {
     # so always converting from `alc_thousand_per_ul` is strictly the safer source.
     # (Root cause is PROMOP-side; tracked as a promop derivation issue. This defends the matcher meanwhile.)
     'absolute_lymphocyte_count':
-        lambda r: _scaled(r.alc_thousand_per_ul, 1000),
+        lambda r: _canonical_or_confirmed_direct_zero(
+            r.alc_thousand_per_ul, r.absolute_lymphocyte_count, 1000),
     # Demographics (#4887). PROMOP's derivation speaks its own dialect for both of these, so the
     # surface converts them back into the vocabulary the matcher's configs are written against.
     #

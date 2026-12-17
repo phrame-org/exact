@@ -34,7 +34,7 @@ change that deletes its `_narrow_for_zero_readings` pre-filter.
 MARKER = '_confirmed_zero_readings'
 
 #: PROMOP's blood-count source columns, per CB's `PROMOP_ZERO_SOURCES`
-#: (cb#5986). A populated source holding 0 is a measurement, not "not entered";
+#: (cb#5986/#6045). A populated source holding 0 is a measurement, not "not entered";
 #: CB's `create_missing_info` seed never wrote a PROMOP row. `user_edited_fields`
 #: (when the record carries it) marks the same answer even before the projection
 #: catches up.
@@ -148,10 +148,13 @@ def record_confirmed_zero_readings(record):
     edited = edited_field_names(getattr(record, 'user_edited_fields', None))
     confirmed = set()
     for name, sources in PROMOP_ZERO_SOURCES.items():
+        values = [getattr(record, source, None) for source in sources]
         if edited & set(sources):
-            confirmed.add(name)
+            # A boolean is malformed wire data, never a measured zero (#6045):
+            # do not let an edit marker turn it into one on the surface.
+            if not any(isinstance(value, bool) for value in values):
+                confirmed.add(name)
             continue
-        if any(is_measured_zero(getattr(record, source, None))
-               for source in sources):
+        if any(is_measured_zero(value) for value in values):
             confirmed.add(name)
     return frozenset(confirmed)
