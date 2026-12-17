@@ -624,6 +624,8 @@ def _reject_malformed_number(field, val):
     if isinstance(val, bool):
         raise MalformedPatientValue(field.name, expected, val)
     if isinstance(val, str):
+        if '_' in val:
+            raise MalformedPatientValue(field.name, expected, val)
         try:
             parsed = (
                 float(val) if isinstance(field, (IntegerField, FloatField))
@@ -760,6 +762,12 @@ def _coerce_numerics(data: dict, model_cls, strict: bool = False):
             data[f.name] = None
             continue
         if not isinstance(val, str):
+            continue
+        if (isinstance(f, (IntegerField, FloatField, DecimalField))
+                and '_' in val):
+            # PEP 515 underscore literals are not readings a wire payload may
+            # smuggle past the strict numeric boundary (#509).
+            data[f.name] = None
             continue
         # '' used to short-circuit here (`or val == ''`), which left a `str`
         # sitting in a numeric column: the first comparison against a threshold

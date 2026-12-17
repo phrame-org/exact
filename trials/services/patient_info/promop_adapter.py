@@ -693,10 +693,12 @@ def _normalize_canonical_labs(row):
     for target, source, unit, scale in _LAB_FALLBACKS:
         direct = row.get(target)
         direct_missing = direct is None or _is_blank_text(direct)
-        missing_direct = direct_missing or (
-            target in _UNUSABLE_DIRECT_FALLBACK_TARGETS
+        unusable_direct = (
+            not direct_missing
+            and target in _UNUSABLE_DIRECT_FALLBACK_TARGETS
             and _canonical_lab_value(direct, 1) is None
         )
+        missing_direct = direct_missing or unusable_direct
         if (target == 'serum_creatinine_level'
                 and target in row and direct_missing):
             # The source named the pair as null on purpose. Keep it null and

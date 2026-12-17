@@ -8,8 +8,6 @@ unconfirmed/legacy 0 stays Unknown. Every other numeric field keeps the legacy
 "0 means not entered" rule, including fields with a ULN calculator whose zero is
 not opted in. `get_uln_value` no longer drops a confirmed-zero ratio of 0.
 """
-from types import SimpleNamespace
-
 import pytest
 
 from exact_matching.matcher import UserToTrialAttrMatcher
@@ -227,6 +225,7 @@ def test_uln_fields_not_opted_in_keep_zero_blank_even_with_marker(field):
     ('80', 80 / 38),
     ('0.0', None),
     ('8__0', None),
+    ('1_0', None),
 ])
 def test_surface_numeric_string_liver_enzyme_uln(raw, expected):
     """Numeric strings keep float() syntax, but zero still follows AST's policy."""
@@ -244,6 +243,48 @@ def test_surface_numeric_string_liver_enzyme_uln(raw, expected):
         trial = TrialFactory(disease=DISEASE, liver_enzyme_level_ast_uln_max=1.5)
         assert _attr_status(trial, surface, 'liver_enzyme_levels_ast') == 'not_matched'
         assert not _search_keeps(surface, trial)
+        abs_trial = TrialFactory(
+            disease=DISEASE, liver_enzyme_level_ast_abs_max=40)
+        assert _attr_status(
+            abs_trial, surface, 'liver_enzyme_levels_ast') == 'not_matched'
+        assert not _search_keeps(surface, abs_trial)
+
+
+def test_surface_string_zero_liver_enzyme_stays_blank_and_unknown():
+    surface = _Surface(_Record(
+        disease=DISEASE, patient_age=65, ethnicity='asian', gender='M',
+        liver_enzyme_levels_ast='0.0',
+    ))
+    assert PatientInfoAttributes(surface).is_attr_blank(
+        'liver_enzyme_levels_ast') is True
+    trial = TrialFactory(disease=DISEASE, liver_enzyme_level_ast_abs_max=40)
+    assert _attr_status(trial, surface, 'liver_enzyme_levels_ast') == 'unknown'
+    assert _search_keeps(surface, trial)
+
+
+def test_strict_inline_underscore_numeric_string_is_refused():
+    from trials.services.patient_info.resolve import MalformedPatientValue
+    with pytest.raises(MalformedPatientValue):
+        _build_in_memory(
+            _row('creatinine_clearance_rate', '8_0'), strict=True)
+
+
+def test_malformed_direct_lab_without_canonical_stays_unknown_on_both_paths():
+    record = _Record(disease=DISEASE, creatinine_clearance_rate='8_0')
+    surface = _Surface(record)
+    assert surface.creatinine_clearance_rate is None
+    row = {'disease': DISEASE, 'patient_age': 65,
+           'creatinine_clearance_rate': '8_0'}
+    patient = build_patient_info_from_promop_row(dict(row))
+    assert PatientInfoAttributes(surface).is_attr_blank(
+        'creatinine_clearance_rate') is True
+    assert PatientInfoAttributes(patient).is_attr_blank(
+        'creatinine_clearance_rate') is True
+    trial = TrialFactory(disease=DISEASE, creatinine_clearance_rate_min=60)
+    assert _attr_status(trial, surface, 'creatinine_clearance_rate') == 'unknown'
+    assert _attr_status(trial, patient, 'creatinine_clearance_rate') == 'unknown'
+    assert _search_keeps(surface, trial)
+    assert _search_keeps(patient, trial)
 
 
 @pytest.mark.parametrize('field, uln_min_col, uln_max_col', [
@@ -266,6 +307,12 @@ def test_bilirubin_confirmed_zero_without_ethnicity_has_zero_uln_ratio(
     assert _attr_status(passing_max, patient, field) == 'matched'
     assert not _search_keeps(patient, failing_min)
     assert _search_keeps(patient, passing_max)
+
+
+def test_underscore_malformed_zero_source_does_not_confirm_reading():
+    row = normalize_promop_row(_row('hemoglobin_g_dl', '0_0'))
+    assert '_confirmed_zero_readings' not in row
+    assert row.get('hemoglobin_level') is None
 
 
 @pytest.mark.parametrize('bad_direct', [False, 'bad', '0__9'])

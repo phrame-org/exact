@@ -130,7 +130,7 @@ def is_measured_zero(value):
         return value == 0
     if isinstance(value, str):
         text = value.strip()
-        if not text:
+        if not text or '_' in text:
             return False
         try:
             number = Decimal(text)

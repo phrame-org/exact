@@ -70,7 +70,6 @@ def _normalize_numeric_reading(value):
 
 def _scaled(value, factor):
     """Multiply a numeric value by a unit-scale factor, preserving None (= unknown)."""
-    from decimal import DecimalException
     value = _normalize_numeric_reading(value)
     if value is None:
         return None
@@ -111,6 +110,11 @@ def _prefer_direct_zero_lab(record, field, otherwise):
     if direct is not None:
         return direct
     return _normalize_numeric_reading(otherwise)
+
+
+def _prefer_direct_numeric(record, field, otherwise):
+    """`_prefer_direct` with numeric wire strings normalized (#509)."""
+    return _normalize_numeric_reading(_prefer_direct(record, field, otherwise))
 
 
 def _canonical_or_confirmed_direct_zero(canonical, direct, factor):
@@ -763,7 +767,8 @@ _FIELD_MAPS = {
     # while the canonical column still holds the pre-edit value. Fall back to the
     # canonical column when the direct one is empty. Both hold million/µL.
     'red_blood_cell_count':
-        lambda r: _prefer_direct(r, 'red_blood_cell_count', r.rbc_million_per_ul),
+        lambda r: _prefer_direct_numeric(
+            r, 'red_blood_cell_count', r.rbc_million_per_ul),
     'red_blood_cell_count_units':
         lambda r: '10*6/uL'
         if (r.red_blood_cell_count is not None or r.rbc_million_per_ul is not None)
@@ -818,14 +823,24 @@ _FIELD_MAPS = {
     # unknown in PatientInfoAttributes; never substitute the native CB date.
     # This is a read adapter, not evidence of host source-write support.
     'stem_cell_transplant_date': lambda r: r.sct_date,
-    'lactate_dehydrogenase_level': lambda r: _prefer_direct(r, 'lactate_dehydrogenase_level', r.ldh_u_l),
-    'liver_enzyme_levels_alt': lambda r: _prefer_direct(r, 'liver_enzyme_levels_alt', r.alt_u_l),
-    'liver_enzyme_levels_ast': lambda r: _prefer_direct(r, 'liver_enzyme_levels_ast', r.ast_u_l),
-    'liver_enzyme_levels_alp': lambda r: _prefer_direct(r, 'liver_enzyme_levels_alp', r.alkaline_phosphatase_u_l),
+    'lactate_dehydrogenase_level':
+        lambda r: _prefer_direct_numeric(
+            r, 'lactate_dehydrogenase_level', r.ldh_u_l),
+    'liver_enzyme_levels_alt':
+        lambda r: _prefer_direct_numeric(
+            r, 'liver_enzyme_levels_alt', r.alt_u_l),
+    'liver_enzyme_levels_ast':
+        lambda r: _prefer_direct_numeric(
+            r, 'liver_enzyme_levels_ast', r.ast_u_l),
+    'liver_enzyme_levels_alp':
+        lambda r: _prefer_direct_numeric(
+            r, 'liver_enzyme_levels_alp', r.alkaline_phosphatase_u_l),
     'creatinine_clearance_rate':
         lambda r: _prefer_direct_zero_lab(
             r, 'creatinine_clearance_rate', r.creatinine_clearance_ml_min),
-    'pd_l1_tumor_cels': lambda r: r.pd_l1_tumor_cells,  # CB field name is a typo of the PROMOP column
+    'pd_l1_tumor_cels':
+        lambda r: _normalize_numeric_reading(
+            getattr(r, 'pd_l1_tumor_cells', None)),  # CB field name is a typo of the PROMOP column
     'cytogenic_markers': lambda r: r.cytogenetic_markers,  # PROMOP corrected the legacy spelling
     # Organ-function labs (#4827): the matcher reads the CB-parity name, but the RELIABLE PROMOP source
     # is a differently-named LOINC-coded column. `_get_laboratory_data` also fills the direct CB-parity
@@ -855,11 +870,13 @@ _FIELD_MAPS = {
     # filled only by the loose concept-name map, so prefer it when present and
     # fall back to the LOINC-coded canonical column, same unit (#5555).
     'albumin_level':
-        lambda r: _prefer_direct(r, 'albumin_level', r.albumin_g_dl),
+        lambda r: _prefer_direct_numeric(
+            r, 'albumin_level', r.albumin_g_dl),
     'albumin_level_units':
         lambda r: r.albumin_level_units if r.albumin_level is not None else 'g/dL',
     'serum_calcium_level':
-        lambda r: _prefer_direct(r, 'serum_calcium_level', r.serum_calcium_mg_dl),
+        lambda r: _prefer_direct_numeric(
+            r, 'serum_calcium_level', r.serum_calcium_mg_dl),
     'serum_calcium_level_units':
         lambda r: r.serum_calcium_level_units if r.serum_calcium_level is not None else 'mg/dL',
     # serum_creatinine / total-bilirubin — same Group-R pattern (rename, no scale; SimpleCToSiConvertor
@@ -868,7 +885,8 @@ _FIELD_MAPS = {
     # key here). The ULN-RATIO paths (get_uln_value → Scr/BiliT UlnCalculator) key on race/ethnicity
     # vocab and stay a KNOWN-INTERIM miss→None (promop#526) — unaffected here.
     'serum_creatinine_level':
-        lambda r: _prefer_direct(r, 'serum_creatinine_level', r.serum_creatinine_mg_dl),
+        lambda r: _prefer_direct_numeric(
+            r, 'serum_creatinine_level', r.serum_creatinine_mg_dl),
     'serum_creatinine_level_units': _creatinine_unit,
     'serum_bilirubin_level_total':
         lambda r: _prefer_direct_zero_lab(
@@ -894,7 +912,8 @@ _FIELD_MAPS = {
     # the re-pin (#5483). `getattr`, not attribute access: the pin transition is exactly
     # when the column is missing.
     'lactate_dehydrogenase_level_uln':
-        lambda r: getattr(r, 'ldh_upper_limit_normal', None),
+        lambda r: _normalize_numeric_reading(
+            getattr(r, 'ldh_upper_limit_normal', None)),
     # NOTE: PROMOP has no canonical direct-bilirubin source column. The self-named host field above
     # is only normalized when a record actually carries it; no total-bilirubin substitution is made.
 }

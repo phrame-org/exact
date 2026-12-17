@@ -257,7 +257,7 @@ def _uln_reading(value):
     """
     if isinstance(value, str):
         text = value.strip()
-        if not text:
+        if not text or '_' in text:
             return None
         try:
             value = float(text)
@@ -982,6 +982,8 @@ class PatientInfoAttributes:
     @staticmethod
     def _renal_decimal(value):
         if value is None:
+            return None
+        if isinstance(value, str) and '_' in value:
             return None
         try:
             return Decimal(str(value))
