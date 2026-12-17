@@ -37,15 +37,20 @@ UNKNOWN_YEAR_OF_BIRTH = 1900
 
 
 def _scaled(value, factor):
-    """Multiply a numeric value by a unit-scale factor, preserving None (= unknown)."""
-    return None if value is None else value * factor
+    """Multiply a numeric value by a unit-scale factor, preserving None (= unknown).
+
+    Booleans are malformed wire data, never numeric readings (#6045).
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    return value * factor
 
 
 def _prefer_direct(record, field, otherwise):
     """The direct CB-parity value if PROMOP populated it (post pin-bump #4800 dev derives several
     directly), else the fallback conversion. Keeps the maps non-throwaway across the bump."""
     direct = getattr(record, field, None)
-    return direct if direct is not None else otherwise
+    return direct if direct is not None and not isinstance(direct, bool) else otherwise
 
 
 def _canonical_or_confirmed_direct_zero(canonical, direct, factor):
@@ -665,7 +670,8 @@ _FIELD_MAPS = {
     # 1000× low and breaks the CB round-trip).
     'white_blood_cell_count':
         lambda r: _canonical_or_confirmed_direct_zero(
-            r.wbc_count_thousand_per_ul, r.white_blood_cell_count, 1000),
+            r.wbc_count_thousand_per_ul,
+            getattr(r, 'white_blood_cell_count', None), 1000),
     'white_blood_cell_count_units':
         lambda r: 'CELLS/UL',
     'absolute_neutrophile_count':
@@ -711,7 +717,8 @@ _FIELD_MAPS = {
     # (Root cause is PROMOP-side; tracked as a promop derivation issue. This defends the matcher meanwhile.)
     'absolute_lymphocyte_count':
         lambda r: _canonical_or_confirmed_direct_zero(
-            r.alc_thousand_per_ul, r.absolute_lymphocyte_count, 1000),
+            r.alc_thousand_per_ul,
+            getattr(r, 'absolute_lymphocyte_count', None), 1000),
     # Demographics (#4887). PROMOP's derivation speaks its own dialect for both of these, so the
     # surface converts them back into the vocabulary the matcher's configs are written against.
     #

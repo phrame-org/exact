@@ -154,3 +154,22 @@ def test_an_inline_payload_without_marker_keeps_zero_unknown(
     trial = TrialFactory(disease=disease, **{min_col: normal})
     assert UserToTrialAttrMatcher(trial, inline).attr_match_status(field) == 'unknown'
     assert _search_keeps(inline, trial)
+
+
+def test_measured_source_zero_survives_a_boolean_alias_with_an_edit_marker():
+    row = _row(
+        'chronic lymphocytic leukemia',
+        alc_thousand_per_ul=0,
+        absolute_lymphocyte_count=False,
+        user_edited_fields=['alc_thousand_per_ul'],
+    )
+    patient = build_patient_info_from_promop_row(row)
+    assert zero_is_confirmed_answer(patient, 'absolute_lymphocyte_count') is True
+    assert PatientInfoAttributes(
+        patient).is_attr_blank('absolute_lymphocyte_count') is False
+    trial = TrialFactory(
+        disease='chronic lymphocytic leukemia',
+        absolute_lymphocyte_count_min=5000)
+    assert UserToTrialAttrMatcher(
+        trial, patient).attr_match_status('absolute_lymphocyte_count') == 'not_matched'
+    assert not _search_keeps(patient, trial)

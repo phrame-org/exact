@@ -372,3 +372,46 @@ def test_a_confirmed_clonal_plasma_cell_zero_reaches_slim():
         confirmed).meets_slim_s_sixty_percent is False
     assert unconfirmed.meets_slim is None
     assert confirmed.meets_slim is False
+
+
+def test_measured_zero_survives_a_boolean_alias_with_an_edit_marker():
+    surface = _Surface(_Record(
+        disease='chronic lymphocytic leukemia',
+        alc_thousand_per_ul=0,
+        absolute_lymphocyte_count=False,
+        user_edited_fields=['alc_thousand_per_ul'],
+    ))
+    assert 'absolute_lymphocyte_count' in surface._confirmed_zero_readings
+    assert PatientInfoAttributes(
+        surface).is_attr_blank('absolute_lymphocyte_count') is False
+    trial = TrialFactory(
+        disease='chronic lymphocytic leukemia',
+        absolute_lymphocyte_count_min=5000)
+    assert UserToTrialAttrMatcher(
+        trial, surface).attr_match_status('absolute_lymphocyte_count') == 'not_matched'
+    assert not _search_keeps(surface, trial)
+
+
+@pytest.mark.parametrize('lab, canonical, direct, unit, trial_min', [
+    ('hemoglobin_level', 'hemoglobin_g_dl', 'hemoglobin_level', 'G/DL', 9),
+    ('platelet_count', 'platelet_count_thousand_per_ul', 'platelet_count', 'CELLS/UL', 100000),
+])
+def test_boolean_direct_alias_falls_back_to_the_canonical_zero(
+        lab, canonical, direct, unit, trial_min):
+    surface = _Surface(_Record(
+        disease='multiple myeloma',
+        **{canonical: 0, direct: False, f'{direct}_units': unit},
+    ))
+    assert PatientInfoAttributes(surface).is_attr_blank(lab) is False
+    trial = TrialFactory(disease='multiple myeloma', **{f'{lab}_min': trial_min})
+    assert UserToTrialAttrMatcher(trial, surface).attr_match_status(lab) == 'not_matched'
+    assert not _search_keeps(surface, trial)
+
+
+def test_record_surface_does_not_require_optional_direct_alias_attributes():
+    surface = _Surface(SimpleNamespace(
+        wbc_count_thousand_per_ul=7.5,
+        alc_thousand_per_ul=5,
+    ))
+    assert surface.white_blood_cell_count == 7500
+    assert surface.absolute_lymphocyte_count == 5000

@@ -635,13 +635,15 @@ def capture_confirmed_zero_readings(row):
     confirmed = set()
     for name, sources in PROMOP_ZERO_SOURCES.items():
         values = [row.get(source) for source in sources]
+        # A measured zero in any source column is evidence on its own; a
+        # malformed boolean alias beside it must not hide the reading (#6045).
+        if any(is_measured_zero(value) for value in values):
+            confirmed.add(name)
+            continue
         if edited & set(sources):
             # A boolean is malformed wire data, not a measured zero (#6045).
             if not any(isinstance(value, bool) for value in values):
                 confirmed.add(name)
-            continue
-        if any(is_measured_zero(value) for value in values):
-            confirmed.add(name)
     return frozenset(confirmed)
 
 

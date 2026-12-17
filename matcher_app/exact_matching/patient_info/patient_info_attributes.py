@@ -319,10 +319,18 @@ class PatientInfoAttributes:
             # marker it stays Unknown, so a former `create_missing_info` seed
             # (or an unproven web-form zero) cannot exclude a patient from an
             # authored minimum.
-            numeric_zero = user_attr_value == 0 and user_attr_type in (
+            numeric_type = user_attr_type in (
                 'int', models.fields.IntegerField,
                 'float', models.fields.DecimalField,
                 'float', models.fields.FloatField,
+            )
+            if numeric_type and isinstance(user_attr_value, bool):
+                # Malformed boolean wire data is never a numeric zero (#6045).
+                is_blank = True
+            numeric_zero = (
+                numeric_type
+                and not isinstance(user_attr_value, bool)
+                and user_attr_value == 0
             )
             if numeric_zero and not is_zero_reading(
                     trial_attr_meta, self.patient_info, attr_name):
