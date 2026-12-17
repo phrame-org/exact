@@ -484,6 +484,9 @@ USER_TO_TRIAL_ATTRS_MAPPING = {
         "type": "min_max_value",
         "disease": "CLL",
         "searchable": True,
+        # #6045: a confirmed 0 ALC is a meaningful reading (severe
+        # lymphopenia), not "not entered"; unconfirmed 0 stays Unknown.
+        "zero_is_a_reading": True,
         "attr": "absolute_lymphocyte_count",
     },
     "qtcf_value": {
@@ -1079,6 +1082,9 @@ USER_TO_TRIAL_ATTRS_MAPPING = {
     "white_blood_cell_count": {
         "type": "min_max_value",
         "searchable": True,
+        # #6045: a confirmed 0 WBC is a meaningful reading (documented after
+        # intensive chemotherapy), not "not entered"; unconfirmed 0 stays Unknown.
+        "zero_is_a_reading": True,
         "attr": "white_blood_cell_count",
         "units_convertor": BaseConvertor,
         # Deliberately unguarded in the EXACT contract: comparisons here are on
@@ -1292,6 +1298,9 @@ USER_TO_TRIAL_ATTRS_MAPPING = {
     "clonal_plasma_cells": {
         "type": "min_max_value",
         "searchable": True,
+        # #6045: a confirmed 0% clonal plasma cells is a meaningful reading, not
+        # "not entered"; unconfirmed 0 stays Unknown.
+        "zero_is_a_reading": True,
         "attr": "clonal_plasma_cells",
     },
     "ejection_fraction": {

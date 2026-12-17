@@ -36,9 +36,57 @@ from django.core.exceptions import ObjectDoesNotExist
 UNKNOWN_YEAR_OF_BIRTH = 1900
 
 
+def _normalize_numeric_reading(value):
+    """Coerce a numeric wire string to a number; malformed values are None.
+
+    Booleans, blanks, non-finite and unparseable strings are malformed wire
+    data, never numeric readings; numeric strings (e.g. '0.0') become Decimal
+    so comparisons never multiply/concatenate the string (#6045).
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        from decimal import Decimal, InvalidOperation
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            value = Decimal(text)
+        except (InvalidOperation, ValueError):
+            return None
+        if not value.is_finite():
+            return None
+    return value
+
+
 def _scaled(value, factor):
     """Multiply a numeric value by a unit-scale factor, preserving None (= unknown)."""
-    return None if value is None else value * factor
+    from decimal import DecimalException
+    value = _normalize_numeric_reading(value)
+    if value is None:
+        return None
+    try:
+        result = value * factor
+    except (DecimalException, OverflowError, TypeError, ValueError):
+        return None
+    if hasattr(result, 'is_finite') and not result.is_finite():
+        return None
+    return result
+
+
+def _usable_direct(record, field):
+    """The direct column value, or None when absent/malformed boolean."""
+    return _normalize_numeric_reading(getattr(record, field, None))
+
+
+def _normalize_zero_reading(value):
+    """Normalize a measured zero (including untyped string zeros) to numeric 0."""
+    if isinstance(value, bool):
+        return None
+    from exact_matching.patient_info.zero_readings import is_measured_zero
+    if is_measured_zero(value):
+        return 0
+    return _normalize_numeric_reading(value)
 
 
 def _prefer_direct(record, field, otherwise):
@@ -46,6 +94,33 @@ def _prefer_direct(record, field, otherwise):
     directly), else the fallback conversion. Keeps the maps non-throwaway across the bump."""
     direct = getattr(record, field, None)
     return direct if direct is not None else otherwise
+
+
+def _prefer_direct_zero_lab(record, field, otherwise):
+    """`_prefer_direct` for the zero-reading labs (#6045): ignore malformed booleans."""
+    direct = _usable_direct(record, field)
+    if direct is not None:
+        return direct
+    return _normalize_numeric_reading(otherwise)
+
+
+def _canonical_or_confirmed_direct_zero(canonical, direct, factor):
+    """Canonical source wins; when absent only a measured direct zero is a reading.
+
+    WBC, ALC and ANC document their direct columns as unreliable copies, so a
+    nonzero direct value must never override the canonical column (#628/#4825).
+    For #6045 the direct column is itself a confirmed-zero source; a measurable
+    0 there is surfaced when the canonical column is absent or malformed
+    boolean (scaling 0 keeps 0). Booleans never become numeric zero.
+    """
+    if canonical is not None and not isinstance(canonical, bool):
+        return _scaled(canonical, factor)
+    from exact_matching.patient_info.zero_readings import is_measured_zero
+    if is_measured_zero(direct):
+        # The direct source may be untyped JSON ('0.0'); a measured zero is
+        # numeric zero, never a string repetition.
+        return 0
+    return None
 
 
 #: PROMOP's canonical cytogenetic markers -> CB's `CytogenicMarker.code`. The two
@@ -645,11 +720,15 @@ _FIELD_MAPS = {
     # integration's own writes; prefer-direct is NOT an alternative (it reads the co-populated 10³/µL alias
     # 1000× low and breaks the CB round-trip).
     'white_blood_cell_count':
-        lambda r: _scaled(r.wbc_count_thousand_per_ul, 1000),
+        lambda r: _canonical_or_confirmed_direct_zero(
+            r.wbc_count_thousand_per_ul,
+            getattr(r, 'white_blood_cell_count', None), 1000),
     'white_blood_cell_count_units':
         lambda r: 'CELLS/UL',
     'absolute_neutrophile_count':
-        lambda r: _scaled(r.anc_thousand_per_ul, 1000),
+        lambda r: _canonical_or_confirmed_direct_zero(
+            r.anc_thousand_per_ul,
+            getattr(r, 'absolute_neutrophile_count', None), 1000),
     'absolute_neutrophile_count_units':
         lambda r: 'CELLS/UL',
     # platelet_count — KEEPS _prefer_direct (unlike WBC/ANC). Its direct `platelet_count` column is NOT
@@ -660,9 +739,11 @@ _FIELD_MAPS = {
     # that value to None. So prefer the direct value (correct value+unit) and fall back to the ×1000
     # canonical (#4764: CB's canonical is now cells/µL) when only the LOINC/source-value path populated it.
     'platelet_count':
-        lambda r: _prefer_direct(r, 'platelet_count', _scaled(r.platelet_count_thousand_per_ul, 1000)),
+        lambda r: _prefer_direct_zero_lab(
+            r, 'platelet_count', _scaled(r.platelet_count_thousand_per_ul, 1000)),
     'platelet_count_units':
-        lambda r: r.platelet_count_units if r.platelet_count is not None else 'CELLS/UL',
+        lambda r: r.platelet_count_units
+        if _usable_direct(r, 'platelet_count') is not None else 'CELLS/UL',
     # RBC. PROMOP's canonical column is million/µL (`rbc_million_per_ul`); the
     # legacy `red_blood_cell_count` column is the same number copied by
     # `_LAB_FIELD_ALIASES`, but its unit defaults to CELLS/L. Pairing the number
@@ -690,7 +771,15 @@ _FIELD_MAPS = {
     # so always converting from `alc_thousand_per_ul` is strictly the safer source.
     # (Root cause is PROMOP-side; tracked as a promop derivation issue. This defends the matcher meanwhile.)
     'absolute_lymphocyte_count':
-        lambda r: _scaled(r.alc_thousand_per_ul, 1000),
+        lambda r: _canonical_or_confirmed_direct_zero(
+            r.alc_thousand_per_ul,
+            getattr(r, 'absolute_lymphocyte_count', None), 1000),
+    'clonal_plasma_cells':
+        lambda r: _normalize_zero_reading(
+            getattr(r, 'clonal_plasma_cells', None)),
+    'flipi_score':
+        lambda r: _normalize_numeric_reading(
+            getattr(r, 'flipi_score', None)),
     # Demographics (#4887). PROMOP's derivation speaks its own dialect for both of these, so the
     # surface converts them back into the vocabulary the matcher's configs are written against.
     #
@@ -747,9 +836,10 @@ _FIELD_MAPS = {
     # is correct, and this is strictly better than the pre-fix read-gap (unknown), so it does not block.
 
     'hemoglobin_level':
-        lambda r: _prefer_direct(r, 'hemoglobin_level', r.hemoglobin_g_dl),
+        lambda r: _prefer_direct_zero_lab(r, 'hemoglobin_level', r.hemoglobin_g_dl),
     'hemoglobin_level_units':
-        lambda r: r.hemoglobin_level_units if r.hemoglobin_level is not None else 'g/dL',
+        lambda r: r.hemoglobin_level_units
+        if _usable_direct(r, 'hemoglobin_level') is not None else 'g/dL',
     # albumin — canonical `albumin_g_dl`; the legacy `albumin_level` column is
     # filled only by the loose concept-name map, so prefer it when present and
     # fall back to the LOINC-coded canonical column, same unit (#5555).

@@ -32,6 +32,7 @@ from exact_matching.patient_info.renal_adequacy import (
     SCR_UNITS,
 )
 from exact_matching.patient_info.zero_readings import is_zero_reading
+from exact_matching.utils import disease_code_for
 from exact_matching.trial_details.configs import *
 from exact_matching.therapies_mapper import *
 from exact_matching.user_to_trial_attrs_mapper import *
@@ -318,10 +319,18 @@ class PatientInfoAttributes:
             # marker it stays Unknown, so a former `create_missing_info` seed
             # (or an unproven web-form zero) cannot exclude a patient from an
             # authored minimum.
-            numeric_zero = user_attr_value == 0 and user_attr_type in (
+            numeric_type = user_attr_type in (
                 'int', models.fields.IntegerField,
                 'float', models.fields.DecimalField,
                 'float', models.fields.FloatField,
+            )
+            if numeric_type and isinstance(user_attr_value, bool):
+                # Malformed boolean wire data is never a numeric zero (#6045).
+                is_blank = True
+            numeric_zero = (
+                numeric_type
+                and not isinstance(user_attr_value, bool)
+                and user_attr_value == 0
             )
             if numeric_zero and not is_zero_reading(
                     trial_attr_meta, self.patient_info, attr_name):
@@ -396,6 +405,20 @@ class PatientInfoAttributes:
             return user_attr_value
 
         trial_attr_meta = self.mapping[attr_name]
+
+        if isinstance(user_attr_value, bool):
+            if 'computed_value_type' in trial_attr_meta:
+                attr_type = trial_attr_meta['computed_value_type']
+            else:
+                attr_type = type(self.patient_info.__class__._meta.get_field(attr_name))
+            if attr_type in (
+                'int', models.fields.IntegerField,
+                'float', models.fields.DecimalField,
+                'float', models.fields.FloatField,
+            ):
+                # Malformed boolean wire data is not numeric: reject before
+                # casts/unit conversion can turn it into a number (#6045).
+                return None
 
         if attr_name == 'trial_type':
             try:
@@ -591,18 +614,7 @@ class PatientInfoAttributes:
         # str(None).lower() would be 'none'. Kept consistent with the MCL disease
         # gate in normalize._normalize_mcl_derivations so a padded title can't
         # resolve here to a code but skip derivation there.
-        disease = (self.patient_info.disease or '').strip().lower()
-        if disease == 'multiple myeloma':
-            return 'MM'
-        elif disease == 'follicular lymphoma':
-            return 'FL'
-        elif disease == 'breast cancer':
-            return 'BC'
-        elif disease == 'chronic lymphocytic leukemia':
-            return 'CLL'
-        elif disease == 'mantle cell lymphoma':
-            return 'MCL'
-        return None
+        return disease_code_for(self.patient_info.disease)
 
     @cached_property
     def kappa_lambda_ratio(self):

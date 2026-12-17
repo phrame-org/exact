@@ -133,12 +133,11 @@ def test_an_out_of_band_floor_is_nullified_like_cb(lab, trial_min, minimum):
 def test_the_marker_alone_does_not_flag_every_zero():
     """`zero_is_a_reading` is the attribute's opt-in, not the marker's.
 
-    WBC is the deliberate counter-example: it has genuine zeros, but it needs a
-    clinical decision and its own write-path provenance, so it keeps the legacy
-    "0 means not entered" rule (#5986 scope).
+    WBC and ALC are opted in by #6045; an unflagged numeric lab such as RBC
+    keeps the legacy "0 means not entered" rule (#5986 scope).
     """
-    patient = _confirmed(_patient(white_blood_cell_count=0), 'white_blood_cell_count')
-    assert PatientInfoAttributes(patient).is_attr_blank('white_blood_cell_count') is True
+    patient = _confirmed(_patient(red_blood_cell_count=0), 'red_blood_cell_count')
+    assert PatientInfoAttributes(patient).is_attr_blank('red_blood_cell_count') is True
 
     flagged = _confirmed(_patient(hemoglobin_level=0), 'hemoglobin_level')
     assert PatientInfoAttributes(flagged).is_attr_blank('hemoglobin_level') is False

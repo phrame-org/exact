@@ -1,9 +1,10 @@
-"""Which stored zeros are recorded readings, not "not entered" (cb#5986, #786).
+"""Which stored zeros are recorded readings, not "not entered" (cb#5986/#6045, #786).
 
 `is_attr_blank` treats a numeric 0 as unanswered — the legacy agreement that a
 `create_missing_info` seed must not exclude a patient from an authored minimum.
-Three blood counts are the exception: an agranulocytic ANC, a platelet count at
-zero and a haemoglobin at zero are worst-case *measurements*. CB decides that
+Six blood counts are the exception: an agranulocytic ANC, a platelet count at
+zero, a haemoglobin at zero, a leukopenic WBC, a lymphopenic ALC and zero
+clonal plasma cells are worst-case *measurements*. CB decides that
 with `zero_is_confirmed_answer` (a value-bound `user_confirmed_fields` entry, a
 PROMOP record edit, or a populated PROMOP source column), and its queryset
 narrows for such a patient before the package body.
@@ -33,7 +34,7 @@ change that deletes its `_narrow_for_zero_readings` pre-filter.
 MARKER = '_confirmed_zero_readings'
 
 #: PROMOP's blood-count source columns, per CB's `PROMOP_ZERO_SOURCES`
-#: (cb#5986). A populated source holding 0 is a measurement, not "not entered";
+#: (cb#5986/#6045). A populated source holding 0 is a measurement, not "not entered";
 #: CB's `create_missing_info` seed never wrote a PROMOP row. `user_edited_fields`
 #: (when the record carries it) marks the same answer even before the projection
 #: catches up.
@@ -41,6 +42,10 @@ PROMOP_ZERO_SOURCES = {
     'absolute_neutrophile_count': ('anc_thousand_per_ul', 'absolute_neutrophile_count'),
     'platelet_count': ('platelet_count_thousand_per_ul', 'platelet_count'),
     'hemoglobin_level': ('hemoglobin_g_dl', 'hemoglobin_level'),
+    # cb#6045: WBC, ALC and clonal plasma cells also carry meaningful zeros.
+    'white_blood_cell_count': ('wbc_count_thousand_per_ul', 'white_blood_cell_count'),
+    'absolute_lymphocyte_count': ('alc_thousand_per_ul', 'absolute_lymphocyte_count'),
+    'clonal_plasma_cells': ('clonal_plasma_cells',),
     # A computed FLIPI 0 is a Low-risk score, not the retired
     # create_missing_info seed (#3124). A populated record column proves it.
     'flipi_score': ('flipi_score',),
@@ -130,6 +135,26 @@ def edited_field_names(edited):
     return as_field_names(edited)
 
 
+def confirmed_zero_readings_for_sources(value_for_source, edited_fields):
+    """Shared PROMOP zero-proof rule over a source-column value accessor.
+
+    A measured zero in any mapped source column proves the reading even beside
+    a malformed boolean alias. Otherwise a `user_edited_fields` edit naming a
+    source proves it, unless the source value is a malformed boolean (#6045).
+    """
+    edited = edited_field_names(edited_fields)
+    confirmed = set()
+    for name, sources in PROMOP_ZERO_SOURCES.items():
+        values = [value_for_source(source) for source in sources]
+        if any(is_measured_zero(value) for value in values):
+            confirmed.add(name)
+            continue
+        if edited & set(sources):
+            if not any(isinstance(value, bool) for value in values):
+                confirmed.add(name)
+    return frozenset(confirmed)
+
+
 def record_confirmed_zero_readings(record):
     """Which blood-count zeros a PROMOP-shaped record proves are answers.
 
@@ -140,13 +165,7 @@ def record_confirmed_zero_readings(record):
     """
     if record is None:
         return frozenset()
-    edited = edited_field_names(getattr(record, 'user_edited_fields', None))
-    confirmed = set()
-    for name, sources in PROMOP_ZERO_SOURCES.items():
-        if edited & set(sources):
-            confirmed.add(name)
-            continue
-        if any(is_measured_zero(getattr(record, source, None))
-               for source in sources):
-            confirmed.add(name)
-    return frozenset(confirmed)
+    return confirmed_zero_readings_for_sources(
+        lambda source: getattr(record, source, None),
+        getattr(record, 'user_edited_fields', None),
+    )

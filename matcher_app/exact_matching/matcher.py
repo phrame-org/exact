@@ -51,7 +51,7 @@ from exact_matching.omop.genomic_markers import genomic_marker_state
 from exact_matching.omop.genomics import omop_genomics_enabled
 from exact_matching.patient_info.genetic_mutations import GeneticMutations
 from exact_matching.patient_info.patient_info_attributes import PatientInfoAttributes, normalize_uln_ratio
-from exact_matching.utils import disease_attr_applies, get_overlap
+from exact_matching.utils import disease_attr_applies, disease_code_for, get_overlap
 
 
 @dataclass
@@ -247,18 +247,10 @@ class UserToTrialAttrMatcher:
         self._data = data
 
     def get_disease_code_from_trial(self, trial: 'Trial') -> Optional[str]:
-        disease = str(trial.disease).lower()
-        if disease == 'multiple myeloma':
-            return 'MM'
-        elif disease == 'follicular lymphoma':
-            return 'FL'
-        elif disease == 'breast cancer':
-            return 'BC'
-        elif disease == 'chronic lymphocytic leukemia':
-            return 'CLL'
-        elif disease == 'mantle cell lymphoma':
-            return 'MCL'
-        return None
+        # #6045: shared title/code map tolerates surrounding whitespace like
+        # CB's `disease_code_for`, so a padded trial title still gates a
+        # disease-scoped criterion (e.g. ALC is CLL-only).
+        return disease_code_for(trial.disease)
 
     def trial_match_status(self) -> TrialMatchStatus:
         out = {}

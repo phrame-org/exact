@@ -3,6 +3,28 @@ import math
 from glom import glom
 
 
+#: The five supported disease titles -> their short codes. Single source of
+#: truth for the matcher, PatientInfoAttributes and the trial-scoped disease
+#: gate (ported from CB's disease_utils #4323/#6045).
+DISEASE_TITLE_TO_CODE = {
+    'multiple myeloma': 'MM',
+    'follicular lymphoma': 'FL',
+    'breast cancer': 'BC',
+    'chronic lymphocytic leukemia': 'CLL',
+    'mantle cell lymphoma': 'MCL',
+}
+DISEASE_TITLE_BY_CODE = {
+    code: title for title, code in DISEASE_TITLE_TO_CODE.items()
+}
+
+
+def disease_code_for(disease_title) -> str | None:
+    """Map a disease title to its short code, ignoring case/whitespace."""
+    if not isinstance(disease_title, str):
+        return None
+    return DISEASE_TITLE_TO_CODE.get(disease_title.strip().lower())
+
+
 def disease_attr_applies(attr_disease, patient_disease) -> bool:
     """True if a mapping entry's `disease` restriction includes the patient.
 

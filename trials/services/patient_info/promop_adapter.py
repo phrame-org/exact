@@ -444,6 +444,13 @@ _LAB_FALLBACKS = (
     ('pd_l1_tumor_cels', 'pd_l1_tumor_cells', None, 1),
 )
 
+#: Zero-reading fallback targets whose malformed boolean direct column is
+#: treated as absent so the canonical source (and unit) still reaches matching
+#: (#6045). Other labs keep their existing malformed-boolean behaviour.
+_BOOLEAN_DIRECT_FALLBACK_TARGETS = frozenset({
+    'platelet_count', 'hemoglobin_level',
+})
+
 # Counts whose DIRECT CB-parity column is an unreliable copy of the canonical
 # thousands/µL source, so the canonical value wins whenever it is supplied
 # (#627 for WBC, #628 for ANC/ALC). CB's `promop_surface._FIELD_MAPS` documents
@@ -628,18 +635,11 @@ def capture_confirmed_zero_readings(row):
     and must not exclude a patient from an authored minimum.
     """
     from exact_matching.patient_info.zero_readings import (
-        PROMOP_ZERO_SOURCES, edited_field_names, is_measured_zero,
+        confirmed_zero_readings_for_sources,
     )
 
-    edited = edited_field_names(row.get('user_edited_fields'))
-    confirmed = set()
-    for name, sources in PROMOP_ZERO_SOURCES.items():
-        if edited & set(sources):
-            confirmed.add(name)
-            continue
-        if any(is_measured_zero(row.get(source)) for source in sources):
-            confirmed.add(name)
-    return frozenset(confirmed)
+    return confirmed_zero_readings_for_sources(
+        row.get, row.get('user_edited_fields'))
 
 
 def _normalize_canonical_labs(row):
@@ -654,18 +654,46 @@ def _normalize_canonical_labs(row):
     # Any other supplied canonical value still wins even when unparseable —
     # the alias is then untrustworthy (it may be the 1000x-low copy), so the
     # honest answer is unknown rather than a number that could be 10^3 wrong.
+    from exact_matching.patient_info.zero_readings import is_measured_zero
+
     for target, source, unit, scale in _CANONICAL_WINS:
         canonical = row.get(source)
-        if canonical is None or _is_blank_text(canonical):
+        if (canonical is None or isinstance(canonical, bool)
+                or _is_blank_text(canonical)):
+            if isinstance(canonical, bool):
+                if is_measured_zero(row.get(target)):
+                    # A malformed canonical boolean does not overwrite a
+                    # measured direct zero, and the canonical unit is rewritten
+                    # so a malformed direct unit cannot crash conversion (#6045).
+                    row[target] = 0
+                    if unit is not None:
+                        row[f'{target}_units'] = unit
+                else:
+                    # It also cannot leave an untrusted nonzero alias in place,
+                    # and a malformed direct unit must not break conversion of
+                    # the discarded (None) reading (#6045).
+                    row[target] = None
+                    if unit is not None:
+                        row[f'{target}_units'] = unit
+            elif is_measured_zero(row.get(target)):
+                # Canonical absent/blank: normalize a confirmed direct zero to
+                # the canonical unit for the same reason (#6045).
+                row[target] = 0
+                if unit is not None:
+                    row[f'{target}_units'] = unit
             continue
         row[target] = _canonical_lab_value(canonical, scale)
         if unit is not None:
             row[f'{target}_units'] = unit
     for target, source, unit, scale in _LAB_FALLBACKS:
         direct = row.get(target)
-        missing_direct = direct is None or _is_blank_text(direct)
+        direct_missing = direct is None or _is_blank_text(direct)
+        missing_direct = direct_missing or (
+            isinstance(direct, bool)
+            and target in _BOOLEAN_DIRECT_FALLBACK_TARGETS
+        )
         if (target == 'serum_creatinine_level'
-                and target in row and missing_direct):
+                and target in row and direct_missing):
             # The source named the pair as null on purpose. Keep it null and
             # carry the canonical column separately: eGFR stays unknown, and
             # the scr_* arm can still read the canonical fact. This is the
