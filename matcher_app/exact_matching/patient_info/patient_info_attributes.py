@@ -313,8 +313,8 @@ class PatientInfoAttributes:
                 is_blank = True
             if user_attr_type in ['str', models.fields.CharField] and user_attr_value == '':
                 is_blank = True
-            # #5986/#786: for the flagged blood counts a measured 0 is a real
-            # reading (a life-threatening count), not "not entered" — but only
+            # #5986/#786/#509: a field opted into `zero_is_a_reading` treats
+            # its measured 0 as a real reading, not "not entered" — but only
             # when the host has proven the stored 0 is an answer. Without the
             # marker it stays Unknown, so a former `create_missing_info` seed
             # (or an unproven web-form zero) cannot exclude a patient from an
@@ -497,9 +497,13 @@ class PatientInfoAttributes:
         uln_user_attr_value = None
 
         if "uln_calculator" in trial_attr_meta:
-            user_attr_value = self.get_value(attr_name)
+            # #509: `0` is a value, not "no reading", but whether it is a
+            # reading is the field's explicit zero policy — `is_attr_blank`
+            # owns it (a confirmed zero on a flagged bilirubin computes ratio
+            # 0; an unconfirmed/blank zero still yields None).
+            user_attr_value = _as_reading(self.get_value(attr_name))
 
-            if user_attr_value:
+            if user_attr_value is not None and not self.is_attr_blank(attr_name):
                 uln_user_attr_value = trial_attr_meta["uln_calculator"].call(user_attr_value, self.patient_info)
 
         return uln_user_attr_value

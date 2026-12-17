@@ -230,9 +230,9 @@ def test_source_egfr_survives_creatinine_derivation(disease, egfr, source, build
     })
     assert patient.estimated_glomerular_filtration_rate == int(egfr)
     trial = Trial(estimated_glomerular_filtration_rate_min=60)
-    # Existing numeric-zero blankness is tracked separately in #509. This
-    # adapter fix must retain the actual zero rather than publish derived 129.93.
-    expected = 'unknown' if int(egfr) == 0 else ('matched' if int(egfr) >= 60 else 'not_matched')
+    # #509: a populated canonical source 0 is a confirmed reading, so it is
+    # compared against the trial minimum rather than published as derived 129.93.
+    expected = 'matched' if int(egfr) >= 60 else 'not_matched'
     assert UserToTrialAttrMatcher(trial, patient).attr_match_status('estimated_glomerular_filtration_rate') == expected
 
 

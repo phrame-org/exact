@@ -1272,7 +1272,7 @@ class TrialAttributes:
 
                 if "uln_attr_min" in trial_attr_meta and "uln_attr_max" in trial_attr_meta:
                     uln_value = self._patient_info_attr.get_uln_value(user_attr)
-                    if uln_value:
+                    if uln_value is not None:
                         uln_value = round(uln_value, 4)
                     out[trial_attr_meta["uln_attr_min"]] = {
                         'ureadonly': True,

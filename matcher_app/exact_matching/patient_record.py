@@ -813,7 +813,9 @@ _FIELD_MAPS = {
     'liver_enzyme_levels_alt': lambda r: _prefer_direct(r, 'liver_enzyme_levels_alt', r.alt_u_l),
     'liver_enzyme_levels_ast': lambda r: _prefer_direct(r, 'liver_enzyme_levels_ast', r.ast_u_l),
     'liver_enzyme_levels_alp': lambda r: _prefer_direct(r, 'liver_enzyme_levels_alp', r.alkaline_phosphatase_u_l),
-    'creatinine_clearance_rate': lambda r: _prefer_direct(r, 'creatinine_clearance_rate', r.creatinine_clearance_ml_min),
+    'creatinine_clearance_rate':
+        lambda r: _normalize_numeric_reading(
+            _prefer_direct(r, 'creatinine_clearance_rate', r.creatinine_clearance_ml_min)),
     'pd_l1_tumor_cels': lambda r: r.pd_l1_tumor_cells,  # CB field name is a typo of the PROMOP column
     'cytogenic_markers': lambda r: r.cytogenetic_markers,  # PROMOP corrected the legacy spelling
     # Organ-function labs (#4827): the matcher reads the CB-parity name, but the RELIABLE PROMOP source
@@ -860,9 +862,15 @@ _FIELD_MAPS = {
         lambda r: _prefer_direct(r, 'serum_creatinine_level', r.serum_creatinine_mg_dl),
     'serum_creatinine_level_units': _creatinine_unit,
     'serum_bilirubin_level_total':
-        lambda r: _prefer_direct(r, 'serum_bilirubin_level_total', r.bilirubin_total_mg_dl),
+        lambda r: _normalize_numeric_reading(
+            _prefer_direct(r, 'serum_bilirubin_level_total', r.bilirubin_total_mg_dl)),
     'serum_bilirubin_level_total_units':
         lambda r: r.serum_bilirubin_level_total_units if r.serum_bilirubin_level_total is not None else 'mg/dL',
+    # PROMOP has no canonical direct-bilirubin column; if a host record carries
+    # the CB-parity field directly, normalize it like the other zero-reading labs.
+    'serum_bilirubin_level_direct':
+        lambda r: _normalize_numeric_reading(
+            getattr(r, 'serum_bilirubin_level_direct', None)),
     # cytogenic_markers — PROMOP renamed the column (`cytogenic` -> `cytogenetic`) and
     # owns its own canonical vocabulary, so translate to CB's codes on the way in
     # (#5483, W6). Without this the field reads None for every PROMOP patient and the
@@ -1113,7 +1121,7 @@ class PatientRecordSurface:
         if computed is not None:
             return computed
         for name in ('estimated_glomerular_filtration_rate', 'egfr_ml_min_173m2'):
-            stored = getattr(record, name, None)
+            stored = _normalize_numeric_reading(getattr(record, name, None))
             if stored is not None:
                 return stored
         return None

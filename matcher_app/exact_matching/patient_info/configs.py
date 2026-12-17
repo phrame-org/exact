@@ -1118,6 +1118,10 @@ USER_TO_TRIAL_ATTRS_MAPPING = {
         "type": "min_max_value",
         "searchable": True,
         "default_unit": "ml/min",
+        # #509: a confirmed 0 CrCl is a real anuria/severe-impairment reading,
+        # not "not entered" (the renal derivations already treat it as a reading);
+        # an unconfirmed 0 stays Unknown.
+        "zero_is_a_reading": True,
         "attr": "creatinine_clearance_rate",
     },
     "serum_creatinine_level": {
@@ -1161,6 +1165,10 @@ USER_TO_TRIAL_ATTRS_MAPPING = {
         "type": "min_max_value",
         "searchable": True,
         "default_unit": "mL/minute/1.73m^2",
+        # #509: a confirmed 0 eGFR is a real worst-case renal reading, not
+        # "not entered" (the renal derivations already treat it as a reading);
+        # an unconfirmed 0 stays Unknown.
+        "zero_is_a_reading": True,
         "attr": "estimated_glomerular_filtration_rate",
     },
     "liver_enzyme_levels_ast": {
@@ -1206,6 +1214,9 @@ USER_TO_TRIAL_ATTRS_MAPPING = {
     "serum_bilirubin_level_total": {
         "type": "min_max_value",
         "searchable": True,
+        # #509: a confirmed 0 total bilirubin is a sub-detection-limit/low
+        # reading (ULN ratio 0), not "not entered"; an unconfirmed 0 stays Unknown.
+        "zero_is_a_reading": True,
         "attr": "serum_bilirubin_total_level_abs",
         "units_convertor": BilirubinConvertor,
         "default_unit": "mg/dL",
@@ -1220,6 +1231,9 @@ USER_TO_TRIAL_ATTRS_MAPPING = {
     "serum_bilirubin_level_direct": {
         "type": "min_max_value",
         "searchable": True,
+        # #509: same sub-detection-limit rule as total bilirubin; an
+        # unconfirmed 0 stays Unknown.
+        "zero_is_a_reading": True,
         "attr": "serum_bilirubin_direct_level_abs",
         "units_convertor": BilirubinConvertor,
         "default_unit": "mg/dL",

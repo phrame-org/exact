@@ -105,19 +105,24 @@ Keep it thin: an operations profile with the items above, two concrete profiles,
 - Authoring-level symmetry: trial fields (CB-authored) and patient concepts (consumer-supplied) must
   use the same OMOP leveling, especially for exclusions — an over-broad patient set can spuriously
   trigger `*_excluded`.
-- **A stored 0 is "not entered" unless the host proves it is a reading.** ANC, platelets,
-  haemoglobin, WBC, ALC and clonal plasma cells carry `zero_is_a_reading` (cb#5986/#6045,
-  EXACT #786/#509). The proof — CB's `zero_is_confirmed_answer` over `user_confirmed_fields` /
+- **A stored 0 is "not entered" unless the field opts in and the host proves it is a reading.**
+  ANC, platelets, haemoglobin, WBC, ALC, clonal plasma cells, FLIPI, eGFR, creatinine clearance
+  and total/direct bilirubin carry `zero_is_a_reading` (cb#5986/#6045, EXACT #786/#509/#3124);
+  every other numeric field keeps the legacy 0 = blank/unknown rule, even with a marker, and
+  ULN ratios use the same field policy (`get_uln_value` returns 0 for a confirmed zero bilirubin,
+  None for an unconfirmed/blank zero). The proof — CB's `zero_is_confirmed_answer` over `user_confirmed_fields` /
   the PROMOP record — is host state, and the package holds no record. CB's
   `_narrow_for_zero_readings` pre-filter is therefore **not** ported; the package reads a marker
   the host sets on the patient (`_confirmed_zero_readings`, see
   `exact_matching/patient_info/zero_readings.py`). EXACT's PROMOP row adapter derives it from a
   populated source column or a `user_edited_fields` edit, and the package's `PatientRecordSurface`
-  derives the same marker (#6045 source mappings for WBC/ALC/clonal plasma cells); an inline
-  payload may name it, and its own lab value cannot prove itself (the retired seed wrote the same
-  0). A host that has not adopted the contract keeps the legacy behaviour, so this is not a port
-  to "fix" by adding a second filter. **CB must set this marker in the same change that deletes its
-  pre-filter** — otherwise its confirmed zeros fall back to Unknown on the next package bump. For a
+  derives the same marker (#6045 source mappings for WBC/ALC/clonal plasma cells, plus eGFR/CrCl/
+  total/direct bilirubin for #509); an inline payload may name it, and its own lab value cannot
+  prove itself (the retired seed wrote the same 0). A host that has not adopted the contract keeps
+  the legacy behaviour, so this is not a port to "fix" by adding a second filter. **CB must set
+  this marker in the same change that deletes its pre-filter** — otherwise its confirmed zeros fall
+  back to Unknown on the next package bump. The #509 renal/liver opt-ins are currently EXACT-first
+  and still need the matching CB port; they are not yet CB parity. For a
   disease-gated numeric criterion with a confirmed zero (ALC is CLL-only), the package queryset
   applies a trial-scoped disease check using the trial's own disease title, case- and
   whitespace-insensitively, like CB's `_narrow_for_zero_readings`; non-applicable trials are not

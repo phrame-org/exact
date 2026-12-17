@@ -1,11 +1,14 @@
-"""Which stored zeros are recorded readings, not "not entered" (cb#5986/#6045, #786).
+"""Which stored zeros are recorded readings, not "not entered" (cb#5986/#6045, #786/#509).
 
 `is_attr_blank` treats a numeric 0 as unanswered — the legacy agreement that a
 `create_missing_info` seed must not exclude a patient from an authored minimum.
-Six blood counts are the exception: an agranulocytic ANC, a platelet count at
-zero, a haemoglobin at zero, a leukopenic WBC, a lymphopenic ALC and zero
-clonal plasma cells are worst-case *measurements*. CB decides that
-with `zero_is_confirmed_answer` (a value-bound `user_confirmed_fields` entry, a
+The opt-in is explicit per field via `zero_is_a_reading`: the blood counts
+(ANC, platelets, haemoglobin, WBC, ALC, clonal plasma cells), FLIPI and the
+renal/liver labs (eGFR, CrCl, total and direct bilirubin). Their confirmed 0 is
+a real measurement (a worst-case renal/count reading or a sub-detection-limit
+bilirubin), while every other numeric field keeps the legacy "0 means not
+entered" rule. CB decides that for its fields with
+`zero_is_confirmed_answer` (a value-bound `user_confirmed_fields` entry, a
 PROMOP record edit, or a populated PROMOP source column), and its queryset
 narrows for such a patient before the package body.
 
@@ -33,9 +36,10 @@ change that deletes its `_narrow_for_zero_readings` pre-filter.
 #: field names. Missing or falsy ⇒ no zero is a recorded reading.
 MARKER = '_confirmed_zero_readings'
 
-#: PROMOP's blood-count source columns, per CB's `PROMOP_ZERO_SOURCES`
-#: (cb#5986/#6045). A populated source holding 0 is a measurement, not "not entered";
-#: CB's `create_missing_info` seed never wrote a PROMOP row. `user_edited_fields`
+#: PROMOP source columns for every `zero_is_a_reading` field, per CB's
+#: `PROMOP_ZERO_SOURCES` (cb#5986/#6045) plus the #509 renal/liver fields.
+#: A populated source holding 0 is a measurement, not "not entered"; CB's
+#: `create_missing_info` seed never wrote a PROMOP row. `user_edited_fields`
 #: (when the record carries it) marks the same answer even before the projection
 #: catches up.
 PROMOP_ZERO_SOURCES = {
@@ -46,6 +50,17 @@ PROMOP_ZERO_SOURCES = {
     'white_blood_cell_count': ('wbc_count_thousand_per_ul', 'white_blood_cell_count'),
     'absolute_lymphocyte_count': ('alc_thousand_per_ul', 'absolute_lymphocyte_count'),
     'clonal_plasma_cells': ('clonal_plasma_cells',),
+    # #509: renal/liver-confirmed zeros; the destination names are the direct
+    # CB-parity fields, the first name is PROMOP's canonical source column.
+    'creatinine_clearance_rate': (
+        'creatinine_clearance_ml_min', 'creatinine_clearance_rate'),
+    'estimated_glomerular_filtration_rate': (
+        'egfr_ml_min_173m2', 'estimated_glomerular_filtration_rate'),
+    'serum_bilirubin_level_total': (
+        'bilirubin_total_mg_dl', 'serum_bilirubin_level_total'),
+    # PROMOP has no direct-bilirubin canonical source; an edit/row naming the
+    # direct field is still valid host evidence when one is supplied.
+    'serum_bilirubin_level_direct': ('serum_bilirubin_level_direct',),
     # A computed FLIPI 0 is a Low-risk score, not the retired
     # create_missing_info seed (#3124). A populated record column proves it.
     'flipi_score': ('flipi_score',),
@@ -90,8 +105,8 @@ def is_zero_reading(attr_meta, patient_info, name):
     """A flagged blood count whose host-marked 0 is a real reading.
 
     Both halves are required: the attribute must opt in through
-    `zero_is_a_reading` (a 0 on e.g. ECOG stays "not entered"), and the host
-    must have proven the specific value is an answer.
+    `zero_is_a_reading` (a 0 on e.g. red_blood_cell_count stays "not entered"),
+    and the host must have proven the specific value is an answer.
     """
     return (
         attr_meta.get('zero_is_a_reading') is True
