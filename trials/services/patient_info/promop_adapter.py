@@ -1103,8 +1103,13 @@ def normalize_promop_row(row: dict) -> dict:
     # direct eGFR so normalize-promop-row -> inline federation keeps the same
     # stored-answer precedence as the PROMOP builder (#811).
     if 'estimated_glomerular_filtration_rate' in row:
+        from trials.services.patient_info.resolve import camel_to_snake
+        present = {
+            camel_to_snake(key) for key in row if isinstance(key, str)
+        }
         for _renal_source in RENAL_SOURCE_COLUMNS:
-            row.setdefault(_renal_source, None)
+            if _renal_source not in present:
+                row[_renal_source] = None
 
     _null_malformed_underscore_numbers(row)
     return row

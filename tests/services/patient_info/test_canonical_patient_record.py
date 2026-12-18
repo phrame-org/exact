@@ -337,6 +337,24 @@ def test_egfr_precedence_survives_null_or_absent_canonical_renal_columns(
         ).attr_match_status('estimated_glomerular_filtration_rate') == status
 
 
+def test_normalize_promop_row_keeps_mixed_case_canonical_creatinine():
+    """#811: materialised null defaults must not shadow camelCase input."""
+    normalized = normalize_promop_row({
+        'disease': 'multiple myeloma',
+        'estimated_glomerular_filtration_rate': None,
+        'serum_creatinine_level': None,
+        'serum_creatinine_level_units': None,
+        'serumCreatinineMgDl': 1.2,
+    })
+    patient = _build_in_memory(
+        json.loads(JSONRenderer().render(normalized)), strict=True,
+    )
+    trial = Trial(renal_adequacy_criteria_required=['scr_mg_dl_lte_1_5'])
+    assert UserToTrialAttrMatcher(
+        trial, patient
+    ).attr_match_status('renal_adequacy_criteria') == 'matched'
+
+
 @pytest.mark.parametrize('bad', ['not a number', [], {}, True, 'NaN', 'Infinity'])
 def test_invalid_source_egfr_does_not_block_valid_derivation(bad):
     """An UPSTREAM row: the unusable value is dropped and the derivation runs.
