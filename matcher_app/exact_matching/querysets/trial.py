@@ -1,11 +1,14 @@
 import itertools
 import re
 from collections.abc import Mapping, Set as AbstractSet
+from decimal import Decimal
+from math import ceil, floor, isfinite
 from typing import TYPE_CHECKING
 
 from django.contrib.gis.db.models.functions import Distance
 from django.contrib.gis.measure import D
 from django.contrib.postgres.search import SearchVector, SearchQuery
+from django.core.exceptions import FieldDoesNotExist
 
 from django.db import models
 from django.db.models import Case, Count, Q, When, Exists, OuterRef, Value, QuerySet, Min, Subquery
@@ -67,6 +70,39 @@ def _trial_disease_matches_q(disease):
         if title:
             matches |= Q(disease__iregex=rf'^\s*{re.escape(title)}\s*$')
     return matches if matches.children else None
+
+
+def _integer_bound_lookup_value(model, field_name, value, *, ceiling):
+    """Directionally round a fractional reading for an IntegerField trial bound.
+
+    Django/SQL integer lookups truncate a fractional Decimal (`60.5` -> `60`),
+    so a stored fractional reading can land on the wrong side of an integer
+    trial bound compared with the Python matcher. For an integer trial bound,
+    the inclusive comparisons stay equivalent when rounded toward the safe
+    side for the lookup:
+      trial_min <= value  <=>  trial_min <= floor(value)
+      trial_max >= value  <=>  trial_max >= ceil(value)
+    Negative fractions follow the same identity (floor(-0.5) == -1,
+    ceil(-0.5) == 0). DecimalField/FloatField trial bounds, integral readings,
+    non-finite values and unknown fields are returned unchanged.
+    """
+    if not isinstance(value, (int, float, Decimal)) or isinstance(value, bool):
+        return value
+    if isinstance(value, Decimal):
+        if not value.is_finite() or value == value.to_integral_value():
+            return value
+    elif isinstance(value, float):
+        if not isfinite(value) or value.is_integer():
+            return value
+    else:
+        return value
+    try:
+        field = model._meta.get_field(field_name)
+    except (FieldDoesNotExist, AttributeError):
+        return value
+    if not isinstance(field, IntegerField):
+        return value
+    return ceil(value) if ceiling else floor(value)
 
 
 def cast_str_to_int(value):
@@ -1193,14 +1229,18 @@ class TrialQuerySet(models.QuerySet):
 
         scope = self
         if attr_min_name is not None:
-            cond = Q(**{f'{attr_min_name}__lte': value}) | Q(**{f'{attr_min_name}__isnull': True})
+            min_lookup_value = _integer_bound_lookup_value(
+                self.model, attr_min_name, value, ceiling=False)
+            cond = Q(**{f'{attr_min_name}__lte': min_lookup_value}) | Q(**{f'{attr_min_name}__isnull': True})
             if sane_range is not None:
                 cond |= out_of_band(attr_min_name)
             if equal_bounds_are_ceiling and attr_max_name is not None:
                 cond |= bounds_are_equal(attr_min_name, attr_max_name)
             scope = scope.filter(applies_to_trial(cond))
         if attr_max_name is not None:
-            cond = Q(**{f'{attr_max_name}__gte': value}) | Q(**{f'{attr_max_name}__isnull': True})
+            max_lookup_value = _integer_bound_lookup_value(
+                self.model, attr_max_name, value, ceiling=True)
+            cond = Q(**{f'{attr_max_name}__gte': max_lookup_value}) | Q(**{f'{attr_max_name}__isnull': True})
             if sane_range is not None:
                 cond |= out_of_band(attr_max_name)
             scope = scope.filter(applies_to_trial(cond))

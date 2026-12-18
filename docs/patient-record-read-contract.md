@@ -100,6 +100,35 @@ its categories. Without PK input, non-string/blank elements are ignored
 without discarding known source codes. Graph serialization uses the same
 category-code reader as matching so those codes are not lost in responses.
 
+## Fractional stored readings and integer trial bounds (#6263)
+
+Stored eGFR keeps its precision on the read paths: `PatientRecordSurface` and
+the direct `normalize_promop_row -> _build_in_memory` path publish the stored
+`Decimal` unchanged. `build_patient_info_from_promop_row` converts it to
+`float`, and the normalized-row JSON transport (`JSONRenderer` -> `json.loads`
+-> `_build_in_memory`) also turns it into a JSON number/`float`. The stored
+precision is therefore preserved in Python on the surface/direct paths, while
+the JSON/PROMOP-builder transport uses binary float precision; that transport
+rounding is not a reason to truncate the reading. Trial Details and the
+normalized JSON row carry the fractional value. The trial attribute metadata's
+`utype` remains `"int"` because the trial bound is an `IntegerField`; that
+presentation metadata does not truncate the patient value.
+
+The trial eGFR bounds (`estimated_glomerular_filtration_rate_min/max`) are
+integer columns, and their comparisons are inclusive:
+`trial_min <= patient_value` and `trial_max >= patient_value`. The per-trial
+matcher compares the numeric values directly. Search
+(`TrialQuerySet.eligible_for_min_max_value`) applies the equivalent
+directional integer lookup only when the real trial field is an
+`IntegerField`: `trial_min__lte = floor(patient_value)` and
+`trial_max__gte = ceil(patient_value)`. This keeps fractional and negative
+readings agreeing between `attr_match_status` and `filter_by_patient_info`
+while leaving blank/zero handling, `sane_range`, disease scope,
+`equal_bounds_are_ceiling`, and `DecimalField`/`FloatField` trial bounds
+unchanged. In particular, `60.5` against max `60` is `not_matched` and
+excluded, while `60.5` against min `60` is matched and included; `59.5`
+behaves in the opposite direction.
+
 ## Remaining CB surface inventory
 
 These are explicit scope boundaries, not allowances to conceal new drift:
