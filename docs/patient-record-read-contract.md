@@ -31,20 +31,24 @@ corresponding unit: a stale direct unit must not reinterpret the fallback.
 Malformed/non-finite canonical readings remain unknown. This assumes the
 named canonical source units; it does not repair upstream ingest-unit errors.
 
-For inputs carrying canonical renal-source columns, a valid supplied eGFR
-(direct `estimated_glomerular_filtration_rate` before canonical
+For PROMOP-shaped inputs carrying the canonical renal-source columns (present
+even when null), a valid supplied eGFR (direct
+`estimated_glomerular_filtration_rate` before canonical
 `egfr_ml_min_173m2`, including zero) is the **published** eGFR on both paths
 (#811): `PatientRecordSurface.estimated_glomerular_filtration_rate` and the
 server-side PROMOP builder / normalize-promop-row -> inline federation DTO
-boundary. A malformed stored value falls through to the next stored source and
-then to the creatinine pair, so the #810 malformed-direct plus canonical-zero
-case publishes zero on both. The creatinine pair computes the published value
-only when no valid stored eGFR exists, and it still feeds the conservative
-renal screen. Ordinary legacy inline payloads without those canonical
-renal-source columns retain their existing normalization behavior. On this
-renal path no private/trusted marker is accepted from a client; source values
-remain ordinary untrusted clinical input. (The one provenance key a payload may
-carry, `_confirmed_zero_readings`, is scoped in
+boundary. A stored direct eGFR is preserved even when the canonical renal
+columns are null or omitted, and normalize-promop-row materialises those source
+columns so the federated inline payload keeps the same shape. A malformed
+stored value falls through to the next stored source and then to the
+creatinine pair, so the #810 malformed-direct plus canonical-zero case
+publishes zero on both. The creatinine pair computes the published value only
+when no valid stored eGFR exists, and it still feeds the conservative renal
+screen. Ordinary legacy inline payloads without those canonical renal-source
+columns retain their existing normalization behavior. On this renal path no
+private/trusted marker is accepted from a client; source values remain ordinary
+untrusted clinical input. (The one provenance key a payload may carry,
+`_confirmed_zero_readings`, is scoped in
 [`porting-from-cancerbot.md`](porting-from-cancerbot.md) and proves only which
 stored zeros are answers — the same client already sends every clinical value
 itself, so it grants no visibility it did not have.)

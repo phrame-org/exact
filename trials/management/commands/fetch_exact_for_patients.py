@@ -129,6 +129,7 @@ def _clean_row(row: dict) -> dict:
     from trials.management.commands.search_trials_for_patients import (
         _normalize_promop_row, SKIP_COLUMNS, JSON_FIELDS,
     )
+    from trials.services.patient_info.promop_adapter import RENAL_SOURCE_COLUMNS
 
     row = _normalize_promop_row(dict(row))
 
@@ -138,7 +139,7 @@ def _clean_row(row: dict) -> dict:
             continue
         if col == 'full_name':
             continue
-        if val is None:
+        if val is None and col not in RENAL_SOURCE_COLUMNS:
             continue
         if col in JSON_FIELDS and isinstance(val, str):
             try:

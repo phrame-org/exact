@@ -297,6 +297,46 @@ def test_egfr_precedence_agrees_across_surface_and_promop_builders(
         ).attr_match_status('estimated_glomerular_filtration_rate') == status
 
 
+@pytest.mark.parametrize('disease', DISEASES)
+@pytest.mark.parametrize('stored,pair_mg_dl,expected,status', [
+    ({'estimated_glomerular_filtration_rate': 0}, '0.8', 0, 'not_matched'),
+    ({'estimated_glomerular_filtration_rate': 90}, '3.0', 90, 'matched'),
+])
+@pytest.mark.parametrize('canonical', [
+    {'egfr_ml_min_173m2': None, 'serum_creatinine_mg_dl': None},
+    {},
+])
+@pytest.mark.parametrize('builder', BUILDERS)
+def test_egfr_precedence_survives_null_or_absent_canonical_renal_columns(
+        disease, stored, pair_mg_dl, expected, status, canonical, builder):
+    """#811: a PROMOP row keeps its direct eGFR when canonical columns are null."""
+    from trials.management.commands.fetch_exact_for_patients import _clean_row
+
+    row = {
+        'disease': disease,
+        'gender': 'M',
+        'patient_age': 20,
+        'serum_creatinine_level': float(pair_mg_dl),
+        'serum_creatinine_level_units': 'MG/DL',
+        **canonical,
+        **stored,
+    }
+    patient = builder(dict(row))
+    surface = _promop_shaped_surface(row)
+    cleaned = _build_in_memory(
+        json.loads(JSONRenderer().render(_clean_row(dict(row)))),
+        strict=True,
+    )
+    assert patient.estimated_glomerular_filtration_rate == expected
+    assert surface.estimated_glomerular_filtration_rate == expected
+    assert cleaned.estimated_glomerular_filtration_rate == expected
+    trial = Trial(estimated_glomerular_filtration_rate_min=60)
+    for candidate in (patient, surface, cleaned):
+        assert UserToTrialAttrMatcher(
+            trial, candidate
+        ).attr_match_status('estimated_glomerular_filtration_rate') == status
+
+
 @pytest.mark.parametrize('bad', ['not a number', [], {}, True, 'NaN', 'Infinity'])
 def test_invalid_source_egfr_does_not_block_valid_derivation(bad):
     """An UPSTREAM row: the unusable value is dropped and the derivation runs.

@@ -307,6 +307,10 @@ SKIP_COLUMNS = frozenset({
     'gender_source_value', 'gender_concept_id',
 })
 
+#: PROMOP renal source columns. Their presence, even when null, marks a
+#: PROMOP-shaped renal input for the stored-eGFR precedence boundary (#811).
+RENAL_SOURCE_COLUMNS = ('egfr_ml_min_173m2', 'serum_creatinine_mg_dl')
+
 # JSON fields that may arrive as strings and need decoding
 JSON_FIELDS = frozenset({
     'later_therapies', 'supportive_therapies',
@@ -1094,6 +1098,14 @@ def normalize_promop_row(row: dict) -> dict:
             elif gci == 8532:
                 row['gender'] = 'F'
 
+    # A PROMOP row carries the renal source schema even when its canonical
+    # columns are null. Materialise those columns when the row names a stored
+    # direct eGFR so normalize-promop-row -> inline federation keeps the same
+    # stored-answer precedence as the PROMOP builder (#811).
+    if 'estimated_glomerular_filtration_rate' in row:
+        for _renal_source in RENAL_SOURCE_COLUMNS:
+            row.setdefault(_renal_source, None)
+
     _null_malformed_underscore_numbers(row)
     return row
 
@@ -1164,7 +1176,8 @@ def build_patient_info_from_promop_row(row: dict):
     for col, val in row.items():
         if col in SKIP_COLUMNS:
             continue
-        if val is None and col != 'tp53_disruption':
+        if (val is None and col != 'tp53_disruption'
+                and col not in RENAL_SOURCE_COLUMNS):
             continue
         if col in JSON_FIELDS and isinstance(val, str):
             try:
