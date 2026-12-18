@@ -932,10 +932,12 @@ class PatientInfoAttributes:
         """
         supplied = _as_reading(self.patient_info.estimated_glomerular_filtration_rate)
         if getattr(self.patient_info, '_record', None) is not None:
-            # The surface property above is already the pair-derived-or-stored
-            # answer; re-running the calculator on the mapped attributes would
-            # read the canonical `_mg_dl` fallback after a deliberate clear.
-            derived = None
+            # The surface now publishes a stored eGFR (including 0) ahead of
+            # the pair (#811), so derive the pair separately to keep the
+            # worse-of screen without reading the canonical `_mg_dl` fallback
+            # after a deliberate clear.
+            pair_egfr = getattr(self.patient_info, '_egfr_from_creatinine_pair', None)
+            derived = _as_reading(pair_egfr()) if callable(pair_egfr) else None
         else:
             derived = _as_reading(EgfrCalculator.call(self.patient_info))
 
@@ -1008,11 +1010,14 @@ class PatientInfoAttributes:
         if unit in ('UMOL/L', 'µMOL/L', 'ΜMOL/L'):
             unit = 'MICROMOLES/L'
         if getattr(self.patient_info, '_record', None) is not None:
-            # The PROMOP surface already prefers its own creatinine pair and
-            # deliberately refuses to derive from the canonical `_mg_dl`
-            # fallback after a clear. Recomputing from the mapped attributes
-            # here would resurrect exactly that cleared value.
-            derived_egfr = None
+            # The PROMOP surface publishes a stored eGFR before the pair
+            # (#811), but its pair helper still refuses the canonical `_mg_dl`
+            # fallback after a clear. Derive from that helper so the
+            # conservative screen takes the worse of supplied and derived.
+            pair_egfr = getattr(self.patient_info, '_egfr_from_creatinine_pair', None)
+            derived_egfr = (
+                self._renal_decimal(pair_egfr()) if callable(pair_egfr) else None
+            )
         else:
             # The eGFR derivation reads the creatinine pair, so it is only usable
             # when the unit is one the form can store: leaving a blank/unknown

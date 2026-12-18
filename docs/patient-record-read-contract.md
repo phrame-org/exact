@@ -32,26 +32,32 @@ Malformed/non-finite canonical readings remain unknown. This assumes the
 named canonical source units; it does not repair upstream ingest-unit errors.
 
 For inputs carrying canonical renal-source columns, a valid supplied eGFR
-(direct or canonical, including zero) survives normalization even when the
-creatinine fallback enables a fresh eGFR calculation. Both the server-side
-PROMOP builder and normalize-promop-row -> inline federation use this DTO
-boundary. Without a valid source eGFR, existing derivation still runs.
-Ordinary legacy inline payloads without those canonical renal-source columns
-retain their existing normalization behavior. On this renal path no
-private/trusted marker is accepted from a client; source values remain ordinary
-untrusted clinical input. (The one provenance key a payload may carry,
-`_confirmed_zero_readings`, is scoped in
+(direct `estimated_glomerular_filtration_rate` before canonical
+`egfr_ml_min_173m2`, including zero) is the **published** eGFR on both paths
+(#811): `PatientRecordSurface.estimated_glomerular_filtration_rate` and the
+server-side PROMOP builder / normalize-promop-row -> inline federation DTO
+boundary. A malformed stored value falls through to the next stored source and
+then to the creatinine pair, so the #810 malformed-direct plus canonical-zero
+case publishes zero on both. The creatinine pair computes the published value
+only when no valid stored eGFR exists, and it still feeds the conservative
+renal screen. Ordinary legacy inline payloads without those canonical
+renal-source columns retain their existing normalization behavior. On this
+renal path no private/trusted marker is accepted from a client; source values
+remain ordinary untrusted clinical input. (The one provenance key a payload may
+carry, `_confirmed_zero_readings`, is scoped in
 [`porting-from-cancerbot.md`](porting-from-cancerbot.md) and proves only which
 stored zeros are answers — the same client already sends every clinical value
 itself, so it grants no visibility it did not have.)
 
-The preserved value is the **published** eGFR, which the direct
+The published value is what the direct
 `estimatedGlomerularFiltrationRateMin/Max` criteria read. The aggregate
-`renal_adequacy_status` is a different question and keeps its existing
-conservative rule: it screens on the worse of the supplied and the derived
-eGFR. A supplied eGFR of 90 beside a creatinine implying ~20 therefore publishes
-90 and satisfies an explicit eGFR threshold, while the adequacy flag stays
-negative. That asymmetry predates this port on the CB side and is intentional;
+`renal_adequacy_status` (and `renal_adequacy_criteria`) is a different question
+and keeps its existing conservative rule: it screens on the worse of the
+supplied and the pair-derived eGFR on both paths. A supplied eGFR of 90 beside
+a creatinine implying ~20 therefore publishes 90 and satisfies an explicit
+eGFR threshold, while the adequacy flag stays negative; a stored 0 beside a
+pair implying 129.93 publishes 0 and fails the threshold, while the screen also
+uses 0. That asymmetry predates this port on the CB side and is intentional;
 it is not a second source of truth. Negative or otherwise out-of-band values
 are passed through as readings here, as they already are on the direct path;
 range guards are tracked in #632.

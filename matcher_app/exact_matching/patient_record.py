@@ -1123,17 +1123,12 @@ class PatientRecordSurface:
         return getattr(object.__getattribute__(self, '_record'),
                        'no_pre_existing_conditions', None)
 
-    @property
-    def estimated_glomerular_filtration_rate(self):
-        """CKD-EPI from the creatinine pair, then a stored answer as fallback.
+    def _egfr_from_creatinine_pair(self):
+        """CKD-EPI from this record's own creatinine pair, or None (#811).
 
-        The pair is the source: the canonical mg/dL column is quantised to two
-        decimals, and at a threshold that rounding flips the verdict (148.63
-        umol/L -> 59.99, the rounded 1.68 mg/dL -> 60.03). It is also what a
-        patient edits, so the row has to follow it.
-
-        When the inputs are incomplete, the stored answer is returned as before
-        — including a stored 0, which `or` would drop.
+        Reads the record columns directly, not `self.serum_creatinine_level`:
+        that mapping substitutes the canonical mg/dL column when the pair is
+        cleared, which would resurrect a stale answer after a deliberate clear.
         """
         from types import SimpleNamespace
 
@@ -1143,31 +1138,41 @@ class PatientRecordSurface:
         )
 
         record = object.__getattribute__(self, '_record')
-        # Read the record's own pair, not `self.serum_creatinine_level`: that
-        # mapping substitutes the canonical mg/dL column when the pair is
-        # cleared, which would resurrect a stale answer after a deliberate clear.
         value = _normalize_numeric_reading(
             getattr(record, 'serum_creatinine_level', None))
         units_l = canonical_creatinine_unit(
             getattr(record, 'serum_creatinine_level_units', None))
-        computed = None
-        if value is not None and units_l is not None:
+        if value is None or units_l is None:
             # Only a unit the converter understands may compute. A missing or
             # unknown unit is not "mg/dL": `SimpleCToSiConvertor` returns the raw
             # number for '', and divides anything else by cf.
-            computed = EgfrCalculator.call(SimpleNamespace(
-                serum_creatinine_level=value,
-                serum_creatinine_level_units=units_l,
-                patient_age=self.patient_age,
-                gender=self.gender,
-            ))
-        if computed is not None:
-            return computed
+            return None
+        return EgfrCalculator.call(SimpleNamespace(
+            serum_creatinine_level=value,
+            serum_creatinine_level_units=units_l,
+            patient_age=self.patient_age,
+            gender=self.gender,
+        ))
+
+    @property
+    def estimated_glomerular_filtration_rate(self):
+        """The stored eGFR answer first, then CKD-EPI from the creatinine pair.
+
+        A valid stored answer — direct `estimated_glomerular_filtration_rate`
+        before canonical `egfr_ml_min_173m2` — is the published value,
+        including a stored 0 (a confirmed reading, #509/#811). Malformed stored
+        values fall through to the next source. The creatinine pair is only
+        the fallback when no stored answer is usable; it still feeds the
+        conservative renal-adequacy screen, which takes the worse of the
+        supplied and pair-derived values (`PatientInfoAttributes`). Both this
+        surface and the PROMOP row builder use this precedence.
+        """
+        record = object.__getattribute__(self, '_record')
         for name in ('estimated_glomerular_filtration_rate', 'egfr_ml_min_173m2'):
             stored = _normalize_numeric_reading(getattr(record, name, None))
             if stored is not None:
                 return stored
-        return None
+        return self._egfr_from_creatinine_pair()
 
     def _provenance_value(self, name):
         """The record's own value, for provenance checks — never re-derives.

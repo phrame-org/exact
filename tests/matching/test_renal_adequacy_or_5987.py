@@ -275,6 +275,36 @@ def _cleared_pair_surface(**fields):
     return _BoundSurface(_Record(**values))
 
 
+class TestRenalAdequacyStoredEgfrPrecedence:
+    def test_stored_egfr_is_published_but_pair_still_screens_the_worse_value(self):
+        surface = _cleared_pair_surface(
+            serum_creatinine_level=Decimal('3.0'),
+            serum_creatinine_level_units='MG/DL',
+            serum_creatinine_mg_dl=Decimal('3.0'),
+            creatinine_clearance_rate=110,
+            estimated_glomerular_filtration_rate=90,
+        )
+        assert surface.estimated_glomerular_filtration_rate == 90
+        attrs = PatientInfoAttributes(surface)
+        assert attrs._screening_egfr == 23.06
+        assert attrs.renal_adequacy_status is False
+        assert 'egfr_gte_30' not in codes(surface)
+
+    def test_stored_zero_is_published_and_screens_as_zero(self):
+        surface = _cleared_pair_surface(
+            serum_creatinine_level=Decimal('0.8'),
+            serum_creatinine_level_units='MG/DL',
+            serum_creatinine_mg_dl=Decimal('0.8'),
+            creatinine_clearance_rate=110,
+            estimated_glomerular_filtration_rate=0,
+        )
+        assert surface.estimated_glomerular_filtration_rate == 0
+        attrs = PatientInfoAttributes(surface)
+        assert attrs._screening_egfr == 0
+        assert attrs.renal_adequacy_status is False
+        assert 'egfr_gte_30' not in codes(surface)
+
+
 class TestRenalAdequacyRecordBackedClear:
     def test_a_cleared_pair_does_not_derive_egfr_from_the_canonical_fallback(self):
         surface = _cleared_pair_surface()
