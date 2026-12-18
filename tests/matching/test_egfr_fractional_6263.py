@@ -117,7 +117,7 @@ def _trial(bound_kind, bound):
     ({'egfr_ml_min_173m2': 0}, 'min', 60, 0, 'not_matched', False),
     ({'egfr_ml_min_173m2': 0}, 'max', 60, 0, 'matched', True),
 ])
-def test_fractional_efgr_matrix_agrees_across_paths_and_search(
+def test_fractional_egfr_matrix_agrees_across_paths_and_search(
         path_name, builder, stored, bound_kind, bound, expected, status, kept):
     row = _row(stored)
     patient = builder(row)

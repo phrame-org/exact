@@ -40,16 +40,17 @@ def test_integral_values_are_left_unchanged(value):
     assert _integer_bound_lookup_value(Trial, MAX_FIELD, value, ceiling=True) == value
 
 
+@pytest.mark.parametrize('ceiling', [False, True])
 @pytest.mark.parametrize('field_name,value', [
     # DecimalField trial bound.
     ('hemoglobin_level_min', Decimal('10.5')),
-    ('hemoglobin_level_abs_max', Decimal('10.5')),
+    ('hemoglobin_level_max', Decimal('10.5')),
     # FloatField trial bound.
     ('prothrombin_time_uln_min', Decimal('1.25')),
     ('prothrombin_time_uln_max', Decimal('1.25')),
 ])
-def test_decimal_and_float_trial_bounds_are_not_rounded(field_name, value):
-    result = _integer_bound_lookup_value(Trial, field_name, value, ceiling=False)
+def test_decimal_and_float_trial_bounds_are_not_rounded(field_name, value, ceiling):
+    result = _integer_bound_lookup_value(Trial, field_name, value, ceiling=ceiling)
     assert result is value
 
 
