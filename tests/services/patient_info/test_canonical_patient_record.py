@@ -1,6 +1,7 @@
 """PatientRecord -> real DTO/matcher regression coverage for #627."""
 from decimal import Decimal
 import json
+from types import SimpleNamespace
 
 import pytest
 from django.db.models.expressions import RawSQL
@@ -9,9 +10,11 @@ from rest_framework.renderers import JSONRenderer
 
 from exact_matching.matcher import UserToTrialAttrMatcher
 from exact_matching.patient_info.patient_info_attributes import PatientInfoAttributes
+from exact_matching.patient_record import PatientRecordSurface
 from exact_matching.querysets.trial import TrialQuerySet
 from exact_matching.user_to_trial_attrs_mapper import UserToTrialAttrsMapper
 from trials.models import Trial
+from trials.services.patient_info.patient_info import PatientInfo
 from trials.services.patient_info.promop_adapter import (
     build_patient_info_from_promop_row,
     normalize_promop_row,
@@ -234,6 +237,122 @@ def test_source_egfr_survives_creatinine_derivation(disease, egfr, source, build
     # compared against the trial minimum rather than published as derived 129.93.
     expected = 'matched' if int(egfr) >= 60 else 'not_matched'
     assert UserToTrialAttrMatcher(trial, patient).attr_match_status('estimated_glomerular_filtration_rate') == expected
+
+
+class _PromopRecord:
+    """PROMOP-shaped record: unset columns read as None."""
+
+    def __init__(self, fields):
+        self.__dict__.update(fields)
+
+    def __getattr__(self, name):
+        if name.startswith('__'):
+            raise AttributeError(name)
+        return None
+
+
+def _promop_shaped_surface(row):
+    class _Surface(PatientRecordSurface):
+        _meta = PatientInfo._meta
+
+    record = _PromopRecord(
+        dict(row, person=SimpleNamespace(year_of_birth=2006)))
+    return _Surface(record)
+
+
+@pytest.mark.parametrize('disease', DISEASES)
+@pytest.mark.parametrize('stored,pair_mg_dl,expected,status', [
+    ({}, '0.8', 129.93, 'matched'),
+    ({'estimated_glomerular_filtration_rate': 0}, '0.8', 0, 'not_matched'),
+    ({'egfr_ml_min_173m2': 0}, '0.8', 0, 'not_matched'),
+    ({'estimated_glomerular_filtration_rate': '1_2', 'egfr_ml_min_173m2': 0},
+     '0.8', 0, 'not_matched'),
+    ({'egfr_ml_min_173m2': 90}, '3.0', 90, 'matched'),
+    ({'estimated_glomerular_filtration_rate': 90, 'egfr_ml_min_173m2': 20},
+     '3.0', 90, 'matched'),
+])
+@pytest.mark.parametrize('builder', BUILDERS)
+def test_egfr_precedence_agrees_across_surface_and_promop_builders(
+        disease, stored, pair_mg_dl, expected, status, builder):
+    """#811: one PROMOP-shaped row publishes the same eGFR on every path."""
+    row = {
+        'disease': disease,
+        'gender': 'M',
+        'patient_age': 20,
+        'estimated_glomerular_filtration_rate': None,
+        'egfr_ml_min_173m2': None,
+        'serum_creatinine_level': float(pair_mg_dl),
+        'serum_creatinine_level_units': 'MG/DL',
+        'serum_creatinine_mg_dl': float(pair_mg_dl),
+        **stored,
+    }
+    patient = builder(dict(row))
+    surface = _promop_shaped_surface(row)
+    assert patient.estimated_glomerular_filtration_rate == expected
+    assert surface.estimated_glomerular_filtration_rate == expected
+    trial = Trial(estimated_glomerular_filtration_rate_min=60)
+    for candidate in (patient, surface):
+        assert UserToTrialAttrMatcher(
+            trial, candidate
+        ).attr_match_status('estimated_glomerular_filtration_rate') == status
+
+
+@pytest.mark.parametrize('disease', DISEASES)
+@pytest.mark.parametrize('stored,pair_mg_dl,expected,status', [
+    ({'estimated_glomerular_filtration_rate': 0}, '0.8', 0, 'not_matched'),
+    ({'estimated_glomerular_filtration_rate': 90}, '3.0', 90, 'matched'),
+])
+@pytest.mark.parametrize('canonical', [
+    {'egfr_ml_min_173m2': None, 'serum_creatinine_mg_dl': None},
+    {},
+])
+@pytest.mark.parametrize('builder', BUILDERS)
+def test_egfr_precedence_survives_null_or_absent_canonical_renal_columns(
+        disease, stored, pair_mg_dl, expected, status, canonical, builder):
+    """#811: a PROMOP row keeps its direct eGFR when canonical columns are null."""
+    from trials.management.commands.fetch_exact_for_patients import _clean_row
+
+    row = {
+        'disease': disease,
+        'gender': 'M',
+        'patient_age': 20,
+        'serum_creatinine_level': float(pair_mg_dl),
+        'serum_creatinine_level_units': 'MG/DL',
+        **canonical,
+        **stored,
+    }
+    patient = builder(dict(row))
+    surface = _promop_shaped_surface(row)
+    cleaned = _build_in_memory(
+        json.loads(JSONRenderer().render(_clean_row(dict(row)))),
+        strict=True,
+    )
+    assert patient.estimated_glomerular_filtration_rate == expected
+    assert surface.estimated_glomerular_filtration_rate == expected
+    assert cleaned.estimated_glomerular_filtration_rate == expected
+    trial = Trial(estimated_glomerular_filtration_rate_min=60)
+    for candidate in (patient, surface, cleaned):
+        assert UserToTrialAttrMatcher(
+            trial, candidate
+        ).attr_match_status('estimated_glomerular_filtration_rate') == status
+
+
+def test_normalize_promop_row_keeps_mixed_case_canonical_creatinine():
+    """#811: materialised null defaults must not shadow camelCase input."""
+    normalized = normalize_promop_row({
+        'disease': 'multiple myeloma',
+        'estimated_glomerular_filtration_rate': None,
+        'serum_creatinine_level': None,
+        'serum_creatinine_level_units': None,
+        'serumCreatinineMgDl': 1.2,
+    })
+    patient = _build_in_memory(
+        json.loads(JSONRenderer().render(normalized)), strict=True,
+    )
+    trial = Trial(renal_adequacy_criteria_required=['scr_mg_dl_lte_1_5'])
+    assert UserToTrialAttrMatcher(
+        trial, patient
+    ).attr_match_status('renal_adequacy_criteria') == 'matched'
 
 
 @pytest.mark.parametrize('bad', ['not a number', [], {}, True, 'NaN', 'Infinity'])

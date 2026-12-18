@@ -541,10 +541,8 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     # Retain a valid supplied source reading on these PatientRecord-shaped
     # inputs, including zero; ordinary legacy inline normalization is unchanged.
     from exact_matching.patient_info.patient_info_attributes import _as_reading
-    has_source_renal_labs = any(
-        snake_data.get(field) is not None
-        for field in ('egfr_ml_min_173m2', 'serum_creatinine_mg_dl')
-    )
+    from trials.services.patient_info.promop_adapter import RENAL_SOURCE_COLUMNS
+    has_source_renal_labs = any(field in snake_data for field in RENAL_SOURCE_COLUMNS)
     supplied_egfr = _as_reading(pi.estimated_glomerular_filtration_rate) if has_source_renal_labs else None
     normalize_patient_info(pi)
     if supplied_egfr is not None:
