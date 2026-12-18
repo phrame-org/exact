@@ -99,9 +99,11 @@ request.
 }
 ```
 
-Normalization runs automatically: BMI, `geo_point`, FLIPI score, TNBC/HR
-status, treatment refractory status, and other derived fields are computed
-from the supplied values.
+Normalization runs automatically: BMI, `geo_point`, TNBC/HR status, treatment
+refractory status, and other derived fields are computed from the supplied
+values. The FLIPI score is not computed here: send the PROMOP-computed
+`flipiScore` (0–5, `null`/absent = unknown). `flipiScoreOptions` is a legacy
+fallback used only when the payload carries no score.
 
 ---
 
@@ -121,6 +123,8 @@ trial-search request.
 | `sponsor` | string | Filter by sponsor name |
 | `register` | string | Filter by trial register (e.g. `clinicaltrials.gov`) |
 | `trialType` | string | Filter by trial-type code |
+| `trialPurpose` | string, repeatable | Filter by trial-purpose code (`treatment`, `screening`, …), case-insensitive. Several purposes are a union — a trial matching any of them comes back: repeat the param (`?trialPurpose=treatment&trialPurpose=supportive_care`) or pass one comma-separated value. Trials whose purpose was never extracted are not returned. |
+| `genomicRequirement` | `required` (alias `true`, case-insensitive) | Eligibility filter: only trials whose `mutation_genes_required`, `molecular_markers_required` or `cytogenic_markers_required` list is non-empty. This is **not** a trial type — a trial requiring BRCA1/2 or ESR1 need not be typed as genomic, and trials with no type are included unless an excluding `trialType` is also sent. Any other value is ignored, as is a blank or absent one. |
 | `validatedOnly` | boolean | Only return manually validated trials |
 | `distance` | number | Maximum distance from patient location |
 | `distanceUnits` | `km` \| `miles` | Units for `distance` (default `km`) |
@@ -283,12 +287,13 @@ views.
 **Response:**
 ```json
 {
-  "trialNodes": [
+  "patient": { "disease": "multiple myeloma" },
+  "trials": [
     {
       "trialId": 1,
       "briefTitle": "A Study of Drug X",
       "matchScore": 85,
-      "attributes": {
+      "match": {
         "matched": [
           { "label": "Age", "trialValue": "18–65", "patientValue": "52" }
         ],
@@ -297,12 +302,38 @@ views.
         ],
         "missing": [
           { "label": "Stem Cell Transplant History", "trialValue": "required", "patientValue": null }
+        ],
+        "answeredReview": [
+          { "label": "Hepatic adequacy", "trialValue": true, "patientValue": false }
+        ],
+        "notEvaluated": [
+          { "label": "Platelets", "trialValue": "≥ 100", "patientValue": null }
         ]
       }
     }
   ]
 }
 ```
+
+`match` buckets one trial's rendered criteria by the answer the matcher gave
+them. The five are CB's contract (cb#4881, cb#5986, cb#6044), so a host may
+proxy either payload:
+
+- `matched` / `notMatched` — a verdict on the patient;
+- `missing` — no patient answer yet; still a fill-in question;
+- `answeredReview` — answered, but the verdict is deliberately kept open (a
+  qualitative adequacy No is POTENTIAL, never an exclusion). Never a fill-in;
+- `notEvaluated` — the trial states a limit nothing could interpret, so nothing
+  was compared. A trial-side gap, not a missing answer. EXACT's own matcher
+  reports such a threshold as `matched` (the guarded reporting cb#4881 added is
+  not ported), so nothing in this service emits the bucket today. The key is
+  part of the shared renderer contract and exists for a future port.
+
+EXACT also emits `systemUnavailable` when the typed runtime cannot read the
+patient field at all; CB does not. The federated remote draws those rows in the
+"Not evaluated" band — nothing was compared in either case. All three of
+`answeredReview`, `notEvaluated` and `systemUnavailable` are optional: an older
+host sends none of them, and a consumer must read each as an empty list.
 
 ---
 
@@ -385,10 +416,12 @@ Requests with `limit` < 1, > 200, non-integer, or empty return
 
 | Status | When |
 |---|---|
-| `400 Bad Request` | Validation error in request body or query params |
+| `400 Bad Request` | Validation error in request body or query params — including a `person_id` that isn't a positive integer. **Supplying the key at all counts as naming a patient**: `?person_id=` and `{"person_id": null}` are rejected rather than treated as "no patient". Omit the key entirely to search without one |
 | `401 Unauthorized` | Missing or invalid auth token |
+| `403 Forbidden` | `person_id` lookup while `EXACT_ALLOW_PERSON_ID_LOOKUP` is off (the default outside local/DEBUG, #150/#108) — send an inline `patientInfo` payload instead |
 | `404 Not Found` | Record not found |
 | `500 Internal Server Error` | Unexpected server error |
+| `502 Bad Gateway` | A `person_id` was named but PROMOP could not supply the patient. No trial results are returned for an unresolved patient (#448) |
 
 Error body:
 ```json

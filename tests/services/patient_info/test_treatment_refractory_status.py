@@ -1,0 +1,276 @@
+"""cancerbot#5650: the overall refractory status from the three line slots (ported from CB).
+
+2026-11-05: MRD negativity is not a refractory outcome.
+2026-12-08: a received line whose outcome is not entered makes the status unknown.
+
+The invariants iterate over every input combination inside a few tests (not
+as parametrized items, which would add thousands of CI items without timings).
+"""
+import itertools
+from types import SimpleNamespace
+
+import pytest
+
+from trials.services.patient_info.treatment_refractory_status import (
+    DECLARED_LINE_COUNTS,
+    REFRACTORY_STATUS_LEVELS,
+    compute_treatment_refractory_status,
+    lines_recorded_for,
+    treatment_refractory_status_for,
+)
+from trials.services.value_options import ValueOptions
+
+OUTCOMES = [None, '', *ValueOptions().therapy_outcomes.keys()]
+PRIOR_THERAPIES = [None, *ValueOptions().prior_therapies.keys()]  # the keys include ''
+ALL_INPUTS = list(itertools.product(
+    PRIOR_THERAPIES,
+    itertools.product(OUTCOMES, repeat=3),
+    itertools.product((False, True), repeat=3),
+))
+NO_LINE_DATA = (False, False, False)
+
+
+def _blank(value):
+    return value in (None, '')
+
+
+def _formula_before_this_change(prior_therapy, outcomes):
+    # The 2026-12-03 formula (#6094), kept here so this test does not depend
+    # on a migration module.
+    if prior_therapy == 'None':
+        return 'notRefractory'
+    recorded = [o for o in outcomes if not _blank(o)]
+    if not recorded or 'MRD' in recorded:
+        return None
+    return REFRACTORY_STATUS_LEVELS[sum(1 for o in recorded if o in ('SD', 'PD'))]
+
+
+def _received(prior_therapy, outcomes, lines_recorded):
+    declared = DECLARED_LINE_COUNTS.get(prior_therapy, 0)
+    evidenced = [i < declared or lines_recorded[i] or not _blank(outcomes[i]) for i in range(3)]
+    # Lines are sequential: a received later line implies the earlier ones.
+    return [any(evidenced[i:]) for i in range(3)]
+
+
+def _status(prior_therapy, outcomes, lines_recorded=NO_LINE_DATA):
+    return compute_treatment_refractory_status(prior_therapy, *outcomes, lines_recorded=lines_recorded)
+
+
+def test_vocabularies_cover_the_cases():
+    # Guards the enumerations below against passing vacuously.
+    assert 'MRD' in OUTCOMES
+    assert {'SD', 'PD', 'CR'} <= set(OUTCOMES)
+    assert set(DECLARED_LINE_COUNTS) <= set(PRIOR_THERAPIES)
+    assert 'None' in PRIOR_THERAPIES
+
+
+def test_lines_recorded_is_required():
+    with pytest.raises(TypeError):
+        compute_treatment_refractory_status('One line', 'CR', None, None)
+
+
+def test_explicit_no_prior_therapy_is_not_refractory():
+    # SME, 2026-12-08: a treatment-naive patient must not match a trial
+    # requiring refractory disease.
+    failures = [
+        args for args in ALL_INPUTS
+        if args[0] == 'None' and _status(*args) != 'notRefractory'
+    ]
+    assert failures == []
+
+
+def test_a_received_line_without_an_outcome_makes_the_status_unknown():
+    failures = []
+    for prior, outcomes, recorded in ALL_INPUTS:
+        if prior == 'None':
+            continue
+        received = _received(prior, outcomes, recorded)
+        missing = any(r and _blank(o) for r, o in zip(received, outcomes))
+        if missing and _status(prior, outcomes, recorded) is not None:
+            failures.append((prior, outcomes, recorded))
+    assert failures == []
+
+
+def test_any_mrd_line_makes_the_status_unknown():
+    failures = [
+        (prior, outcomes, recorded) for prior, outcomes, recorded in ALL_INPUTS
+        if prior != 'None' and 'MRD' in outcomes and _status(prior, outcomes, recorded) is not None
+    ]
+    assert failures == []
+
+
+def test_otherwise_the_formula_is_unchanged():
+    # The change is scoped to received lines without an outcome; every other
+    # input keeps the previous result.
+    failures = []
+    for prior, outcomes, recorded in ALL_INPUTS:
+        received = _received(prior, outcomes, recorded)
+        if any(r and _blank(o) for r, o in zip(received, outcomes)):
+            continue
+        if _status(prior, outcomes, recorded) != _formula_before_this_change(prior, outcomes):
+            failures.append((prior, outcomes, recorded))
+    assert failures == []
+
+
+def test_known_exactly_when_every_received_line_has_a_conventional_outcome():
+    failures = []
+    for prior, outcomes, recorded in ALL_INPUTS:
+        if prior == 'None':
+            continue
+        received = _received(prior, outcomes, recorded)
+        known = (
+            any(received)
+            and all(not _blank(o) for r, o in zip(received, outcomes) if r)
+            and 'MRD' not in outcomes
+        )
+        status = _status(prior, outcomes, recorded)
+        if known != (status in REFRACTORY_STATUS_LEVELS) or (not known and status is not None):
+            failures.append((prior, outcomes, recorded, status))
+    assert failures == []
+
+
+def test_a_gap_before_a_recorded_outcome_makes_the_status_unknown():
+    # Stated without the formula's own notion of "received": an outcome on a
+    # later slot means the earlier lines happened, so a blank outcome before it
+    # leaves their response unknown.
+    failures = []
+    for prior, outcomes, recorded in ALL_INPUTS:
+        if prior == 'None':
+            continue
+        last = max((i for i, o in enumerate(outcomes) if not _blank(o)), default=-1)
+        if any(_blank(o) for o in outcomes[:last]) and _status(prior, outcomes, recorded) is not None:
+            failures.append((prior, outcomes, recorded))
+    assert failures == []
+
+
+def test_adding_a_line_without_an_outcome_never_keeps_a_known_status():
+    # A known status plus one more recorded line with no outcome is unknown.
+    failures = []
+    for prior, outcomes, recorded in ALL_INPUTS:
+        if prior == 'None' or _status(prior, outcomes, recorded) is None:
+            continue
+        for slot in range(3):
+            if not _blank(outcomes[slot]) or recorded[slot]:
+                continue
+            more = tuple(True if i == slot else r for i, r in enumerate(recorded))
+            if _status(prior, outcomes, more) is not None:
+                failures.append((prior, outcomes, recorded, slot))
+    assert failures == []
+
+
+@pytest.mark.parametrize('prior, outcomes, recorded, expected', [
+    # The "Proposed" column the SME confirmed on 2026-12-08.
+    ('One line', ('MRD', None, None), (True, False, False), None),
+    ('Two lines', ('SD', 'MRD', None), (True, True, False), None),
+    ('One line', (None, None, None), (True, False, False), None),
+    ('Two lines', ('CR', None, None), (True, True, False), None),
+    ('Two lines', ('PD', None, None), (True, True, False), None),
+    # A declared line counts as received with nothing else recorded for it.
+    ('Two lines', ('CR', None, None), (True, False, False), None),
+    ('More than two lines of therapy', ('PD', 'PD', None), (True, True, False), None),
+    # A therapy or a date alone also makes the line received.
+    (None, ('CR', None, None), (True, True, False), None),
+    (None, ('CR', None, None), (True, False, True), None),
+    # Lines are sequential: an outcome on a later line means the earlier
+    # lines were received, so a missing earlier outcome leaves it unknown.
+    (None, (None, 'PD', None), (False, False, False), None),
+    (None, (None, None, 'PD'), (False, False, False), None),
+    ('One line', ('CR', None, 'PD'), (True, False, False), None),
+    # Every received line has an outcome: counted as before.
+    ('One line', ('PD', None, None), (True, False, False), 'primaryRefractory'),
+    ('Two lines', ('CR', 'PD', None), (True, True, False), 'primaryRefractory'),
+    ('Two lines', ('SD', 'PD', None), (True, True, False), 'secondaryRefractory'),
+    ('More than two lines of therapy', ('SD', 'PD', 'PD'), (True, True, True), 'multiRefractory'),
+    (None, ('CR', None, None), (False, False, False), 'notRefractory'),
+    # Nothing received.
+    (None, (None, None, None), (False, False, False), None),
+    ('', ('', '', ''), (False, False, False), None),
+    # Explicit "no prior therapy".
+    ('None', (None, None, None), (False, False, False), 'notRefractory'),
+])
+def test_examples(prior, outcomes, recorded, expected):
+    assert _status(prior, outcomes, recorded) == expected
+
+
+def _patient(**fields):
+    defaults = dict(
+        prior_therapy=None,
+        first_line_therapy=None, first_line_date=None, first_line_outcome=None,
+        second_line_therapy=None, second_line_date=None, second_line_outcome=None,
+        later_therapy=None, later_therapies=[], later_date=None, later_outcome=None,
+    )
+    return SimpleNamespace(**{**defaults, **fields})
+
+
+@pytest.mark.parametrize('fields, expected', [
+    ({}, (False, False, False)),
+    ({'first_line_therapy': 'lenalidomide'}, (True, False, False)),
+    ({'first_line_therapy': '  '}, (False, False, False)),
+    ({'second_line_date': '2025-01-01'}, (False, True, False)),
+    ({'later_therapy': 'pomalidomide'}, (False, False, True)),
+    ({'later_therapies': [{'therapy': 'daratumumab', 'date': None}]}, (False, False, True)),
+    ({'later_therapies': [{'therapy': None, 'date': '2025-01-01'}]}, (False, False, True)),
+    ({'later_therapies': ['carfilzomib']}, (False, False, True)),
+    ({'later_therapies': [{'therapy': None, 'date': None}, {}]}, (False, False, False)),
+    ({'later_date': '2025-01-01'}, (False, False, True)),
+    # Outcomes are not line data here; the formula reads them separately.
+    ({'first_line_outcome': 'CR'}, (False, False, False)),
+])
+def test_lines_recorded_for(fields, expected):
+    assert lines_recorded_for(_patient(**fields)) == expected
+
+
+def test_status_for_a_patient_with_a_second_line_and_no_outcome():
+    patient = _patient(prior_therapy='Two lines', first_line_therapy='VRd', first_line_outcome='CR',
+                       second_line_therapy='KRd')
+    assert treatment_refractory_status_for(patient) is None
+    patient.second_line_outcome = 'PD'
+    assert treatment_refractory_status_for(patient) == 'primaryRefractory'
+
+
+# EXACT has no pre_save signal; the formula reaches a patient through the
+# normaliser and through PatientInfoAttributes.
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('outcomes, expected', [
+    (('MRD', None, None), None),
+    (('SD', 'MRD', None), None),
+    (('SD', 'PD', None), 'secondaryRefractory'),
+    # cancerbot#5650, 2026-12-08: the declared second line has no outcome.
+    (('CR', None, None), None),
+    (('PD', None, None), None),
+])
+def test_normalize_and_attributes_use_the_formula(outcomes, expected):
+    from trials.services.patient_info.normalize import normalize_patient_info
+    from trials.services.patient_info.patient_info import PatientInfo
+    from trials.services.patient_info.patient_info_attributes import PatientInfoAttributes
+
+    first, second, later = outcomes
+    pi = PatientInfo(disease='multiple myeloma', prior_therapy='Two lines',
+                     first_line_outcome=first, second_line_outcome=second, later_outcome=later,
+                     treatment_refractory_status='multiRefractory')
+    assert PatientInfoAttributes(pi).treatment_refractory_status == expected
+    normalize_patient_info(pi)
+    assert pi.treatment_refractory_status == expected
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('prior_therapy, stored_outcome, expected', [
+    ('One line', 'Minimal Residual Disease Negativity', None),
+    ('One line', 'Minimal Residual Disease (MRD) Negativity', None),
+    ('One line', 'Stable Disease', 'primaryRefractory'),
+    # cancerbot#5650: PROMOP's line count declares a second line with no outcome.
+    ('Two lines', 'Complete Response', None),
+])
+def test_promop_outcome_reaches_the_formula_as_a_code(prior_therapy, stored_outcome, expected):
+    # PROMOP stores outcome names; the adapter maps them to codes before the
+    # normaliser runs. A name that did not map would read as a response.
+    from trials.services.patient_info.promop_adapter import build_patient_info_from_promop_row
+
+    pi = build_patient_info_from_promop_row({
+        'disease': 'multiple myeloma',
+        'prior_therapy': prior_therapy,
+        'first_line_outcome': stored_outcome,
+        'treatment_refractory_status': 'Not Refractory',
+    })
+    assert pi.treatment_refractory_status == expected
