@@ -25,6 +25,13 @@ disease.
 Otherwise only SD and PD count, and the line counting itself is unchanged until
 the disease-specific rules in cancerbot#5650 are decided. Outcomes are compared as codes;
 a stored display label (e.g. "Stable Disease (SD)") is not recognised (cancerbot#6091).
+
+cancerbot#6152 (cancerbot#5684 point 8, SME 2026-12-03): Multi-Refractory describes
+a different aspect of the disease (refractoriness to multiple drugs/classes, a
+separate attribute family) and is not a mutually exclusive value of the overall
+status. The line-count mapping is otherwise unchanged: one refractory line is
+Primary, two or more is Secondary; three or more stays Secondary rather than
+moving to the removed Multi-Refractory value.
 """
 
 from exact_matching.patient_info.therapy_rows import normalize_therapy_rows
@@ -39,7 +46,6 @@ REFRACTORY_STATUS_LEVELS = (
     'notRefractory',        # "Not Refractory (progression halted)"
     'primaryRefractory',    # "Primary Refractory"
     'secondaryRefractory',  # "Secondary Refractory"
-    'multiRefractory',      # "Multi-Refractory"
 )
 
 #: The stored "not refractory" spellings. The stage/level is a closed domain but
@@ -107,7 +113,10 @@ def compute_treatment_refractory_status(prior_therapy, first_line_outcome, secon
         return None
 
     level = sum(1 for outcome in recorded_outcomes if outcome in REFRACTORY_OUTCOMES)
-    return REFRACTORY_STATUS_LEVELS[level]
+    # cancerbot#6152: three or more refractory lines stays Secondary (no
+    # Multi-Refractory level); the count-to-level mapping below Secondary is
+    # unchanged.
+    return REFRACTORY_STATUS_LEVELS[min(level, len(REFRACTORY_STATUS_LEVELS) - 1)]
 
 
 def lines_recorded_for(patient_info):

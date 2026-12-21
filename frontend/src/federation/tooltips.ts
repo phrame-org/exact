@@ -459,8 +459,7 @@ QTcF >480-500 ms is often an exclusion criterion for clinical trials.`,
   "recruitmentStatus": `Is the trial recruiting patients?`,
   "refractoryStatus": `Is your disease considered refractory? If yes, which category best describes it?
 -Primary Refractory: did not respond to initial therapy (or relapsed very soon after, e.g., within ~60 days).
--Secondary Refractory: responded at first, but later became resistant or relapsed after a remission period.
--Multi-Refractory: became resistant to multiple classes of drugs over time.`,
+-Secondary Refractory: responded at first, but later became resistant or relapsed after a remission period.`,
   "register": `Site where trial is posted`,
   "relapseCount": `How many relapses have you had?`,
   "renalAdequacyStatus": `Do you have Renal Adequacy?`,

@@ -34,15 +34,23 @@ def _blank(value):
     return value in (None, '')
 
 
+OLD_LEVELS = (
+    'notRefractory',
+    'primaryRefractory',
+    'secondaryRefractory',
+    'multiRefractory',
+)
+
+
 def _formula_before_this_change(prior_therapy, outcomes):
     # The 2026-12-03 formula (#6094), kept here so this test does not depend
-    # on a migration module.
+    # on a migration module. It still had the removed Multi-Refractory level.
     if prior_therapy == 'None':
         return 'notRefractory'
     recorded = [o for o in outcomes if not _blank(o)]
     if not recorded or 'MRD' in recorded:
         return None
-    return REFRACTORY_STATUS_LEVELS[sum(1 for o in recorded if o in ('SD', 'PD'))]
+    return OLD_LEVELS[sum(1 for o in recorded if o in ('SD', 'PD'))]
 
 
 def _received(prior_therapy, outcomes, lines_recorded):
@@ -62,6 +70,13 @@ def test_vocabularies_cover_the_cases():
     assert {'SD', 'PD', 'CR'} <= set(OUTCOMES)
     assert set(DECLARED_LINE_COUNTS) <= set(PRIOR_THERAPIES)
     assert 'None' in PRIOR_THERAPIES
+    assert 'multiRefractory' not in REFRACTORY_STATUS_LEVELS
+    assert 'multiRefractory' not in ValueOptions().treatment_refractory_statuses
+
+
+def test_three_or_more_refractory_lines_derive_secondary_refractory():
+    assert _status(None, ('SD', 'PD', 'PD'), (True, True, True)) == 'secondaryRefractory'
+    assert _status('More than two lines of therapy', ('PD', 'SD', 'PD'), (True, True, True)) == 'secondaryRefractory'
 
 
 def test_lines_recorded_is_required():
@@ -99,15 +114,19 @@ def test_any_mrd_line_makes_the_status_unknown():
     assert failures == []
 
 
-def test_otherwise_the_formula_is_unchanged():
-    # The change is scoped to received lines without an outcome; every other
-    # input keeps the previous result.
+def test_otherwise_the_formula_is_unchanged_except_multi_is_secondary():
+    # The change is scoped to received lines without an outcome and to the
+    # removed Multi-Refractory level: three+ refractory lines now stay
+    # Secondary; every other input keeps the previous result.
     failures = []
     for prior, outcomes, recorded in ALL_INPUTS:
         received = _received(prior, outcomes, recorded)
         if any(r and _blank(o) for r, o in zip(received, outcomes)):
             continue
-        if _status(prior, outcomes, recorded) != _formula_before_this_change(prior, outcomes):
+        expected = _formula_before_this_change(prior, outcomes)
+        if expected == 'multiRefractory':
+            expected = 'secondaryRefractory'
+        if _status(prior, outcomes, recorded) != expected:
             failures.append((prior, outcomes, recorded))
     assert failures == []
 
@@ -180,7 +199,10 @@ def test_adding_a_line_without_an_outcome_never_keeps_a_known_status():
     ('One line', ('PD', None, None), (True, False, False), 'primaryRefractory'),
     ('Two lines', ('CR', 'PD', None), (True, True, False), 'primaryRefractory'),
     ('Two lines', ('SD', 'PD', None), (True, True, False), 'secondaryRefractory'),
-    ('More than two lines of therapy', ('SD', 'PD', 'PD'), (True, True, True), 'multiRefractory'),
+    ('More than two lines of therapy', ('SD', 'PD', 'PD'), (True, True, True), 'secondaryRefractory'),
+    # cancerbot#6152: Multi-Refractory is no longer a level; three refractory
+    # lines stay Secondary.
+    ('More than two lines of therapy', ('PD', 'PD', 'PD'), (True, True, True), 'secondaryRefractory'),
     (None, ('CR', None, None), (False, False, False), 'notRefractory'),
     # Nothing received.
     (None, (None, None, None), (False, False, False), None),
@@ -231,11 +253,57 @@ def test_status_for_a_patient_with_a_second_line_and_no_outcome():
 # EXACT has no pre_save signal; the formula reaches a patient through the
 # normaliser and through PatientInfoAttributes.
 
+MATCH_CASES = [
+    ('notRefractory', False),
+    ('primaryRefractory', True),
+    ('secondaryRefractory', True),
+    # Legacy stored values may still be present; they keep matching as refractory.
+    ('multiRefractory', True),
+    ('Multi-Refractory', True),
+    ('Not Refractory (progression halted)', False),
+]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('status, refractory', MATCH_CASES, ids=[c[0] for c in MATCH_CASES])
+def test_matcher_and_search_for_new_and_legacy_values(status, refractory):
+    from trials.models import Trial
+    from trials.services.patient_info.patient_info import PatientInfo
+    from trials.services.user_to_trial_attr_matcher import UserToTrialAttrMatcher
+    from tests.factories import TrialFactory
+
+    refractory_trial = TrialFactory(disease='multiple myeloma', refractory_required=True)
+    not_refractory_trial = TrialFactory(
+        disease='multiple myeloma', not_refractory_required=True,
+    )
+    any_trial = TrialFactory(disease='multiple myeloma')
+    patient = PatientInfo(disease='multiple myeloma', treatment_refractory_status=status)
+
+    assert UserToTrialAttrMatcher(
+        refractory_trial, patient,
+    ).attr_match_status('treatment_refractory_status') == (
+        'matched' if refractory else 'not_matched')
+    assert UserToTrialAttrMatcher(
+        not_refractory_trial, patient,
+    ).attr_match_status('treatment_refractory_status') == (
+        'not_matched' if refractory else 'matched')
+    assert UserToTrialAttrMatcher(
+        any_trial, patient,
+    ).attr_match_status('treatment_refractory_status') == 'matched'
+
+    kept, _ = Trial.objects.filter_by_patient_info(patient)
+    kept_ids = set(kept.values_list('id', flat=True))
+    assert (refractory_trial.id in kept_ids) is refractory
+    assert (not_refractory_trial.id in kept_ids) is not refractory
+    assert any_trial.id in kept_ids
+
+
 @pytest.mark.django_db
 @pytest.mark.parametrize('outcomes, expected', [
     (('MRD', None, None), None),
     (('SD', 'MRD', None), None),
     (('SD', 'PD', None), 'secondaryRefractory'),
+    (('PD', 'PD', 'PD'), 'secondaryRefractory'),
     # cancerbot#5650, 2026-12-08: the declared second line has no outcome.
     (('CR', None, None), None),
     (('PD', None, None), None),

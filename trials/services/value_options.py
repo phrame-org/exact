@@ -26,7 +26,8 @@ class ValueOptions:
         # V422del without changing its stored code. The options blob is keyed
         # only by this string and nothing invalidates it on catalog writes, so
         # a code-only deploy would serve the old rows for an hour without this.
-        return 'ValueOptions.all_options.v5'
+        # v6: cancerbot#6152 removes the Multi-Refractory refractory-status option.
+        return 'ValueOptions.all_options.v6'
 
     @staticmethod
     def to_value_and_label(data):
@@ -416,7 +417,6 @@ class ValueOptions:
             "notRefractory": "Not Refractory (progression halted)",
             "primaryRefractory": "Primary Refractory",
             "secondaryRefractory": "Secondary Refractory",
-            "multiRefractory": "Multi-Refractory",
         }
 
     @property
