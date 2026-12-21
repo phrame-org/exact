@@ -94,7 +94,7 @@ request.
     "pdL1TumorCells": 50,
 
     "binetStage": "A | B | C",
-    "treatmentRefractoryStatus": "notRefractory | primaryRefractory | secondaryRefractory | multiRefractory"
+    "treatmentRefractoryStatus": "notRefractory | primaryRefractory | secondaryRefractory"
   }
 }
 ```

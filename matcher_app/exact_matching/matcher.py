@@ -949,7 +949,7 @@ class UserToTrialAttrMatcher:
         #  "notRefractory": "Not Refractory (progression halted)",
         #  "primaryRefractory": "Primary Refractory",
         #  "secondaryRefractory": "Secondary Refractory",
-        #  "multiRefractory": "Multi-Refractory",
+        # Legacy stored rows may still hold "multiRefractory" (cancerbot#6152).
         if ctx.value in ['notRefractory', 'Not Refractory (progression halted)']:
             return 'matched' if trial_attr_refractory_required is not True else 'not_matched'
         elif trial_attr_not_refractory_required is not True:

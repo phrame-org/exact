@@ -74,7 +74,7 @@ class TestTrialQuerySet:
         #  "notRefractory": "Not Refractory (progression halted)",
         #  "primaryRefractory": "Primary Refractory",
         #  "secondaryRefractory": "Secondary Refractory",
-        #  "multiRefractory": "Multi-Refractory",
+        # Legacy stored rows may still hold "multiRefractory" (cancerbot#6152).
 
         value = None
         assert Trial.objects.eligible_for_treatment_refractory_status(value).count() == 4
@@ -90,6 +90,12 @@ class TestTrialQuerySet:
         value = "primaryRefractory"
         assert list(Trial.objects.eligible_for_treatment_refractory_status(value).order_by('id')) == [t1, t2]
         value = "Primary Refractory"
+        assert list(Trial.objects.eligible_for_treatment_refractory_status(value).order_by('id')) == [t1, t2]
+
+        value = "secondaryRefractory"
+        assert list(Trial.objects.eligible_for_treatment_refractory_status(value).order_by('id')) == [t1, t2]
+        # cancerbot#6152: legacy stored values still match as refractory.
+        value = "multiRefractory"
         assert list(Trial.objects.eligible_for_treatment_refractory_status(value).order_by('id')) == [t1, t2]
 
     @pytest.mark.django_db

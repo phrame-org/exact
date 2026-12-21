@@ -1468,7 +1468,7 @@ class TrialQuerySet(models.QuerySet):
         #  "notRefractory": "Not Refractory (progression halted)",
         #  "primaryRefractory": "Primary Refractory",
         #  "secondaryRefractory": "Secondary Refractory",
-        #  "multiRefractory": "Multi-Refractory",
+        # Legacy stored rows may still hold "multiRefractory" (cancerbot#6152).
         if treatment_refractory_status in ['notRefractory', 'Not Refractory (progression halted)']:
             return self.exclude(refractory_required=True)
 
