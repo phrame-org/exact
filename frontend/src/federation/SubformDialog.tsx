@@ -14,11 +14,20 @@
 
 import { Dialog } from "./Dialog";
 import { FieldEdit } from "./FieldEdit";
+import { FieldTooltip } from "./bits";
 import type { Editability } from "./writable";
 import { resolveEditor, toEditability } from "./editorResolver";
 import { formatValue } from "./TrialDetailPage";
 import type { RowEditing } from "./TrialDetailPage";
+import { FIELD_TOOLTIPS } from "./tooltips";
 import type { SubformEntry, TrialDetailField } from "./types";
+
+/** The three line-outcome inputs share one tooltip (CB's `outcome.tooltip`). */
+const OUTCOME_ENTRY_NAMES = new Set([
+  "firstLineOutcome",
+  "secondLineOutcome",
+  "laterOutcome",
+]);
 
 export interface SubformDialogProps {
   field: TrialDetailField;
@@ -106,9 +115,15 @@ export function SubformDialog({ field, entries, editing, onClose }: SubformDialo
             const failed = Boolean(attribute && attribute in editing.failed);
             const shown = outstanding ? pending : entry.value;
 
+            const tooltip = OUTCOME_ENTRY_NAMES.has(entry.name)
+              ? FIELD_TOOLTIPS.outcome
+              : undefined;
             return (
               <li key={entry.name} className="exact-subform__row">
-                <span className="exact-subform__label">{entry.label}</span>
+                <span className="exact-subform__label">
+                  {entry.label}
+                  {tooltip ? <FieldTooltip text={tooltip} /> : null}
+                </span>
                 {/* The row's own formatter, not `String`: these entries carry
                     codes where the row shows labels (`er_minus` → "ER-"),
                     booleans where it shows Yes/No, and for the JSON ones a

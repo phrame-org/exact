@@ -735,3 +735,51 @@ describe("inside the dialog", () => {
     ).toBeNull();
   });
 });
+
+
+describe("outcome help inside the dialog", () => {
+  it("shows the outcome tooltip (with MM-only MR) beside each line-outcome input", async () => {
+    const api = fakeApi();
+    api.setDetail(
+      detailWith([
+        composite({
+          label: "Therapies",
+          subform_details: [
+            entry({
+              name: "firstLineOutcome",
+              label: "First Line Outcome",
+              value: "PR",
+              options: [
+                { value: "PR", label: "Partial Response (PR)" },
+                { value: "MR", label: "Minimal Response (MR)" },
+              ],
+              upatientField: "first_line_outcome",
+              upatientRecomputed: false,
+            }),
+          ],
+        }),
+      ]),
+    );
+    renderTrialMatches(api, {
+      state: fakeState({
+        writable: {
+          first_line_outcome: {
+            kind: "direct",
+            writable: true,
+            value_kind: "string",
+            options: [{ value: "PR" }, { value: "MR" }],
+          },
+        },
+      }).adapter,
+    });
+    await open();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /Change what Therapies/ }),
+    );
+
+    const row = (await screen.findByText("First Line Outcome")).closest("li")!;
+    const help = within(row).getByRole("button", { name: "More information" });
+    expect(help).toHaveAccessibleDescription(/Minimal Response \(MR\)/);
+    expect(help).toHaveAccessibleDescription(/Does not meet MR or PR criteria/);
+  });
+});
