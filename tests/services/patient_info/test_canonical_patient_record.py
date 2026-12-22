@@ -148,7 +148,7 @@ def test_wbc_uses_canonical_source_over_unscaled_alias():
 
 def test_old_payload_without_canonical_columns_keeps_direct_labs():
     row = {'white_blood_cell_count': 7_500_000_000, 'white_blood_cell_count_units': 'CELLS/L'}
-    assert normalize_promop_row(dict(row)) == row
+    assert normalize_promop_row(dict(row)) == {**row, '_promop_backed': True}
 
 
 @pytest.mark.parametrize('blank', ['', '  '])

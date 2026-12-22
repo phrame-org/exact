@@ -1239,7 +1239,7 @@ class TrialQuerySet(models.QuerySet):
                     bound_sql(attr_max_name, 'ionized', ranges.get('ionized')),
                     [], output_field=FloatField()),
                 names['malformed']: RawSQL(  # nosec B611
-                    combined_malformed_sql(attr_min_name, attr_max_name),
+                    combined_malformed_sql(attr_min_name, attr_max_name, ranges),
                     [], output_field=BooleanField()),
             })
         scope = self

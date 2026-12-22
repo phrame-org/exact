@@ -311,18 +311,6 @@ SKIP_COLUMNS = frozenset({
 #: PROMOP-shaped renal input for the stored-eGFR precedence boundary (#811).
 RENAL_SOURCE_COLUMNS = ('egfr_ml_min_173m2', 'serum_creatinine_mg_dl')
 
-#: PROMOP calcium columns. A row carrying any of these is PROMOP-backed:
-#: corrected calcium must come from PROMOP's same-day derivation, never from
-#: EXACT pairing independently extracted total calcium and albumin (#6282).
-_PROMOP_CALCIUM_SOURCE_KEYS = frozenset({
-    'ionized_calcium_level', 'ionized_calcium_level_units', 'ionized_calcium_mg_dl',
-    'albumin_corrected_serum_calcium_level',
-    'albumin_corrected_serum_calcium_level_units',
-    'albumin_corrected_serum_calcium_mg_dl',
-    'serum_calcium_level', 'serum_calcium_level_units', 'serum_calcium_mg_dl',
-    'albumin_level', 'albumin_level_units', 'albumin_g_dl',
-})
-
 # JSON fields that may arrive as strings and need decoding
 JSON_FIELDS = frozenset({
     'later_therapies', 'supportive_therapies',
@@ -1152,8 +1140,10 @@ def normalize_promop_row(row: dict) -> dict:
             if _renal_source not in present:
                 row[_renal_source] = None
 
-    if any(key in row for key in _PROMOP_CALCIUM_SOURCE_KEYS):
-        row.setdefault('_promop_backed', True)
+    # Every row this normalizer handles is PROMOP-backed. Carry that through
+    # the federated inline transport so profile completeness and calcium
+    # derivation keep PROMOP semantics even when no calcium key is present.
+    row.setdefault('_promop_backed', True)
     _null_malformed_underscore_numbers(row)
     return row
 

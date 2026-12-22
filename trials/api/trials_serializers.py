@@ -64,7 +64,7 @@ class TrialSerializer(serializers.ModelSerializer):
             from trials.services.matching.typed_runtime import missing_attributes
             response.update(result.summary())
             response['attributesToFillIn'] = missing_attributes(
-                result, counts, evaluation.patient_info)
+                result, counts, evaluation.patient_info, trial=instance)
             response['matchReasons'] = evaluation.explanations(instance.pk) if self.context.get('explain') else None
             # Presentation only; no legacy clinical status or missing-attr inference.
             locations = instance.sorted_locations_by_distance(
@@ -251,7 +251,7 @@ class TrialDetailsSerializer(serializers.ModelSerializer):
             response['groupNames'] = presentation['group_names']
             response['attributesToFillIn'] = missing_attributes(
                 result, self.context.get('counts') or {},
-                getattr(evaluation, 'patient_info', None))
+                getattr(evaluation, 'patient_info', None), trial=instance)
             response['goodnessScore'] = getattr(instance, 'goodness_score', None)
             response['matchReasons'] = evaluation.explanations(instance.pk) if self.context.get('explain') else None
             return response

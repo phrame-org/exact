@@ -450,13 +450,14 @@ def format_combined_calcium_values(values):
     return ' OR '.join(parts) or None
 
 
-def format_combined_calcium_bounds(bounds, kind):
+def format_combined_calcium_bounds(bounds, kind, sane_ranges=None):
     if not isinstance(bounds, dict):
         return None
+    ranges = sane_ranges or SANE_RANGE_BY_TYPE
     symbol = '>=' if kind == 'min' else '<='
     parts = []
     for key, _, label in COMBINED_BOUND_KEYS:
-        sane_range = SANE_RANGE_BY_TYPE.get(key)
+        sane_range = ranges.get(key)
         if _malformed_bound(bounds, key, sane_range):
             parts.append(f'{label}: invalid threshold')
             continue

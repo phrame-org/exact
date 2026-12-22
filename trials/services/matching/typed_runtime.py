@@ -90,7 +90,7 @@ def attribute_counts(trials, evaluation):
     return dict(Counter(attr for row in trials for attr in evaluation.result_for(row.pk).missing_attributes))
 
 
-def missing_attributes(result, counts, patient_info=None):
+def missing_attributes(result, counts, patient_info=None, trial=None):
     """Same host keys, only answerable unknowns. No system row becomes a question.
 
     cb#5986: an explicit qualitative answer (No) is complete even though its
@@ -104,13 +104,37 @@ def missing_attributes(result, counts, patient_info=None):
         # the same rule here.
         from exact_matching.user_to_trial_attrs_mapper import answered_false_is_not_missing
         names = answered_false_is_not_missing(names, patient_info)
-    return [{'trialAttributeName': AttributeNames.get_by_snake_case(
-                 (USER_TO_TRIAL_ATTRS_MAPPING[name]['attr'][0]
-                  if isinstance(USER_TO_TRIAL_ATTRS_MAPPING[name]['attr'], list)
-                  else USER_TO_TRIAL_ATTRS_MAPPING[name]['attr'])),
-             'userAttributeName': AttributeNames.get_by_snake_case(name),
-             'userAttributeTitle': AttributeNames.humanize(AttributeNames.get_by_snake_case(name)),
-             'count': counts.get(name, 0)} for name in names]
+    rows = []
+    for name in names:
+        meta = USER_TO_TRIAL_ATTRS_MAPPING[name]
+        if meta.get('type') == 'or_min_max_value':
+            if trial is not None:
+                from exact_matching.user_to_trial_attrs_mapper import UserToTrialAttrsMapper
+                rows.extend(UserToTrialAttrsMapper().potential_attrs_for_trial(
+                    trial, {name: counts.get(name, 0)}, patient_info=patient_info))
+                continue
+            # Without a trial, at least name the answerable source inputs
+            # rather than the computed pair that has no patient column.
+            for source in meta.get('attrs_to_compute', ()):
+                rows.append({
+                    'trialAttributeName': AttributeNames.get_by_snake_case(
+                        meta['attr_min']),
+                    'userAttributeName': AttributeNames.get_by_snake_case(source),
+                    'userAttributeTitle': AttributeNames.humanize(
+                        AttributeNames.get_by_snake_case(source)),
+                    'count': counts.get(name, 0),
+                })
+            continue
+        attr = meta['attr']
+        rows.append({
+            'trialAttributeName': AttributeNames.get_by_snake_case(
+                attr[0] if isinstance(attr, list) else attr),
+            'userAttributeName': AttributeNames.get_by_snake_case(name),
+            'userAttributeTitle': AttributeNames.humanize(
+                AttributeNames.get_by_snake_case(name)),
+            'count': counts.get(name, 0),
+        })
+    return rows
 
 
 def details(evaluation, trial, template=None):

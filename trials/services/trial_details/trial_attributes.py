@@ -270,7 +270,10 @@ class TrialAttributes:
                           'albuminCorrectedOrIonizedCalciumMax'):
             from exact_matching.patient_info.calcium import format_combined_calcium_bounds
             kind = 'min' if field_name.endswith('Min') else 'max'
-            return format_combined_calcium_bounds(value, kind)
+            meta = USER_TO_TRIAL_ATTRS_MAPPING.get(
+                'albumin_corrected_or_ionized_calcium', {})
+            return format_combined_calcium_bounds(
+                value, kind, meta.get('sane_range_by_type'))
         if field_name in ['tumorGrade', 'tumorGradeMin', 'tumorGradeMax']:
             return self._value_options.tumor_grades.get(str(value))
         elif field_name in ['supportiveTherapies']:

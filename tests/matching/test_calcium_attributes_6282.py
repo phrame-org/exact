@@ -1036,6 +1036,50 @@ def test_zero_reported_calcium_does_not_suppress_fallback_or_formula():
         assert attrs.get_value(IONIZED) == Decimal('5.0'), path_name
 
 
+def test_present_reported_corrected_with_unsupported_unit_stays_unknown():
+    patient = PatientInfo(
+        disease=DISEASE,
+        serum_calcium_level=9,
+        serum_calcium_level_units='MG/DL',
+        albumin_level=3,
+        albumin_level_units='G/DL',
+        albumin_corrected_serum_calcium_level=12,
+        albumin_corrected_serum_calcium_level_units='MG/L',
+    )
+    assert PatientInfoAttributes(patient).get_value(CORRECTED) is None
+
+
+def test_padded_patient_reading_is_trimmed_but_padded_bound_is_malformed():
+    patient = _surface(_row(
+        ionized_calcium_level=' 5.2 ',
+        ionized_calcium_level_units='MG/DL',
+    ))
+    assert PatientInfoAttributes(patient).get_value(IONIZED) == Decimal('5.2')
+    trial = TrialFactory(
+        disease=DISEASE,
+        albumin_corrected_or_ionized_calcium_max={'ionized': ' 6.5 '},
+    )
+    assert UserToTrialAttrMatcher(trial, patient).attr_match_status(
+        COMBINED) == 'unknown'
+    assert format_combined_calcium_bounds({'ionized': ' 6.5 '}, 'max') == (
+        'Ionized: invalid threshold')
+
+
+def test_format_combined_bounds_flags_malformed_alias():
+    assert format_combined_calcium_bounds({'corrected': ''}, 'max') == (
+        'Corrected: invalid threshold')
+    assert format_combined_calcium_bounds(
+        {'corrected': '', 'albumin_corrected': 12}, 'max') == (
+        'Corrected: invalid threshold')
+
+
+def test_normalized_row_without_calcium_keys_is_marked_promop_backed():
+    normalized = normalize_promop_row({'disease': DISEASE})
+    patient = _build_in_memory(
+        json.loads(JSONRenderer().render(normalized)), strict=True)
+    assert patient._promop_backed is True
+
+
 def test_legacy_micromoles_serum_unit_keeps_display_label():
     from exact_matching.trial_details.configs import patient_info_attr_units_for
 
