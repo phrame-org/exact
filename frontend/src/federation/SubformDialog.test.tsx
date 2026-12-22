@@ -900,3 +900,62 @@ describe("outcome help opened by hover inside the dialog", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 });
+
+
+describe("field editor Escape while outcome help is hovered", () => {
+  it("cancels the editor and keeps the dialog open", async () => {
+    const api = fakeApi();
+    api.setDetail(
+      detailWith([
+        composite({
+          label: "Therapies",
+          subform_details: [
+            entry({
+              name: "firstLineOutcome",
+              label: "First Line Outcome",
+              value: "PR",
+              options: [
+                { value: "PR", label: "Partial Response (PR)" },
+                { value: "MR", label: "Minimal Response (MR)" },
+              ],
+              upatientField: "first_line_outcome",
+            }),
+          ],
+        }),
+      ]),
+    );
+    renderTrialMatches(api, {
+      state: fakeState({
+        writable: {
+          first_line_outcome: {
+            kind: "direct",
+            writable: true,
+            value_kind: "string",
+            options: [{ value: "PR" }, { value: "MR" }],
+          },
+        },
+      }).adapter,
+    });
+    await open();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /Change what Therapies/ }),
+    );
+
+    const row = (await screen.findByText("First Line Outcome")).closest("li")!;
+    await userEvent.click(
+      within(row).getByRole("button", { name: "Edit First Line Outcome" }),
+    );
+    const editor = within(row).getByRole("combobox");
+    expect(editor).toHaveFocus();
+
+    const help = within(row).getByRole("button", { name: "More information" });
+    const box = document.getElementById(help.getAttribute("aria-describedby")!)!;
+    await userEvent.hover(help);
+    expect(box).toHaveClass("is-open");
+
+    await userEvent.keyboard("{Escape}");
+    expect(editor).not.toBeInTheDocument();
+    expect(box).not.toHaveClass("is-open");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+});
