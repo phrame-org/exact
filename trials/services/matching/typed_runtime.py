@@ -127,6 +127,13 @@ def details(evaluation, trial, template=None):
     for item in result.attributes:
         meta = USER_TO_TRIAL_ATTRS_MAPPING[item.attribute]
         sources = SUBFORM_ATTRS_MAPPING.get(item.attribute)
+        if sources is None and meta.get('type') == 'or_min_max_value':
+            sources = next(
+                (SUBFORM_ATTRS_MAPPING[meta[name]]
+                 for name in ('attr_min', 'attr_max')
+                 if meta.get(name) in SUBFORM_ATTRS_MAPPING),
+                None,
+            )
         if sources is None:
             sources = next((SUBFORM_ATTRS_MAPPING[name] for name in item.fields
                             if name in SUBFORM_ATTRS_MAPPING), meta.get('attrs_to_compute', ()))

@@ -318,12 +318,18 @@ def get_treatment_attrs(patient_info):
 
 def calcium_reported_value(patient_info, field):
     """The reported calcium pair value, ignoring canonical read-model fallbacks."""
+    from exact_matching.patient_info.calcium import _decimal as calcium_decimal
     record = getattr(patient_info, '_record', None)
     if record is not None:
-        return getattr(record, field, None)
-    if field in (getattr(patient_info, '_calcium_canonical_only', None) or ()):
+        raw = getattr(record, field, None)
+    elif field in (getattr(patient_info, '_calcium_canonical_only', None) or ()):
         return None
-    return getattr(patient_info, field, None)
+    else:
+        raw = getattr(patient_info, field, None)
+    number = calcium_decimal(raw)
+    if number is None or number <= 0:
+        return None
+    return raw
 
 
 def _calcium_reported_corrected(patient_info):
@@ -892,7 +898,8 @@ def patient_info_attr_units_for(attr, patient_info):
         return {
             'options': options_from_enum_class(SerumCalciumUnits),
             'default': PatientInfo._meta.get_field('serum_calcium_level_units').default,
-            'uvalue': patient_info.serum_calcium_level_units,
+            'uvalue': _calcium_unit_code(
+                patient_info.serum_calcium_level_units),
         }
     elif attr == 'ionized_calcium_level':
         return {

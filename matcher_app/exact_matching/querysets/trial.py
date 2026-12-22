@@ -439,8 +439,8 @@ class TrialQuerySet(models.QuerySet):
         # where both counts are zero (latent crash in the pre-port `.extra()`
         # form too — closed here since the new test surface exercises that path).
         match_score_sql = (
-            f'{filled_attrs} * 100 / '
-            f'NULLIF({all_attrs}, 0)'
+            f'({filled_attrs}) * 100 / '
+            f'NULLIF(({all_attrs}), 0)'
         )
 
         sql_conditions = UserToTrialAttrsMapper().potential_attrs_to_check(patient_info=None, counts=counts)

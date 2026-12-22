@@ -123,14 +123,16 @@ def _prefer_direct_numeric(record, field, otherwise):
 def _calcium_pair_value(record, pair_field, canonical_field):
     """The direct calcium pair value, else PROMOP's canonical mg/dL read-model."""
     direct = _normalize_numeric_reading(getattr(record, pair_field, None))
-    if direct is not None:
+    if direct is not None and direct > 0:
         return direct
-    return _normalize_numeric_reading(getattr(record, canonical_field, None))
+    canonical = _normalize_numeric_reading(getattr(record, canonical_field, None))
+    return canonical if canonical is not None and canonical > 0 else None
 
 
 def _calcium_pair_units(record, pair_field, canonical_field):
     """The unit paired with `_calcium_pair_value`."""
-    if _normalize_numeric_reading(getattr(record, pair_field, None)) is not None:
+    direct = _normalize_numeric_reading(getattr(record, pair_field, None))
+    if direct is not None and direct > 0:
         return getattr(record, f'{pair_field}_units', None) or 'mg/dL'
     if getattr(record, canonical_field, None) is not None:
         return 'mg/dL'

@@ -251,24 +251,32 @@ class UserToTrialAttrsMapper:
                     )
                     if verdict != 'unknown':
                         continue
-                for bound_attr in (
+                bound_attrs = (
                     trial_attr_meta["attr_min"],
                     trial_attr_meta["attr_max"],
-                ):
-                    bound = getattr(trial, bound_attr, None)
-                    if not isinstance(bound, dict):
+                )
+                bounds = {
+                    name: getattr(trial, name, None) for name in bound_attrs
+                }
+                for key, source_attr, _label in COMBINED_BOUND_KEYS:
+                    sane_range = ranges.get(key)
+                    if any(
+                        isinstance(bound, dict)
+                        and _malformed_bound(bound, key, sane_range)
+                        for bound in bounds.values()
+                    ):
                         continue
-                    for key, source_attr, _label in COMBINED_BOUND_KEYS:
-                        sane_range = ranges.get(key)
-                        if _malformed_bound(bound, key, sane_range):
+                    if (service is not None
+                            and calcium_bound(patient_values.get(key)) is not None):
+                        # That alternative is already known; do not re-ask it.
+                        continue
+                    for bound_attr in bound_attrs:
+                        bound = bounds[bound_attr]
+                        if not isinstance(bound, dict):
                             continue
                         if calcium_bound(
                                 calcium_bound_for(bound, key, sane_range),
                                 sane_range) is None:
-                            continue
-                        if (service is not None
-                                and calcium_bound(patient_values.get(key)) is not None):
-                            # That alternative is already known; do not re-ask it.
                             continue
                         row = item(bound_attr, source_attr, trial, count)
                         if row is not None:

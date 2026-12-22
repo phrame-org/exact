@@ -41,9 +41,7 @@ _NUMERIC_PATTERN = (
     r'([eE][+-]?[0-9]{1,2})?'
 )
 _NUMERIC_RE = re.compile(rf'^{_NUMERIC_PATTERN}$')
-_NUMERIC_SQL = (
-    rf'^[[:space:]]*{_NUMERIC_PATTERN}[[:space:]]*$'
-)
+_NUMERIC_SQL = rf'^{_NUMERIC_PATTERN}$'
 BOUND_KEY_ALIASES = {
     'corrected': (
         'corrected', 'albumin_corrected',
@@ -58,10 +56,8 @@ def _decimal(value):
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, str):
-        text = value.strip()
-        if not text or not _NUMERIC_RE.fullmatch(text):
+        if not value or not _NUMERIC_RE.fullmatch(value):
             return None
-        value = text
     try:
         number = Decimal(str(value))
     except (InvalidOperation, TypeError, ValueError):
@@ -124,8 +120,10 @@ def effective_corrected_calcium_mg_dl(patient_info):
     """Reported corrected calcium converted to mg/dL, else calculated."""
     corrected_value = getattr(patient_info, CORRECTED_PAIR_FIELD, None)
     if corrected_value is not None:
-        return calcium_mg_dl(
+        reported = calcium_mg_dl(
             corrected_value, getattr(patient_info, CORRECTED_UNIT_FIELD, None))
+        if reported is not None:
+            return reported
     # A PROMOP-backed surface projects the total calcium and albumin chosen
     # independently by PROMOP's lab extraction; without their collection
     # provenance they cannot be paired here. PROMOP's own derivation supplies
@@ -441,7 +439,17 @@ def format_combined_calcium_bounds(bounds, kind):
     parts = []
     for key, _, label in COMBINED_BOUND_KEYS:
         sane_range = SANE_RANGE_BY_TYPE.get(key)
-        value = _bound(_bound_for(bounds, key, sane_range), sane_range)
+        raw = _bound_for(bounds, key, sane_range)
+        if raw is None:
+            # Keep an authored but unusable threshold visible: matching treats
+            # it as unknown rather than dropping the criterion row.
+            for alias in BOUND_KEY_ALIASES[key]:
+                value = bounds.get(alias)
+                if value is not None and value != '':
+                    parts.append(f'{label}: invalid threshold')
+                    break
+            continue
+        value = _bound(raw, sane_range)
         formatted = _format_number(value) if value is not None else None
         if formatted is not None:
             parts.append(f'{label}: {symbol}{formatted} mg/dL')

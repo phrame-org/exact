@@ -843,7 +843,7 @@ def test_out_of_range_alternative_stays_unknown_and_not_excluded():
 
 def test_formatting_overflowing_bounds_does_not_raise():
     assert format_combined_calcium_bounds(
-        {'corrected': '1e1000003'}, 'max') is None
+        {'corrected': '1e1000003'}, 'max') == 'Corrected: invalid threshold'
     assert format_combined_calcium_values(
         {'corrected': Decimal('1e1000003')}) is None
     # A huge inline reading is unknown, not a 500 in matching/counts/details.
@@ -879,9 +879,9 @@ def test_numeric_bound_syntax_agrees_between_matcher_and_search():
         'albumin_corrected_or_ionized_calcium_max': {'ionized': ' 6.5 '},
     }
     status, trial = _status(patient, COMBINED, **trial_fields)
-    assert status == 'not_matched'
+    assert status == 'unknown'
     kept, _ = _search(patient, **trial_fields)
-    assert kept is False
+    assert kept is True
 
 
 def test_calculated_corrected_row_displays_value_and_keeps_reported_input_blank():
@@ -973,3 +973,76 @@ def test_legacy_micromoles_unit_alias_is_treated_as_mmol():
     )
     assert PatientInfoAttributes(patient).get_value(IONIZED) == pytest.approx(
         Decimal('5.01'), abs=Decimal('0.02'))
+
+
+def test_match_score_parenthesizes_chunked_filled_sum():
+    trial = TrialFactory(disease=DISEASE)
+    row = Trial.objects.filter(pk=trial.pk).add_potential_attrs_count(
+        [],
+        filled_attributes=['1'] + ['NULL'] * 90,
+    ).values('match_score', 'potential_attrs_count').get()
+    assert row == {'match_score': 100, 'potential_attrs_count': 0}
+
+
+def test_fill_in_checks_both_bounds_before_prompting():
+    trial = TrialFactory(
+        disease=DISEASE,
+        albumin_corrected_or_ionized_calcium_min={'corrected': 5},
+        albumin_corrected_or_ionized_calcium_max={'corrected': ''},
+    )
+    rows = UserToTrialAttrsMapper().potential_attrs_for_trial(
+        trial, {COMBINED: 1}, patient_info=PatientInfo(disease=DISEASE))
+    assert rows == []
+
+
+def test_malformed_calcium_provenance_marker_does_not_crash_normalize():
+    for marker in (1, True, 'ionized_calcium_level', {'a': 1}, 1.5):
+        row = normalize_promop_row({
+            'disease': DISEASE,
+            'albumin_corrected_serum_calcium_mg_dl': 9.8,
+            '_calcium_canonical_only': marker,
+        })
+        assert row['albumin_corrected_serum_calcium_level'] == Decimal('9.8')
+        assert row['_calcium_canonical_only'] == [
+            'albumin_corrected_serum_calcium_level',
+        ]
+
+
+def test_zero_reported_calcium_does_not_suppress_fallback_or_formula():
+    # Legacy inline formula still calculates when the reported field is 0.
+    legacy = PatientInfo(
+        disease=DISEASE,
+        serum_calcium_level=9,
+        serum_calcium_level_units='MG/DL',
+        albumin_level=3,
+        albumin_level_units='G/DL',
+        albumin_corrected_serum_calcium_level=0,
+        albumin_corrected_serum_calcium_level_units='MG/DL',
+    )
+    assert PatientInfoAttributes(legacy).get_value(CORRECTED) == Decimal('9.80')
+
+    # PROMOP surface/row/adapter zero direct pair falls back to canonical.
+    for path_name, builder in PROMOP_BUILDERS:
+        patient = builder(_row(
+            albumin_corrected_serum_calcium_level=0,
+            albumin_corrected_serum_calcium_level_units='MG/DL',
+            albumin_corrected_serum_calcium_mg_dl=9.8,
+            ionized_calcium_level=0,
+            ionized_calcium_level_units='MG/DL',
+            ionized_calcium_mg_dl=5.0,
+        ))
+        attrs = PatientInfoAttributes(patient)
+        assert attrs.get_value(CORRECTED) == Decimal('9.8'), path_name
+        assert attrs.get_value(IONIZED) == Decimal('5.0'), path_name
+
+
+def test_legacy_micromoles_serum_unit_keeps_display_label():
+    from exact_matching.trial_details.configs import patient_info_attr_units_for
+
+    patient = PatientInfo(
+        disease=DISEASE,
+        serum_calcium_level=2.5,
+        serum_calcium_level_units='MICROMOLES/L',
+    )
+    details = patient_info_attr_units_for('serum_calcium_level', patient)
+    assert details['uvalue'] == 'MMOL/L'

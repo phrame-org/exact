@@ -704,7 +704,16 @@ def _normalize_canonical_labs(row):
     for target, source, unit, scale in _LAB_FALLBACKS:
         direct = row.get(target)
         direct_missing = direct is None or _is_blank_text(direct)
-        missing_direct = direct_missing or _canonical_lab_value(direct, 1) is None
+        direct_value = _canonical_lab_value(direct, 1)
+        missing_direct = direct_missing or direct_value is None
+        if target in (
+            'ionized_calcium_level',
+            'albumin_corrected_serum_calcium_level',
+        ) and direct_value is not None and direct_value <= 0:
+            # Zero/negative calcium is not a measurement; let the canonical
+            # read-model fallback (if present) supply the reading.
+            row[target] = None
+            missing_direct = True
         if (target == 'serum_creatinine_level'
                 and target in row and direct_missing):
             # The source named the pair as null on purpose. Keep it null and
@@ -722,7 +731,12 @@ def _normalize_canonical_labs(row):
             ):
                 # Keep provenance: the reported pair was absent and this value
                 # came from PROMOP's canonical read-model, not a reported input.
-                canonical_only = list(row.get('_calcium_canonical_only') or ())
+                existing = row.get('_calcium_canonical_only')
+                canonical_only = (
+                    [name for name in existing if isinstance(name, str)]
+                    if isinstance(existing, (list, tuple, set, frozenset))
+                    else []
+                )
                 if target not in canonical_only:
                     canonical_only.append(target)
                 row['_calcium_canonical_only'] = canonical_only
