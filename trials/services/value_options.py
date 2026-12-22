@@ -27,7 +27,8 @@ class ValueOptions:
         # only by this string and nothing invalidates it on catalog writes, so
         # a code-only deploy would serve the old rows for an hour without this.
         # v6: cancerbot#6152 removes the Multi-Refractory refractory-status option.
-        return 'ValueOptions.all_options.v6'
+        # v7: cancerbot#6150 adds the MM-only Minimal Response (MR) therapy outcome.
+        return 'ValueOptions.all_options.v7'
 
     @staticmethod
     def to_value_and_label(data):
@@ -426,6 +427,7 @@ class ValueOptions:
             'sCR': 'Stringent Complete Response (sCR)',
             'VGPR': 'Very Good Partial Response (VGPR)',
             'PR': 'Partial Response (PR)',
+            'MR': 'Minimal Response (MR)',
             'MRD': 'Minimal Residual Disease (MRD) Negativity',
             'SD': 'Stable Disease (SD)',
             'PD': 'Progressive Disease (PD)',
@@ -437,19 +439,27 @@ class ValueOptions:
         Per #4137 / #83: Breast Cancer uses RECIST (CR/PR/SD/PD) and Mantle
         Cell Lymphoma uses Cheson 2014 / Lugano 2014 (also CR/PR/SD/PD).
         Neither uses IMWG-derived sCR/VGPR/MRD categories — those are
-        MM-specific. MM/FL/CLL keep the full enum.
+        MM-specific. Per cancerbot#6150, Minimal Response (MR) is an IMWG
+        category for Multiple Myeloma only: MM gets the full enum including
+        MR, while FL / CLL and an unknown/empty disease keep the pre-#6150
+        seven-value enum without MR.
         """
+        code = (disease_code or '').strip().upper()
         recist_outcomes = {
             'CR': self.therapy_outcomes['CR'],
             'PR': self.therapy_outcomes['PR'],
             'SD': self.therapy_outcomes['SD'],
             'PD': self.therapy_outcomes['PD'],
         }
-        per_disease = {
-            'BC': recist_outcomes,
-            'MCL': recist_outcomes,
+        if code in ('BC', 'MCL'):
+            return recist_outcomes
+        if code == 'MM':
+            return self.therapy_outcomes
+        return {
+            outcome_code: label
+            for outcome_code, label in self.therapy_outcomes.items()
+            if outcome_code != 'MR'
         }
-        return per_disease.get((disease_code or '').upper(), self.therapy_outcomes)
 
     # ── Per-disease option-list scoping (#63 / CB #4330) ────────────────
     # Eight clinically disease-specific lists were historically exposed as
@@ -991,10 +1001,14 @@ class ValueOptions:
                 'options': self.to_value_and_label(self.phases)
             },
             'therapyOutcome': {
-                'options': self.to_value_and_label(self.therapy_outcomes)
+                # Disease-neutral back-compat enum: the seven pre-#6150 IMWG
+                # values, without the MM-only MR (#6150).
+                'options': self.to_value_and_label(
+                    self.therapy_outcomes_by_disease_code(None)
+                )
             },
             # Per-disease outcome enums (#4137). Keep `therapyOutcome` above as
-            # the union for back-compat with callers that haven't been updated.
+            # the back-compat fallback for callers that haven't been updated.
             'therapyOutcomeMm': {
                 'options': self.to_value_and_label(self.therapy_outcomes_by_disease_code('MM'))
             },

@@ -7,6 +7,8 @@
 // are where dialogs go wrong.
 import { useEffect, useRef } from "react";
 
+import { tooltipDismissedOnEscape } from "./bits";
+
 export interface DialogProps {
   /** Names the dialog to a screen reader. */
   label: string;
@@ -50,6 +52,9 @@ export function Dialog({ label, title, onClose, dismissible = true, children }: 
 
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        // An open tooltip consumed this Escape (see ActionTooltip); dismiss
+        // only the help, not the whole dialog.
+        if (tooltipDismissedOnEscape(event)) return;
         if (dismissibleRef.current) close.current();
         return;
       }

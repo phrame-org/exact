@@ -12,6 +12,7 @@
 import { useEffect, useId, useRef } from "react";
 import type { AxiosInstance } from "axios";
 
+import { tooltipDismissedOnEscape } from "./bits";
 import { DISTANCE_UNITS, LAST_UPDATE_OPTIONS, isActiveDistance } from "./filters";
 import { useFormSettings } from "./hooks";
 import type { FilterState } from "./types";
@@ -176,6 +177,8 @@ function MultiSelectFilter({
     };
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || !element.open) return;
+      // An open tooltip already consumed this Escape (see ActionTooltip).
+      if (tooltipDismissedOnEscape(event)) return;
       element.open = false;
       // Focus goes back to the control the reader opened, not to the document.
       element.querySelector("summary")?.focus();

@@ -24,6 +24,7 @@ from trials.services.therapies_mapper import *
 from trials.services.user_to_trial_attrs_mapper import *
 from trials.services.utils import disease_attr_applies
 from trials.services.value_options import ValueOptions
+from exact_matching.utils import disease_code_for
 from trials.db_compat import missing_columns
 
 
@@ -88,9 +89,10 @@ class TrialAttributes:
         self.all_options['mutationOriginsRequired'] = self.all_options['geneticMutationAllOrigins']
         self.all_options['mutationInterpretationsRequired'] = self.all_options['geneticMutationAllInterpretations']
 
-        # Per #4137 the treatment-outcome dropdown is disease-aware: BC drops
-        # the MM-specific IMWG categories (sCR / VGPR / MRD). Other diseases
-        # still see the full enum.
+        # Per #4137 / cancerbot#6150 the treatment-outcome dropdown is
+        # disease-aware: BC and MCL drop the MM-specific IMWG categories
+        # (including MM-only MR). The patient's disease drives the key, even
+        # when the trial has a different supported disease.
         outcome_options_key = self._therapy_outcome_options_key()
         self.all_options['firstLineOutcome'] = self.all_options[outcome_options_key]
         self.all_options['secondLineOutcome'] = self.all_options[outcome_options_key]
@@ -204,22 +206,28 @@ class TrialAttributes:
             self._all_value_options[k] = v
             self._all_value_options[f'u{k}'] = v
 
-    # Map PatientInfo.disease (title, lowercased) → the per-disease therapy
-    # outcomes options key in all_options. Diseases not listed here fall back
-    # to the union `therapyOutcome` key.
+    # Map a disease code → the per-disease therapy outcomes options key in
+    # all_options. Unknown/empty diseases fall back to the back-compat
+    # `therapyOutcome` key (the seven-value IMWG enum without MM-only MR).
     _DISEASE_TO_OUTCOME_KEY = {
-        'multiple myeloma': 'therapyOutcomeMm',
-        'follicular lymphoma': 'therapyOutcomeFl',
-        'breast cancer': 'therapyOutcomeBc',
-        'chronic lymphocytic leukemia': 'therapyOutcomeCll',
-        'mantle cell lymphoma': 'therapyOutcomeMcl',
+        'MM': 'therapyOutcomeMm',
+        'FL': 'therapyOutcomeFl',
+        'BC': 'therapyOutcomeBc',
+        'CLL': 'therapyOutcomeCll',
+        'MCL': 'therapyOutcomeMcl',
     }
 
     def _therapy_outcome_options_key(self):
-        if not self._patient_info:
-            return 'therapyOutcome'
-        disease = (self._patient_info.disease or '').lower()
-        return self._DISEASE_TO_OUTCOME_KEY.get(disease, 'therapyOutcome')
+        # These are patient-history answers, so they follow the patient's
+        # disease even when the trial has a (different) supported disease;
+        # fall back to the trial's disease only without a patient.
+        disease = (
+            self._patient_info.disease
+            if self._patient_info is not None
+            else self._trial.disease
+        )
+        code = disease_code_for(disease)
+        return self._DISEASE_TO_OUTCOME_KEY.get(code, 'therapyOutcome')
 
     def get_context_from_user(self):
         out = {}

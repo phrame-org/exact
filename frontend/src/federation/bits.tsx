@@ -267,6 +267,15 @@ function getTooltipLayer(): HTMLElement | null {
 const GAP = 6;
 const MARGIN = 8;
 
+/** Keyboard events on which an open tooltip already handled Escape.
+ *  Dialog consults this so the same keystroke cannot also close the dialog,
+ *  without the tooltip stopping the event before a focused editor sees it. */
+const tooltipEscapeEvents = new WeakSet<Event>();
+
+export function tooltipDismissedOnEscape(event: Event): boolean {
+  return tooltipEscapeEvents.has(event);
+}
+
 /** How the last focus most likely arrived, tracked page-wide the way the
  *  `:focus-visible` heuristic does: a key press means keyboard, a pointer
  *  press means pointer. Kept on the document rather than per control, so a
@@ -387,11 +396,20 @@ export function ActionTooltip({
       box.style.top = `${Math.round(top)}px`;
     };
     place();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setDismissed(true);
-        return;
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // An off-screen box is hidden by `place`; Escape should fall through to
+      // whatever is visibly open rather than being absorbed by invisible help.
+      if (boxRef.current?.style.visibility !== "hidden") {
+        // Mark the event rather than stopping it: a focused editor still sees
+        // Escape and cancels its draft, while Dialog skips its own dismissal.
+        // Every open tooltip listens in capture, so a focused and a hovered
+        // box both dismiss on the same press.
+        tooltipEscapeEvents.add(e);
       }
+      setDismissed(true);
+    };
+    const onKey = (e: KeyboardEvent) => {
       // Scroll an overflowing box from its focused button. Not from a
       // select, whose arrow keys change its value.
       const step = BOX_SCROLL_KEYS[e.key];
@@ -406,10 +424,12 @@ export function ActionTooltip({
         box.scrollTop += step(box);
       }
     };
+    document.addEventListener("keydown", onEscape, true);
     document.addEventListener("keydown", onKey);
     window.addEventListener("scroll", place, true);
     window.addEventListener("resize", place);
     return () => {
+      document.removeEventListener("keydown", onEscape, true);
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("scroll", place, true);
       window.removeEventListener("resize", place);
