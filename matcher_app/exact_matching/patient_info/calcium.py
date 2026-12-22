@@ -52,12 +52,18 @@ BOUND_KEY_ALIASES = {
 }
 
 
-def _decimal(value):
+def _decimal(value, *, bound=False):
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, str):
-        if not value or not _NUMERIC_RE.fullmatch(value):
-            return None
+        if bound:
+            if not value or not _NUMERIC_RE.fullmatch(value):
+                return None
+        else:
+            text = value.strip()
+            if not text or not _NUMERIC_RE.fullmatch(text):
+                return None
+            value = text
     try:
         number = Decimal(str(value))
     except (InvalidOperation, TypeError, ValueError):
@@ -68,6 +74,10 @@ def _decimal(value):
     except (InvalidOperation, Overflow, ArithmeticError):
         return None
     return number
+
+
+def _bound_decimal(value):
+    return _decimal(value, bound=True)
 
 
 def calcium_mg_dl(value, unit):
@@ -124,6 +134,14 @@ def effective_corrected_calcium_mg_dl(patient_info):
             corrected_value, getattr(patient_info, CORRECTED_UNIT_FIELD, None))
         if reported is not None:
             return reported
+        if isinstance(corrected_value, str) and not corrected_value.strip():
+            pass  # blank is absent; fall through to the formula below
+        else:
+            number = _decimal(corrected_value)
+            if number is None or number != 0:
+                # A present reading with an unsupported unit/malformed value
+                # stays unknown; only a stored zero is "not entered".
+                return None
     # A PROMOP-backed surface projects the total calcium and albumin chosen
     # independently by PROMOP's lab extraction; without their collection
     # provenance they cannot be paired here. PROMOP's own derivation supplies
@@ -162,7 +180,7 @@ def combined_calcium_values(patient_info):
 def _bound(value, sane_range=None):
     if value is None or value == '':
         return None
-    number = _decimal(value)
+    number = _bound_decimal(value)
     if number is None:
         return None
     if sane_range is not None and not (sane_range[0] <= number <= sane_range[1]):
@@ -177,7 +195,7 @@ def _malformed_bound(bounds, key, sane_range=None):
         value = bounds[alias]
         if value is None:
             continue
-        number = _decimal(value)
+        number = _bound_decimal(value)
         if number is None:
             return True
         if sane_range is not None and not (sane_range[0] <= number <= sane_range[1]):
@@ -439,15 +457,11 @@ def format_combined_calcium_bounds(bounds, kind):
     parts = []
     for key, _, label in COMBINED_BOUND_KEYS:
         sane_range = SANE_RANGE_BY_TYPE.get(key)
+        if _malformed_bound(bounds, key, sane_range):
+            parts.append(f'{label}: invalid threshold')
+            continue
         raw = _bound_for(bounds, key, sane_range)
         if raw is None:
-            # Keep an authored but unusable threshold visible: matching treats
-            # it as unknown rather than dropping the criterion row.
-            for alias in BOUND_KEY_ALIASES[key]:
-                value = bounds.get(alias)
-                if value is not None and value != '':
-                    parts.append(f'{label}: invalid threshold')
-                    break
             continue
         value = _bound(raw, sane_range)
         formatted = _format_number(value) if value is not None else None
@@ -476,7 +490,7 @@ def normalize_combined_bounds(value):
             continue
         if isinstance(raw, bool) or raw == '':
             raise ValueError(f'Invalid value for {key}: {raw!r}.')
-        number = _decimal(raw)
+        number = _bound_decimal(raw)
         if number is None or number <= 0:
             raise ValueError(f'Invalid value for {key}: {raw!r}.')
         low, high = SANE_RANGE_BY_TYPE[key]
