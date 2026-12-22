@@ -19,3 +19,17 @@ describe("outcome tooltip", () => {
     expect(tooltip).toContain("Does not meet MR or PR criteria but no disease progression either.");
   });
 });
+
+describe("negated status tooltips", () => {
+  it("states that YES means the patient does NOT have the condition", () => {
+    expect(FIELD_TOOLTIPS.noMentalHealthDisorderStatus).toBe(
+      'Do you have any mental health disorders?\nSelect "YES" if you do NOT.',
+    );
+    expect(FIELD_TOOLTIPS.noConcomitantMedicationStatus).toBe(
+      'Are you taking any concomitant medications?\nSelect "YES" if you are NOT.',
+    );
+    expect(FIELD_TOOLTIPS.noTobaccoUseStatus).toBe(
+      'Do you currently use tobacco products?\nSelect "YES" if you do NOT.',
+    );
+  });
+});
