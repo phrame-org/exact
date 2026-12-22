@@ -311,6 +311,18 @@ SKIP_COLUMNS = frozenset({
 #: PROMOP-shaped renal input for the stored-eGFR precedence boundary (#811).
 RENAL_SOURCE_COLUMNS = ('egfr_ml_min_173m2', 'serum_creatinine_mg_dl')
 
+#: PROMOP calcium columns. A row carrying any of these is PROMOP-backed:
+#: corrected calcium must come from PROMOP's same-day derivation, never from
+#: EXACT pairing independently extracted total calcium and albumin (#6282).
+_PROMOP_CALCIUM_SOURCE_KEYS = frozenset({
+    'ionized_calcium_level', 'ionized_calcium_level_units', 'ionized_calcium_mg_dl',
+    'albumin_corrected_serum_calcium_level',
+    'albumin_corrected_serum_calcium_level_units',
+    'albumin_corrected_serum_calcium_mg_dl',
+    'serum_calcium_level', 'serum_calcium_level_units', 'serum_calcium_mg_dl',
+    'albumin_level', 'albumin_level_units', 'albumin_g_dl',
+})
+
 # JSON fields that may arrive as strings and need decoding
 JSON_FIELDS = frozenset({
     'later_therapies', 'supportive_therapies',
@@ -445,6 +457,9 @@ _LAB_FALLBACKS = (
     ('creatinine_clearance_rate', 'creatinine_clearance_ml_min', None, 1),
     ('estimated_glomerular_filtration_rate', 'egfr_ml_min_173m2', None, 1),
     ('serum_calcium_level', 'serum_calcium_mg_dl', 'MG/DL', 1),
+    ('ionized_calcium_level', 'ionized_calcium_mg_dl', 'MG/DL', 1),
+    ('albumin_corrected_serum_calcium_level',
+     'albumin_corrected_serum_calcium_mg_dl', 'MG/DL', 1),
     ('serum_creatinine_level', 'serum_creatinine_mg_dl', 'MG/DL', 1),
     ('serum_bilirubin_level_total', 'bilirubin_total_mg_dl', 'MG/DL', 1),
     ('pd_l1_tumor_cels', 'pd_l1_tumor_cells', None, 1),
@@ -701,6 +716,16 @@ def _normalize_canonical_labs(row):
             row[target] = _canonical_lab_value(row[source], scale)
             if unit is not None:
                 row[f'{target}_units'] = unit
+            if target in (
+                'ionized_calcium_level',
+                'albumin_corrected_serum_calcium_level',
+            ):
+                # Keep provenance: the reported pair was absent and this value
+                # came from PROMOP's canonical read-model, not a reported input.
+                canonical_only = list(row.get('_calcium_canonical_only') or ())
+                if target not in canonical_only:
+                    canonical_only.append(target)
+                row['_calcium_canonical_only'] = canonical_only
 
 
 def normalize_promop_row(row: dict) -> dict:
@@ -1113,6 +1138,8 @@ def normalize_promop_row(row: dict) -> dict:
             if _renal_source not in present:
                 row[_renal_source] = None
 
+    if any(key in row for key in _PROMOP_CALCIUM_SOURCE_KEYS):
+        row.setdefault('_promop_backed', True)
     _null_malformed_underscore_numbers(row)
     return row
 
@@ -1210,6 +1237,7 @@ def build_patient_info_from_promop_row(row: dict):
         confirmed_zero_readings=confirmed_zero_readings,
     )
     patient.pregnancy_answer = raw_pregnancy
+    patient._promop_backed = True
     # OMOP mode normalises the therapy line to its concept id for matching;
     # the reader-facing name travels beside it as `*_display`. It is not a
     # matching field, so the PatientInfo class has no column for it — carry

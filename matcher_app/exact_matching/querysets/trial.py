@@ -1187,6 +1187,78 @@ class TrialQuerySet(models.QuerySet):
             goodness_score=score_expr,
         )
 
+    def eligible_for_or_min_max_value(self, attr_min_name, attr_max_name, patient_values,
+                                      sane_ranges=None):
+        """Filter trials whose combined OR calcium thresholds definitely fail.
+
+        Missing patient measurements or malformed/out-of-range bounds stay
+        candidates (unknown), matching ``combined_or_status`` in the matcher.
+        """
+        from exact_matching.patient_info.calcium import (
+            SANE_RANGE_BY_TYPE, _decimal as calcium_decimal,
+            bound_sql, combined_malformed_sql,
+        )
+
+        values = patient_values if isinstance(patient_values, dict) else {}
+        corrected = calcium_decimal(values.get('corrected'))
+        ionized = calcium_decimal(values.get('ionized'))
+        ranges = sane_ranges or SANE_RANGE_BY_TYPE
+        prefix = '_calcium_'
+        names = {
+            'cmin': f'{prefix}corrected_min',
+            'cmax': f'{prefix}corrected_max',
+            'imin': f'{prefix}ionized_min',
+            'imax': f'{prefix}ionized_max',
+            'malformed': f'{prefix}malformed',
+        }
+        existing_annotations = getattr(self.query, 'annotations', {})
+        annotations = {}
+        if names['cmin'] not in existing_annotations:
+            annotations.update({
+                names['cmin']: RawSQL(  # nosec B611
+                    bound_sql(attr_min_name, 'corrected', ranges.get('corrected')),
+                    [], output_field=FloatField()),
+                names['cmax']: RawSQL(  # nosec B611
+                    bound_sql(attr_max_name, 'corrected', ranges.get('corrected')),
+                    [], output_field=FloatField()),
+                names['imin']: RawSQL(  # nosec B611
+                    bound_sql(attr_min_name, 'ionized', ranges.get('ionized')),
+                    [], output_field=FloatField()),
+                names['imax']: RawSQL(  # nosec B611
+                    bound_sql(attr_max_name, 'ionized', ranges.get('ionized')),
+                    [], output_field=FloatField()),
+                names['malformed']: RawSQL(  # nosec B611
+                    combined_malformed_sql(attr_min_name, attr_max_name),
+                    [], output_field=BooleanField()),
+            })
+        scope = self
+        if annotations:
+            scope = scope.annotate(**annotations)
+
+        def present(min_name, max_name):
+            return (
+                Q(**{f'{min_name}__isnull': False})
+                | Q(**{f'{max_name}__isnull': False})
+            )
+
+        def fails(patient_value, min_name, max_name):
+            if patient_value is None:
+                return Q(pk__in=[])
+            return (
+                Q(**{f'{min_name}__isnull': False, f'{min_name}__gt': patient_value})
+                | Q(**{f'{max_name}__isnull': False, f'{max_name}__lt': patient_value})
+            )
+
+        has_corrected = present(names['cmin'], names['cmax'])
+        has_ionized = present(names['imin'], names['imax'])
+        exclude_condition = (
+            ~Q(**{names['malformed']: True})
+            & (has_corrected | has_ionized)
+            & (~has_corrected | fails(corrected, names['cmin'], names['cmax']))
+            & (~has_ionized | fails(ionized, names['imin'], names['imax']))
+        )
+        return scope.exclude(exclude_condition)
+
     def eligible_for_min_max_value(self, attr_min_name, attr_max_name, value, skip_blank=True,
                                    sane_range=None, equal_bounds_are_ceiling=False,
                                    trial_disease_scope=None):
@@ -2300,6 +2372,14 @@ class TrialQuerySet(models.QuerySet):
                     None, attr_max_name, user_attr_value,
                     skip_blank=not allow_blank_values and not zero_reading,
                     trial_disease_scope=trial_disease_scope)
+
+            elif trial_attr_meta["type"] == "or_min_max_value":
+                scope = scope.eligible_for_or_min_max_value(
+                    trial_attr_meta["attr_min"],
+                    trial_attr_meta["attr_max"],
+                    user_attr_value,
+                    sane_ranges=trial_attr_meta.get("sane_range_by_type"),
+                )
 
             elif trial_attr_meta["type"] == "min_max_value":
                 if "attr_min" in trial_attr_meta:

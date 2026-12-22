@@ -228,6 +228,45 @@ class UserToTrialAttrsMapper:
                     attr_max_name = f'{trial_attr_meta["attr"]}_max'
                 out = out + items(attr_max_name, user_attr, trial, count, trial_attr_meta)
 
+            elif trial_attr_meta["type"] == "or_min_max_value":
+                from exact_matching.patient_info.calcium import (
+                    COMBINED_BOUND_KEYS, _bound as calcium_bound,
+                    combined_or_status,
+                )
+                patient_values = (
+                    service.get_value(user_attr) if service is not None else None
+                )
+                patient_values = (
+                    patient_values if isinstance(patient_values, dict) else {}
+                )
+                if service is not None:
+                    verdict = combined_or_status(
+                        patient_values.get('corrected'),
+                        patient_values.get('ionized'),
+                        getattr(trial, trial_attr_meta['attr_min']),
+                        getattr(trial, trial_attr_meta['attr_max']),
+                        sane_ranges=trial_attr_meta.get('sane_range_by_type'),
+                    )
+                    if verdict != 'unknown':
+                        continue
+                for bound_attr in (
+                    trial_attr_meta["attr_min"],
+                    trial_attr_meta["attr_max"],
+                ):
+                    bound = getattr(trial, bound_attr, None)
+                    if not isinstance(bound, dict):
+                        continue
+                    for key, source_attr, _label in COMBINED_BOUND_KEYS:
+                        if calcium_bound(bound.get(key)) is None:
+                            continue
+                        if (service is not None
+                                and calcium_bound(patient_values.get(key)) is not None):
+                            # That alternative is already known; do not re-ask it.
+                            continue
+                        row = item(bound_attr, source_attr, trial, count)
+                        if row is not None:
+                            out.append(row)
+
             else:
                 if isinstance(trial_attr_name, list):
                     for trial_name_custom_search_attr in trial_attr_name:
@@ -695,6 +734,32 @@ class UserToTrialAttrsMapper:
                 if "uln_attr_min" in trial_attr_meta and "uln_attr_max" in trial_attr_meta:
                     cases = f'{cases} AND {trial_attr_meta["uln_attr_min"]} IS NULL AND {trial_attr_meta["uln_attr_max"]} IS NULL'
 
+                sql_query = f'(CASE WHEN {cases} THEN {then_value} END)'
+
+            elif trial_attr_meta["type"] == "or_min_max_value":
+                from exact_matching.patient_info.calcium import (
+                    combined_bounds_absent_sql,
+                )
+                if patient_info is not None:
+                    from exact_matching.patient_info.calcium import (
+                        combined_count_fragments,
+                    )
+                    patient_values = service.get_value(user_attr)
+                    potential_sql, eligible_sql = combined_count_fragments(
+                        patient_values,
+                        trial_attr_meta["attr_min"],
+                        trial_attr_meta["attr_max"],
+                        sane_ranges=trial_attr_meta.get("sane_range_by_type"),
+                    )
+                    attrs2check[user_attr] = potential_sql
+                    if patient_values is not None:
+                        eligible_attrs2check[user_attr] = eligible_sql
+                    continue
+                cases = combined_bounds_absent_sql(
+                    trial_attr_meta["attr_min"],
+                    trial_attr_meta["attr_max"],
+                    sane_ranges=trial_attr_meta.get("sane_range_by_type"),
+                )
                 sql_query = f'(CASE WHEN {cases} THEN {then_value} END)'
 
             else:

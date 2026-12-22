@@ -20,6 +20,7 @@ from trials.services.genetic_mutation_catalog import (
 from trials.services.therapy_match_profile import (
     THERAPY_MATCH_PROFILE, omop_therapy_enabled, omop_therapy_types_enabled)
 from trials.services.trial_details.configs import *
+from trials.services.trial_details.configs import calcium_reported_value
 from trials.services.therapies_mapper import *
 from trials.services.user_to_trial_attrs_mapper import *
 from trials.services.utils import disease_attr_applies
@@ -265,6 +266,11 @@ class TrialAttributes:
         if value is None:
             return value
 
+        if field_name in ('albuminCorrectedOrIonizedCalciumMin',
+                          'albuminCorrectedOrIonizedCalciumMax'):
+            from exact_matching.patient_info.calcium import format_combined_calcium_bounds
+            kind = 'min' if field_name.endswith('Min') else 'max'
+            return format_combined_calcium_bounds(value, kind)
         if field_name in ['tumorGrade', 'tumorGradeMin', 'tumorGradeMax']:
             return self._value_options.tumor_grades.get(str(value))
         elif field_name in ['supportiveTherapies']:
@@ -285,6 +291,10 @@ class TrialAttributes:
                 return f'**{title}**'
             return title
 
+        if field_name in ('ualbuminCorrectedOrIonizedCalcium',
+                          'albumin_corrected_or_ionized_calcium'):
+            from exact_matching.patient_info.calcium import format_combined_calcium_values
+            return format_combined_calcium_values(value)
         if field_name in ['ulastTreatment']:
             return f'since {value}'
         elif field_name in ['uhrStatus']:
@@ -1110,13 +1120,22 @@ class TrialAttributes:
                             if therapy:
                                 labels.append(str(therapy))
                         value = ', '.join(labels)
+                if pi_field_name in (
+                        'ionized_calcium_level',
+                        'albumin_corrected_serum_calcium_level'):
+                    # The editable input is the reported pair; a canonical
+                    # read-model fallback is not a reported input.
+                    value = calcium_reported_value(self._patient_info, pi_field_name)
                 if units_details:
                     # The editor shows and writes in the PATIENT's stored unit,
                     # and `uunits` below names that unit. `get_value` converts
                     # measurements into the matcher's unit, so using its number
                     # here would put 12 (g/dL) beside "G/Liter" and submit 12
                     # into a field that expects 120.
-                    value = getattr(self._patient_info, pi_field_name)
+                    if pi_field_name not in (
+                            'ionized_calcium_level',
+                            'albumin_corrected_serum_calcium_level'):
+                        value = getattr(self._patient_info, pi_field_name)
                 if pi_field_name in THERAPY_LINES_ATTRS_UNDERSCORED:
                     options = self.get_options_for(pi_field_name)
                 else:
@@ -1218,7 +1237,7 @@ class TrialAttributes:
         for user_attr in mapping.keys():
             trial_attr_meta = mapping[user_attr]
 
-            subform_details = subform_attrs[user_attr] if user_attr in subform_attrs else None
+            subform_details = subform_attrs.get(user_attr) or None
             ureadonly = ('is_computed_value' in trial_attr_meta and trial_attr_meta['is_computed_value'] is True) or subform_details is not None
 
             if "disease" in trial_attr_meta and (
@@ -1297,6 +1316,23 @@ class TrialAttributes:
                     }
                     if subform_details:
                         out[trial_attr_meta["uln_attr_max"]]['subform_details'] = subform_details
+
+            elif trial_attr_meta["type"] == "or_min_max_value":
+                combined_uvalue = self.get_uvalue(
+                    f'u{user_attr}', user_value_for_trial(user_attr))
+                for attr_name in (
+                    trial_attr_meta["attr_min"],
+                    trial_attr_meta["attr_max"],
+                ):
+                    row_subform_details = subform_attrs.get(attr_name) or None
+                    row_ureadonly = ureadonly or row_subform_details is not None
+                    out[attr_name] = {
+                        'ureadonly': row_ureadonly,
+                        'ufield': user_attr,
+                        'uvalue': combined_uvalue,
+                    }
+                    if row_subform_details:
+                        out[attr_name]['subform_details'] = row_subform_details
 
             elif trial_attr_meta["type"] == ATTR_MAPPING_TYPE_COMPUTED:
                 attr_names = trial_attr_meta["attr"]

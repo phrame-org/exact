@@ -148,6 +148,10 @@ _FIELDS = [
     _f(CharField, 'red_blood_cell_count_units', default='CELLS/L', max_length=10),
     _f(DecimalField, 'serum_calcium_level', decimal_places=2, max_digits=10),
     _f(CharField, 'serum_calcium_level_units', default='MG/DL', max_length=15),
+    _f(DecimalField, 'ionized_calcium_level', decimal_places=2, max_digits=10),
+    _f(CharField, 'ionized_calcium_level_units', default='MG/DL', max_length=15),
+    _f(DecimalField, 'albumin_corrected_serum_calcium_level', decimal_places=2, max_digits=10),
+    _f(CharField, 'albumin_corrected_serum_calcium_level_units', default='MG/DL', max_length=15),
     _f(IntegerField, 'creatinine_clearance_rate'),
     _f(DecimalField, 'serum_creatinine_level', decimal_places=2, max_digits=10),
     _f(CharField, 'serum_creatinine_level_units', default='MG/DL', max_length=15),
@@ -363,6 +367,24 @@ class PatientInfo:
     def mutation_interpretations(self):
         from trials.services.patient_info.genetic_mutations import GeneticMutations
         return GeneticMutations.mutation_interpretations(self.genetic_mutations)
+
+    @property
+    def ionized_calcium_mg_dl(self):
+        """Ionized calcium converted to mg/dL for matching."""
+        from exact_matching.patient_info.calcium import ionized_calcium_mg_dl
+        return ionized_calcium_mg_dl(self)
+
+    @property
+    def albumin_corrected_serum_calcium_mg_dl(self):
+        """Effective corrected calcium (mg/dL): reported, else calculated."""
+        from exact_matching.patient_info.calcium import effective_corrected_calcium_mg_dl
+        return effective_corrected_calcium_mg_dl(self)
+
+    @property
+    def albumin_corrected_or_ionized_calcium(self):
+        """Reference to the two calcium measurements, never a scalar value."""
+        from exact_matching.patient_info.calcium import combined_calcium_values
+        return combined_calcium_values(self)
 
     @property
     def myeloma_related_disorders(self):

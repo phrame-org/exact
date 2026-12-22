@@ -610,6 +610,12 @@ class Trial(TimeStampMixin):
     urine_monoclonal_protein_level_max = models.DecimalField(decimal_places=2, max_digits=10, blank=True, null=True)
     serum_calcium_level_min = models.DecimalField(decimal_places=2, max_digits=10, blank=True, null=True)
     serum_calcium_level_max = models.DecimalField(decimal_places=2, max_digits=10, blank=True, null=True)
+    ionized_calcium_min = models.DecimalField(decimal_places=2, max_digits=10, blank=True, null=True, help_text="What is a minimum ionized calcium level required to participate?")
+    ionized_calcium_max = models.DecimalField(decimal_places=2, max_digits=10, blank=True, null=True, help_text="What is a maximum ionized calcium level required to participate?")
+    albumin_corrected_serum_calcium_min = models.DecimalField(decimal_places=2, max_digits=10, blank=True, null=True, help_text="What is a minimum albumin-corrected serum calcium level required to participate?")
+    albumin_corrected_serum_calcium_max = models.DecimalField(decimal_places=2, max_digits=10, blank=True, null=True, help_text="What is a maximum albumin-corrected serum calcium level required to participate?")
+    albumin_corrected_or_ionized_calcium_min = models.JSONField(blank=True, null=True, help_text="Minimum corrected and ionized calcium thresholds, as separate values preserving their OR relationship.")
+    albumin_corrected_or_ionized_calcium_max = models.JSONField(blank=True, null=True, help_text="Maximum corrected and ionized calcium thresholds, as separate values preserving their OR relationship.")
     lactate_dehydrogenase_level_min = models.DecimalField(decimal_places=2, max_digits=10, blank=True, null=True)
     lactate_dehydrogenase_level_max = models.DecimalField(decimal_places=2, max_digits=10, blank=True, null=True)
     ldh_units = models.DecimalField(decimal_places=2, max_digits=10, blank=True, null=True)
@@ -1097,8 +1103,11 @@ class SerumBilirubinUnits(models.TextChoices):
 
 
 class SerumCalciumUnits(models.TextChoices):
+    # mmol/L, not micromoles/L (#4842). `SerumCalciumConvertor` uses cf=0.2495,
+    # which is the mg/dL -> mmol/L factor; the label said micromoles and was
+    # wrong by a thousand.
     MG_DL = 'MG/DL', 'mg/dL'
-    MICROMOLES_L = 'MICROMOLES/L', 'micromoles/L'
+    MMOL_L = 'MMOL/L', 'mmol/L'
 
 
 class PreExistingConditionCategory(models.Model):

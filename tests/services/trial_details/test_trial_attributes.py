@@ -24,6 +24,11 @@ class TestTrialAttributes:
             'renalAdequacyCriteriaRequired', 'relapsedOrRefractoryRequired',
             'noStevensJohnsonRequired', 'noCnsInvolvementRequired',
             'noUntreatedSpinalCordCompressionRequired',
+            # cb#6282: calcium criteria rows.
+            'ionizedCalciumMin', 'ionizedCalciumMax',
+            'albuminCorrectedSerumCalciumMin', 'albuminCorrectedSerumCalciumMax',
+            'albuminCorrectedOrIonizedCalciumMin',
+            'albuminCorrectedOrIonizedCalciumMax',
         ):
             assert key in res
             res.pop(key)
@@ -74,6 +79,21 @@ class TestTrialAttributes:
         assert res.pop('relapsed_or_refractory_required') == {
             'ureadonly': True, 'ufield': 'relapsed_or_refractory', 'uvalue': None,
         }
+        for trial_field, patient_field, readonly in (
+            ('ionized_calcium_min', 'ionized_calcium_level', False),
+            ('ionized_calcium_max', 'ionized_calcium_level', False),
+            ('albumin_corrected_serum_calcium_min',
+             'albumin_corrected_serum_calcium_level', False),
+            ('albumin_corrected_serum_calcium_max',
+             'albumin_corrected_serum_calcium_level', False),
+            ('albumin_corrected_or_ionized_calcium_min',
+             'albumin_corrected_or_ionized_calcium', True),
+            ('albumin_corrected_or_ionized_calcium_max',
+             'albumin_corrected_or_ionized_calcium', True),
+        ):
+            assert res.pop(trial_field) == {
+                'ureadonly': readonly, 'ufield': patient_field, 'uvalue': None,
+            }
         for trial_field, patient_field in (
             ('no_stevens_johnson_required', 'no_stevens_johnson_status'),
             ('no_cns_involvement_required', 'no_cns_involvement_status'),
