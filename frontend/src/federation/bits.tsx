@@ -277,13 +277,17 @@ function fixedContainingBlock(node: HTMLElement): HTMLElement | null {
       || style.getPropertyValue("-webkit-backdrop-filter");
     const contain = (style.contain || "").split(/\s+/);
     const willChange = (style.willChange || "").split(",").map((v) => v.trim());
+    const containerType = style.getPropertyValue("container-type");
+    const contentVisibility = style.getPropertyValue("content-visibility");
     if (
       style.transform !== "none" ||
       style.perspective !== "none" ||
       style.filter !== "none" ||
       (backdrop !== "" && backdrop !== "none") ||
       ["paint", "layout", "strict", "content"].some((v) => contain.includes(v)) ||
-      ["transform", "perspective", "filter", "backdrop-filter"].some((v) => willChange.includes(v))
+      ["transform", "perspective", "filter", "backdrop-filter"].some((v) => willChange.includes(v)) ||
+      (containerType !== "" && containerType !== "normal") ||
+      (contentVisibility !== "" && contentVisibility !== "visible")
     ) {
       return parent;
     }

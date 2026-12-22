@@ -27,8 +27,11 @@ describe("outcome tooltip", () => {
 
   it("states the absolute increase required for Progressive Disease", () => {
     const tooltip = FIELD_TOOLTIPS.outcome;
-    expect(tooltip).toContain("≥25% increase in serum M-protein with an absolute increase ≥0.5 g/dL");
-    expect(tooltip).toContain("≥25% increase in urine M-protein with an absolute increase ≥200 mg/24h");
+    const pdLine = tooltip.split("\n").find((line) => line.startsWith("≥25% increase")) ?? "";
+    expect(pdLine).toContain("≥25% increase in serum M-protein with an absolute increase ≥0.5 g/dL");
+    expect(pdLine).toContain("≥25% increase in urine M-protein with an absolute increase ≥200 mg/24h");
+    expect(pdLine).toContain("Use the response recorded by your oncology team.");
+    expect(tooltip).not.toContain("serum/urine M-protein");
   });
 });
 

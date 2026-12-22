@@ -201,3 +201,68 @@ describe("ActionTooltip fixed dialog clipping boundaries", () => {
     expect(tip.style.visibility).toBe("");
   });
 });
+
+
+describe("ActionTooltip hidden box keyboard handling", () => {
+  it("leaves scroll keys to the dialog while the box is clipped", async () => {
+    render(
+      <div data-testid="clipper" style={{ overflowY: "auto", height: 200 }}>
+        <ActionTooltip text="Outcome help">
+          {(id) => <button aria-describedby={id}>More information</button>}
+        </ActionTooltip>
+      </div>,
+    );
+    const button = screen.getByRole("button", { name: "More information" });
+    const clipper = screen.getByTestId("clipper");
+    const wrap = button.closest(".exact-action-tip") as HTMLElement;
+    const tip = document.getElementById(button.getAttribute("aria-describedby")!)!;
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1024);
+    vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(768);
+
+    await userEvent.keyboard("{Shift}");
+    act(() => button.focus());
+    vi.spyOn(clipper, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 200, 200));
+    vi.spyOn(wrap, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 50, 20, 20));
+    act(() => window.dispatchEvent(new Event("scroll")));
+    expect(tip.style.visibility).toBe("hidden");
+
+    Object.defineProperty(tip, "scrollHeight", { configurable: true, value: 500 });
+    Object.defineProperty(tip, "clientHeight", { configurable: true, value: 100 });
+    const ev = new KeyboardEvent("keydown", {
+      key: "ArrowDown",
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => button.dispatchEvent(ev));
+    expect(ev.defaultPrevented).toBe(false);
+    expect(tip.scrollTop).toBe(0);
+  });
+});
+
+describe("ActionTooltip container-type anchoring", () => {
+  it("clips a fixed dialog anchored by container-type", async () => {
+    render(
+      <div data-testid="host" style={{ overflowY: "auto", height: 100 }}>
+        <div style={{ position: "fixed" }}>
+          <ActionTooltip text="Outcome help">
+            {(id) => <button aria-describedby={id}>More information</button>}
+          </ActionTooltip>
+        </div>
+      </div>,
+    );
+    const button = screen.getByRole("button", { name: "More information" });
+    const host = screen.getByTestId("host");
+    host.style.setProperty("container-type", "inline-size");
+    const wrap = button.closest(".exact-action-tip") as HTMLElement;
+    const tip = document.getElementById(button.getAttribute("aria-describedby")!)!;
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1024);
+    vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(768);
+
+    await userEvent.keyboard("{Shift}");
+    act(() => button.focus());
+    vi.spyOn(host, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
+    vi.spyOn(wrap, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 200, 20, 20));
+    act(() => window.dispatchEvent(new Event("scroll")));
+    expect(tip.style.visibility).toBe("hidden");
+  });
+});
