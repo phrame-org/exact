@@ -230,9 +230,11 @@ class UserToTrialAttrsMapper:
 
             elif trial_attr_meta["type"] == "or_min_max_value":
                 from exact_matching.patient_info.calcium import (
-                    COMBINED_BOUND_KEYS, _bound as calcium_bound,
-                    combined_or_status,
+                    COMBINED_BOUND_KEYS, SANE_RANGE_BY_TYPE,
+                    _bound as calcium_bound, _bound_for as calcium_bound_for,
+                    _malformed_bound, combined_or_status,
                 )
+                ranges = trial_attr_meta.get('sane_range_by_type') or SANE_RANGE_BY_TYPE
                 patient_values = (
                     service.get_value(user_attr) if service is not None else None
                 )
@@ -245,7 +247,7 @@ class UserToTrialAttrsMapper:
                         patient_values.get('ionized'),
                         getattr(trial, trial_attr_meta['attr_min']),
                         getattr(trial, trial_attr_meta['attr_max']),
-                        sane_ranges=trial_attr_meta.get('sane_range_by_type'),
+                        sane_ranges=ranges,
                     )
                     if verdict != 'unknown':
                         continue
@@ -257,7 +259,12 @@ class UserToTrialAttrsMapper:
                     if not isinstance(bound, dict):
                         continue
                     for key, source_attr, _label in COMBINED_BOUND_KEYS:
-                        if calcium_bound(bound.get(key)) is None:
+                        sane_range = ranges.get(key)
+                        if _malformed_bound(bound, key, sane_range):
+                            continue
+                        if calcium_bound(
+                                calcium_bound_for(bound, key, sane_range),
+                                sane_range) is None:
                             continue
                         if (service is not None
                                 and calcium_bound(patient_values.get(key)) is not None):

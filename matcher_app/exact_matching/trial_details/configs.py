@@ -8,8 +8,8 @@ def _calcium_unit_code(value):
     if not raw:
         return 'MG/DL'
     token = raw.upper().replace(' ', '')
-    if token in ('MG/DL', 'MMOL/L'):
-        return token
+    if token in ('MG/DL', 'MMOL/L', 'MICROMOLES/L'):
+        return 'MMOL/L' if token == 'MICROMOLES/L' else token
     # Keep an unsupported stored unit visible so the form cannot silently
     # relabel it as mg/dL on the next number edit.
     return raw

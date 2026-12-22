@@ -392,8 +392,8 @@ def test_combined_or_status_helper_edge_cases():
     assert combined_or_status(12, None, {'corrected': 8}, {'corrected': 13}) == 'matched'
     assert combined_or_status(14, None, {'corrected': 8}, {'corrected': 13}) == 'not_matched'
     assert combined_or_status(14, 7, {'corrected': 8}, {'corrected': 13, 'ionized': 6}) == 'not_matched'
-    # An out-of-band bound is ignored like an absent one.
-    assert combined_or_status(14, None, {'corrected': 8}, {'corrected': 30}) == 'matched'
+    # An out-of-range bound is unusable, not silently unconstrained.
+    assert combined_or_status(14, None, {'corrected': 8}, {'corrected': 30}) == 'unknown'
 
 
 # ---------------------------------------------------------------------------
@@ -630,6 +630,14 @@ def test_combined_bounds_absent_patient_count_path():
     value = Trial.objects.filter(pk=trial.pk).annotate(v=RawSQL(sql, [])).values_list('v', flat=True).get()
     assert value == 7
 
+    malformed = TrialFactory(
+        disease=DISEASE,
+        albumin_corrected_or_ionized_calcium_max={'corrected': ''},
+    )
+    value = Trial.objects.filter(pk=malformed.pk).annotate(
+        v=RawSQL(sql, [])).values_list('v', flat=True).get()
+    assert value == 7
+
 
 # ---------------------------------------------------------------------------
 # Trial details
@@ -697,6 +705,20 @@ def test_calcium_subforms_prefill_raw_values_and_preserve_unsupported_units():
     assert subform['albuminLevel']['value'] == Decimal('35.00')
     units = patient_info_attr_units_for(IONIZED, patient)
     assert units['uvalue'] == 'MG/L'
+
+    combined_trial = TrialFactory(
+        disease=DISEASE,
+        albumin_corrected_or_ionized_calcium_max={'ionized': 6.5},
+    )
+    combined_attrs = TrialAttributes(
+        combined_trial, patient_info=patient).get_user_subform_attrs()
+    entries = {
+        item['name']: item
+        for group in combined_attrs.values()
+        for item in group
+    }
+    assert entries['ionizedCalciumLevel']['value'] == Decimal('10')
+    assert entries['ionizedCalciumLevel']['uunits'] == 'MG/L'
 
 
 @pytest.mark.parametrize('path_name,builder', PROMOP_BUILDERS, ids=PROMOP_IDS)
@@ -778,3 +800,176 @@ def test_inline_camel_case_calcium_payload_reaches_matching():
     )
     assert UserToTrialAttrMatcher(trial, patient).attr_match_status(IONIZED) == 'matched'
     assert UserToTrialAttrMatcher(trial, patient).attr_match_status(COMBINED) == 'matched'
+
+
+# ---------------------------------------------------------------------------
+# Review regressions
+# ---------------------------------------------------------------------------
+
+def test_match_score_sql_stays_within_postgres_argument_limit():
+    patient = build_patient_info_from_promop_row({
+        'disease': 'breast cancer',
+        'english_speak': True,
+        'tumor_stage': 'T1',
+        'nodes_stage': 'N1',
+        'distant_metastasis_stage': 'M1',
+    })
+    TrialFactory(disease='breast cancer')
+    row = Trial.objects.with_potential_attrs_count(
+        patient, search_type='all',
+    ).values('potential_attrs_count', 'match_score', 'potential_profit_avg').first()
+    assert row is not None
+
+
+def test_out_of_range_alternative_stays_unknown_and_not_excluded():
+    patient = PatientInfo(
+        disease=DISEASE,
+        albumin_corrected_serum_calcium_level=14,
+        albumin_corrected_serum_calcium_level_units='MG/DL',
+        ionized_calcium_level=None,
+    )
+    trial_fields = {
+        'albumin_corrected_or_ionized_calcium_max': {
+            'corrected': 13.5, 'ionized': 55,
+        },
+    }
+    status, trial = _status(patient, COMBINED, **trial_fields)
+    assert status == 'unknown'
+    kept, _ = _search(patient, **trial_fields)
+    assert kept is True
+    assert Trial.objects.filter(pk=trial.pk).with_potential_attrs_count(
+        patient, search_type='potential').exists()
+
+
+def test_formatting_overflowing_bounds_does_not_raise():
+    assert format_combined_calcium_bounds(
+        {'corrected': '1e1000003'}, 'max') is None
+    assert format_combined_calcium_values(
+        {'corrected': Decimal('1e1000003')}) is None
+    # A huge inline reading is unknown, not a 500 in matching/counts/details.
+    patient = _build_in_memory({
+        'disease': DISEASE,
+        'serum_calcium_level': '1e40',
+        'serum_calcium_level_units': 'MG/DL',
+        'albumin_level': '3',
+        'albumin_level_units': 'G/DL',
+        'ionized_calcium_level': '1e40',
+        'ionized_calcium_level_units': 'MG/DL',
+    }, strict=True)
+    assert PatientInfoAttributes(patient).get_value(CORRECTED) is None
+    assert PatientInfoAttributes(patient).get_value(IONIZED) is None
+    trial = TrialFactory(
+        disease=DISEASE,
+        ionized_calcium_min=4,
+        albumin_corrected_serum_calcium_max=13.5,
+        albumin_corrected_or_ionized_calcium_max={'corrected': 13.5},
+    )
+    assert UserToTrialAttrMatcher(trial, patient).attr_match_status(IONIZED) == 'unknown'
+    assert Trial.objects.filter(pk=trial.pk).with_potential_attrs_count(
+        patient).exists()
+
+
+def test_numeric_bound_syntax_agrees_between_matcher_and_search():
+    patient = PatientInfo(
+        disease=DISEASE,
+        ionized_calcium_level=7,
+        ionized_calcium_level_units='MG/DL',
+    )
+    trial_fields = {
+        'albumin_corrected_or_ionized_calcium_max': {'ionized': ' 6.5 '},
+    }
+    status, trial = _status(patient, COMBINED, **trial_fields)
+    assert status == 'not_matched'
+    kept, _ = _search(patient, **trial_fields)
+    assert kept is False
+
+
+def test_calculated_corrected_row_displays_value_and_keeps_reported_input_blank():
+    patient = PatientInfo(
+        disease=DISEASE,
+        serum_calcium_level=9,
+        serum_calcium_level_units='MG/DL',
+        albumin_level=3,
+        albumin_level_units='G/DL',
+    )
+    trial = TrialFactory(
+        disease=DISEASE,
+        albumin_corrected_serum_calcium_max=13.5,
+    )
+    attrs = TrialAttributes(trial, patient_info=patient)
+    row = attrs.details()['albuminCorrectedSerumCalciumMax']
+    assert row['ureadonly'] is True
+    assert row['uvalue'] == Decimal('9.80')
+    assert row['uunits'] == 'mg/dL'
+    subform = {
+        item['name']: item
+        for item in row['subform_details']
+    }
+    assert subform['albuminCorrectedSerumCalciumLevel']['value'] is None
+
+
+@pytest.mark.parametrize('path_name,builder', PROMOP_BUILDERS, ids=PROMOP_IDS)
+def test_canonical_only_ionized_row_is_readonly_in_trial_details(path_name, builder):
+    patient = builder(_row(ionized_calcium_mg_dl=5.0))
+    trial = TrialFactory(disease=DISEASE, ionized_calcium_max=6.5)
+    row = TrialAttributes(trial, patient_info=patient).details()['ionizedCalciumMax']
+    assert row['ureadonly'] is True
+    assert row['uvalue'] == Decimal('5.0')
+    assert row['uunits'] == 'mg/dL'
+
+
+def test_fill_in_resolves_legacy_alias_and_skips_out_of_range_bounds():
+    trial = TrialFactory(
+        disease=DISEASE,
+        albumin_corrected_or_ionized_calcium_max={'albumin_corrected': 13.5},
+    )
+    rows = UserToTrialAttrsMapper().potential_attrs_for_trial(
+        trial, {COMBINED: 1}, patient_info=PatientInfo(disease=DISEASE))
+    assert {row['userAttributeName'] for row in rows} == {
+        'albuminCorrectedSerumCalciumLevel',
+    }
+
+    out_of_range = TrialFactory(
+        disease=DISEASE,
+        albumin_corrected_or_ionized_calcium_max={'corrected': 30},
+    )
+    rows = UserToTrialAttrsMapper().potential_attrs_for_trial(
+        out_of_range, {COMBINED: 1}, patient_info=PatientInfo(disease=DISEASE))
+    assert rows == []
+
+
+@pytest.mark.parametrize('marker', [1, True, 'ionized_calcium_level', {'a': 1}, [1]])
+def test_malformed_calcium_provenance_marker_does_not_crash_inline_build(marker):
+    patient = _build_in_memory({
+        'disease': DISEASE,
+        'ionized_calcium_level': 5,
+        'ionized_calcium_level_units': 'MG/DL',
+        '_calcium_canonical_only': marker,
+    }, strict=True)
+    assert PatientInfoAttributes(patient).get_value(IONIZED) == Decimal('5')
+
+
+def test_direct_get_user_details_formats_combined_uvalue():
+    patient = PatientInfo(
+        disease=DISEASE,
+        albumin_corrected_serum_calcium_level=12,
+        albumin_corrected_serum_calcium_level_units='MG/DL',
+    )
+    trial = TrialFactory(
+        disease=DISEASE,
+        albumin_corrected_or_ionized_calcium_max={'corrected': 13.5},
+    )
+    details = TrialAttributes(trial, patient_info=patient).get_user_details(
+        subform_attrs={})
+    assert details['albumin_corrected_or_ionized_calcium_max']['uvalue'] == (
+        'Corrected: 12 mg/dL')
+
+
+def test_legacy_micromoles_unit_alias_is_treated_as_mmol():
+    patient = PatientInfo(
+        disease=DISEASE,
+        ionized_calcium_level=1.25,
+        ionized_calcium_level_units='MICROMOLES/L',
+    )
+    assert PatientInfoAttributes(patient).get_value(IONIZED) == pytest.approx(
+        Decimal('5.01'), abs=Decimal('0.02'))

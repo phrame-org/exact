@@ -378,8 +378,11 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
         # and a caller that spells it camelCase must not silently lose it.
         confirmed_zero_readings = snake_data.pop('_confirmed_zero_readings', None)
     promop_backed = bool(snake_data.pop('_promop_backed', False))
-    calcium_canonical_only = tuple(
-        str(name) for name in (snake_data.pop('_calcium_canonical_only', None) or ())
+    calcium_canonical_only_raw = snake_data.pop('_calcium_canonical_only', None)
+    calcium_canonical_only = (
+        tuple(name for name in calcium_canonical_only_raw if isinstance(name, str))
+        if isinstance(calcium_canonical_only_raw, (list, tuple, set, frozenset))
+        else ()
     )
     # PROMOP's language booleans -> legacy codes/asked languages and, on the OMOP
     # path, concept pairs, before the field filter below drops them (#605, CB #5350).

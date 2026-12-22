@@ -139,10 +139,15 @@ def details(evaluation, trial, template=None):
             names = meta['attr'] if isinstance(meta['attr'], list) else [meta['attr']]
             # Present the existing scalar bounds without reading/recomputing a
             # migrated patient value or invoking a second matcher.
-            if meta['type'] in ('min_value', 'max_value', 'min_max_value'):
-                names = [meta.get('attr_' + bound, str(meta['attr']) + '_' + bound)
-                         for bound in ('min', 'max') if meta['type'] == 'min_max_value'
-                         or meta['type'].startswith(bound)]
+            if meta['type'] in ('min_value', 'max_value', 'min_max_value',
+                                'or_min_max_value'):
+                if meta['type'] == 'or_min_max_value':
+                    names = [meta['attr_min'], meta['attr_max']]
+                else:
+                    names = [meta.get('attr_' + bound, str(meta['attr']) + '_' + bound)
+                             for bound in ('min', 'max')
+                             if meta['type'] == 'min_max_value'
+                             or meta['type'].startswith(bound)]
             requirement = {name: getattr(trial, name, None) for name in names}
         # cb#5986: the qualitative adequacy answers are direct scalars on the
         # patient snapshot, not native operands needing reverse translation.

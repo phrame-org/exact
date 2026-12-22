@@ -393,6 +393,18 @@ _CUSTOM_SEARCH_DISPATCH = {
 }
 
 
+def _num_nonnulls_sql(expressions):
+    """Build a num_nonnulls() sum within PostgreSQL's 100-argument limit."""
+    expressions = list(expressions)
+    if not expressions:
+        return 'num_nonnulls(NULL)'
+    chunk_size = 90
+    return ' + '.join(
+        'num_nonnulls(' + ', '.join([*expressions[i:i + chunk_size], 'NULL']) + ')'
+        for i in range(0, len(expressions), chunk_size)
+    )
+
+
 class TrialQuerySet(models.QuerySet):
     def recruiting(self):
         return self.filter(recruitment_status='RECRUITING')
@@ -418,18 +430,17 @@ class TrialQuerySet(models.QuerySet):
         if filled_attributes is None:
             filled_attributes = []
 
-        attrs = ','.join(attributes + ['NULL'])
-        filled_attrs = ','.join(filled_attributes + ['NULL'])
-        all_attrs = ','.join(attributes + filled_attributes + ['NULL'])
+        attrs = _num_nonnulls_sql(attributes)
+        filled_attrs = _num_nonnulls_sql(filled_attributes)
+        all_attrs = _num_nonnulls_sql(attributes + filled_attributes)
 
         # (filled / filled + potential) * 100 — integer division, capped at 100.
         # NULLIF guards against div-by-zero on the `patient_info=None` path
-        # where `all_attrs` collapses to just `'NULL'` and num_nonnulls = 0
-        # (latent crash in the pre-port `.extra()` form too — closed here
-        # since the new test surface exercises that path).
+        # where both counts are zero (latent crash in the pre-port `.extra()`
+        # form too — closed here since the new test surface exercises that path).
         match_score_sql = (
-            f'num_nonnulls({filled_attrs}) * 100 / '
-            f'NULLIF(num_nonnulls({all_attrs}), 0)'
+            f'{filled_attrs} * 100 / '
+            f'NULLIF({all_attrs}, 0)'
         )
 
         sql_conditions = UserToTrialAttrsMapper().potential_attrs_to_check(patient_info=None, counts=counts)
@@ -440,13 +451,13 @@ class TrialQuerySet(models.QuerySet):
         # large-counts case (same rationale as #25 / PR #98).
         query = self.annotate(
             potential_attrs_count=RawSQL(
-                f'num_nonnulls({attrs})', [], output_field=IntegerField()
+                attrs, [], output_field=IntegerField()
             ),
             match_score=RawSQL(
                 match_score_sql, [], output_field=IntegerField()
             ),
             potential_profit_avg=RawSQL(
-                f'({sql_conditions_sum}) / NULLIF(num_nonnulls({attrs}), 0)',
+                f'({sql_conditions_sum}) / NULLIF({attrs}, 0)',
                 [], output_field=BigIntegerField(),
             ),
         )

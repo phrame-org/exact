@@ -292,8 +292,11 @@ class TrialAttributes:
             return title
 
         if field_name in ('ualbuminCorrectedOrIonizedCalcium',
-                          'albumin_corrected_or_ionized_calcium'):
+                          'albumin_corrected_or_ionized_calcium',
+                          'ualbumin_corrected_or_ionized_calcium'):
             from exact_matching.patient_info.calcium import format_combined_calcium_values
+            if isinstance(value, str):
+                return value
             return format_combined_calcium_values(value)
         if field_name in ['ulastTreatment']:
             return f'since {value}'
@@ -471,7 +474,8 @@ class TrialAttributes:
                 canonical_value = user_value
 
                 if self._patient_info:
-                    units_details = patient_info_attr_units_for(user_data['ufield'], self._patient_info)
+                    ufield = user_data['ufield']
+                    units_details = patient_info_attr_units_for(ufield, self._patient_info)
                     uunits_label = (
                         unit_label(units_details['options'], units_details['uvalue'])
                         if units_details else None
@@ -492,9 +496,23 @@ class TrialAttributes:
                         # `uunits` names the patient's STORED unit. Pairing them
                         # printed 120 g/L as "12 g/Liter" and, on a writable row,
                         # would seed the editor with the converted number.
-                        user_value = getattr(
-                            self._patient_info, user_data['ufield'], user_value)
-                        stored_value_used = True
+                        if ufield in (
+                                'ionized_calcium_level',
+                                'albumin_corrected_serum_calcium_level'):
+                            reported = calcium_reported_value(self._patient_info, ufield)
+                            if reported is not None:
+                                user_value = reported
+                                stored_value_used = True
+                            else:
+                                # A calculated/canonical calcium value is a
+                                # read-model, not a stored reported input.
+                                user_value = canonical_value
+                                units_data['uunits'] = unit_label(
+                                    units_details['options'], 'MG/DL')
+                        else:
+                            user_value = getattr(
+                                self._patient_info, ufield, user_value)
+                            stored_value_used = True
 
                 field = self.get_field(
                     attr, attr_value, user_field, user_value, subform_details, units_data,
@@ -1096,9 +1114,19 @@ class TrialAttributes:
                     if units_details else None
                 )
                 if units_details and uunits_label is None:
-                    # Unknown stored code: keep the matcher's value and attach
-                    # no label rather than mislabel it with the default unit.
-                    units_details = None
+                    if (pi_field_name in (
+                            'ionized_calcium_level',
+                            'albumin_corrected_serum_calcium_level')
+                            and units_details['uvalue']):
+                        # Preserve an unsupported calcium unit beside the raw
+                        # value so an editor cannot silently relabel it as
+                        # mg/dL.
+                        uunits_label = units_details['uvalue']
+                    else:
+                        # Unknown stored code: keep the matcher's value and
+                        # attach no label rather than mislabel it with the
+                        # default unit.
+                        units_details = None
                 value = self._patient_info_attr.get_value(pi_field_name)
                 if pi_field_name in THERAPY_LINES_ATTRS_UNDERSCORED:
                     # OMOP mode normalises the line to its concept id for
@@ -1239,6 +1267,12 @@ class TrialAttributes:
 
             subform_details = subform_attrs.get(user_attr) or None
             ureadonly = ('is_computed_value' in trial_attr_meta and trial_attr_meta['is_computed_value'] is True) or subform_details is not None
+            if (user_attr in (
+                    'ionized_calcium_level',
+                    'albumin_corrected_serum_calcium_level')
+                    and calcium_reported_value(self._patient_info, user_attr) is None
+                    and self._patient_info_attr.get_value(user_attr) is not None):
+                ureadonly = True
 
             if "disease" in trial_attr_meta and (
                 self._patient_info_attr.disease_code is None
@@ -1319,7 +1353,8 @@ class TrialAttributes:
 
             elif trial_attr_meta["type"] == "or_min_max_value":
                 combined_uvalue = self.get_uvalue(
-                    f'u{user_attr}', user_value_for_trial(user_attr))
+                    f'u{AttributeNames.get_by_snake_case(user_attr)}',
+                    user_value_for_trial(user_attr))
                 for attr_name in (
                     trial_attr_meta["attr_min"],
                     trial_attr_meta["attr_max"],

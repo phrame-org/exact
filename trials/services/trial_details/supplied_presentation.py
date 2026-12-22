@@ -52,7 +52,8 @@ def _computed_names(patient_info):
         fields = metadata['attr']
         names.update(fields if isinstance(fields, list) else [fields])
         for bound in ('min', 'max'):
-            if metadata['type'] in (bound + '_value', 'min_max_value'):
+            if metadata['type'] in (bound + '_value', 'min_max_value',
+                                    'or_min_max_value'):
                 alias = metadata.get('attr_' + bound)
                 if not isinstance(alias, str):
                     # Legacy derives `<attr>_min` / `<attr>_max` when the mapping

@@ -9,7 +9,8 @@ same profile/collection event:
 Missing inputs stay Unknown; there is deliberately no fallback to uncorrected
 total calcium.
 """
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import re
+from decimal import Decimal, InvalidOperation, Overflow, ROUND_HALF_UP
 
 from exact_matching.patient_info.convertors.serum_calcium_convertor import (
     SerumCalciumConvertor,
@@ -25,7 +26,8 @@ ALBUMIN_FIELD = 'albumin_level'
 ALBUMIN_UNIT_FIELD = 'albumin_level_units'
 
 _QUANTUM = Decimal('0.01')
-_SUPPORTED_UNITS = {'mg/dl', 'mmol/l'}
+_MAX_MAGNITUDE = Decimal('1e15')
+_SUPPORTED_UNITS = {'mg/dl', 'mmol/l', 'micromoles/l'}
 COMBINED_BOUND_KEYS = (
     ('corrected', 'albumin_corrected_serum_calcium_level', 'Corrected'),
     ('ionized', 'ionized_calcium_level', 'Ionized'),
@@ -34,9 +36,13 @@ SANE_RANGE_BY_TYPE = {
     'corrected': (Decimal('6'), Decimal('20')),
     'ionized': (Decimal('0.5'), Decimal('20')),
 }
+_NUMERIC_PATTERN = (
+    r'[+-]?([0-9]{1,12}([.][0-9]{1,12})?|[.][0-9]{1,12})'
+    r'([eE][+-]?[0-9]{1,2})?'
+)
+_NUMERIC_RE = re.compile(rf'^{_NUMERIC_PATTERN}$')
 _NUMERIC_SQL = (
-    r'^[+-]?([0-9]{1,12}([.][0-9]{1,12})?|[.][0-9]{1,12})'
-    r'([eE][+-]?[0-9]{1,2})?$'
+    rf'^[[:space:]]*{_NUMERIC_PATTERN}[[:space:]]*$'
 )
 BOUND_KEY_ALIASES = {
     'corrected': (
@@ -51,11 +57,19 @@ BOUND_KEY_ALIASES = {
 def _decimal(value):
     if value is None or isinstance(value, bool):
         return None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text or not _NUMERIC_RE.fullmatch(text):
+            return None
+        value = text
     try:
         number = Decimal(str(value))
     except (InvalidOperation, TypeError, ValueError):
         return None
-    if not number.is_finite():
+    try:
+        if not number.is_finite() or abs(number) > _MAX_MAGNITUDE:
+            return None
+    except (InvalidOperation, Overflow, ArithmeticError):
         return None
     return number
 
@@ -74,6 +88,7 @@ def calcium_mg_dl(value, unit):
         return None
     if token == 'mg/dl':
         return number
+    # `micromoles/l` is the legacy spelling of the same mmol/L scale (#4842).
     converted = SerumCalciumConvertor.call(
         value=number, from_unit='mmol/L', to_unit='mg/dL')
     return _decimal(converted)
@@ -98,8 +113,11 @@ def corrected_calcium_mg_dl(total_value, total_unit, albumin_value, albumin_unit
     albumin = albumin_g_dl(albumin_value, albumin_unit)
     if total is None or albumin is None:
         return None
-    corrected = total + Decimal('0.8') * (Decimal('4') - albumin)
-    return corrected.quantize(_QUANTUM, rounding=ROUND_HALF_UP)
+    try:
+        corrected = total + Decimal('0.8') * (Decimal('4') - albumin)
+        return corrected.quantize(_QUANTUM, rounding=ROUND_HALF_UP)
+    except (InvalidOperation, Overflow, ArithmeticError):
+        return None
 
 
 def effective_corrected_calcium_mg_dl(patient_info):
@@ -154,12 +172,17 @@ def _bound(value, sane_range=None):
     return number
 
 
-def _malformed_bound(bounds, key):
+def _malformed_bound(bounds, key, sane_range=None):
     for alias in BOUND_KEY_ALIASES[key]:
         if alias not in bounds:
             continue
         value = bounds[alias]
-        if value is not None and _decimal(value) is None:
+        if value is None:
+            continue
+        number = _decimal(value)
+        if number is None:
+            return True
+        if sane_range is not None and not (sane_range[0] <= number <= sane_range[1]):
             return True
     return False
 
@@ -185,10 +208,12 @@ def _type_status(value, min_value, max_value, sane_range=None,
     return 'matched'
 
 
-def _bound_for(bounds, key):
+def _bound_for(bounds, key, sane_range=None):
     for alias in BOUND_KEY_ALIASES[key]:
         if alias in bounds:
-            return bounds[alias]
+            value = bounds[alias]
+            if _bound(value, sane_range) is not None:
+                return value
     return None
 
 
@@ -207,25 +232,27 @@ def combined_or_status(corrected_value, ionized_value, min_bounds, max_bounds,
     min_bounds = min_bounds if isinstance(min_bounds, dict) else {}
     max_bounds = max_bounds if isinstance(max_bounds, dict) else {}
     ranges = sane_ranges or SANE_RANGE_BY_TYPE
+    corrected_range = ranges.get('corrected')
+    ionized_range = ranges.get('ionized')
     statuses = [
         _type_status(
             corrected_value,
-            _bound_for(min_bounds, 'corrected'),
-            _bound_for(max_bounds, 'corrected'),
-            sane_range=ranges.get('corrected'),
+            _bound_for(min_bounds, 'corrected', corrected_range),
+            _bound_for(max_bounds, 'corrected', corrected_range),
+            sane_range=corrected_range,
             malformed=(
-                _malformed_bound(min_bounds, 'corrected')
-                or _malformed_bound(max_bounds, 'corrected')
+                _malformed_bound(min_bounds, 'corrected', corrected_range)
+                or _malformed_bound(max_bounds, 'corrected', corrected_range)
             ),
         ),
         _type_status(
             ionized_value,
-            _bound_for(min_bounds, 'ionized'),
-            _bound_for(max_bounds, 'ionized'),
-            sane_range=ranges.get('ionized'),
+            _bound_for(min_bounds, 'ionized', ionized_range),
+            _bound_for(max_bounds, 'ionized', ionized_range),
+            sane_range=ionized_range,
             malformed=(
-                _malformed_bound(min_bounds, 'ionized')
-                or _malformed_bound(max_bounds, 'ionized')
+                _malformed_bound(min_bounds, 'ionized', ionized_range)
+                or _malformed_bound(max_bounds, 'ionized', ionized_range)
             ),
         ),
     ]
@@ -264,14 +291,28 @@ def bound_sql(column, key, sane_range=None):
     return f"COALESCE({', '.join(parts)})"
 
 
-def bound_malformed_sql(column, key):
-    """SQL boolean: the JSON object authors ``key`` as a non-numeric value."""
+def bound_malformed_sql(column, key, sane_range=None):
+    """SQL boolean: the JSON object authors ``key`` as unusable.
+
+    Non-numeric values are malformed; when a sane range is supplied, numeric
+    thresholds outside it are unusable too (unknown rather than unconstrained).
+    """
     conditions = []
     for alias in BOUND_KEY_ALIASES[key]:
         raw = f"({column} ->> '{alias}')"
+        if sane_range is None:
+            invalid = f"NOT ({raw} ~ '{_NUMERIC_SQL}')"
+        else:
+            low, high = sane_range
+            low_sql, high_sql = format(low, 'f'), format(high, 'f')
+            out_of_range = (
+                f"(CASE WHEN {raw} ~ '{_NUMERIC_SQL}' "
+                f"THEN (({raw})::numeric NOT BETWEEN {low_sql} AND {high_sql}) "
+                f"ELSE FALSE END)"
+            )
+            invalid = f"(NOT ({raw} ~ '{_NUMERIC_SQL}') OR {out_of_range})"
         conditions.append(
-            f"(({column} ? '{alias}') AND {raw} IS NOT NULL "
-            f"AND NOT ({raw} ~ '{_NUMERIC_SQL}'))"
+            f"(({column} ? '{alias}') AND {raw} IS NOT NULL AND {invalid})"
         )
     return (
         f"({column} IS NOT NULL AND jsonb_typeof({column}) = 'object' "
@@ -279,9 +320,10 @@ def bound_malformed_sql(column, key):
     )
 
 
-def combined_malformed_sql(min_attr, max_attr):
+def combined_malformed_sql(min_attr, max_attr, sane_ranges=None):
+    ranges = sane_ranges or SANE_RANGE_BY_TYPE
     parts = [
-        bound_malformed_sql(column, key)
+        bound_malformed_sql(column, key, ranges.get(key))
         for column in (min_attr, max_attr)
         for key, _, _ in COMBINED_BOUND_KEYS
     ]
@@ -295,7 +337,9 @@ def combined_bounds_absent_sql(min_attr, max_attr, sane_ranges=None):
     ] + [
         bound_sql(max_attr, key, ranges.get(key)) for key, _, _ in COMBINED_BOUND_KEYS
     ]
-    return ' AND '.join(f'({bound}) IS NULL' for bound in bounds)
+    absent = ' AND '.join(f'({bound}) IS NULL' for bound in bounds)
+    malformed = combined_malformed_sql(min_attr, max_attr, ranges)
+    return f'(({absent}) AND NOT ({malformed}))'
 
 
 def _sql_number(value):
@@ -328,8 +372,8 @@ def combined_count_fragments(patient_values, min_attr, max_attr, sane_ranges=Non
 
     def malformed(key):
         return (
-            f"({bound_malformed_sql(min_attr, key)} "
-            f"OR {bound_malformed_sql(max_attr, key)})"
+            f"({bound_malformed_sql(min_attr, key, ranges.get(key))} "
+            f"OR {bound_malformed_sql(max_attr, key, ranges.get(key))})"
         )
 
     def matched(key, patient_value):
@@ -371,7 +415,10 @@ def combined_count_fragments(patient_values, min_attr, max_attr, sane_ranges=Non
 
 
 def _format_number(value):
-    text = format(value.normalize(), 'f')
+    try:
+        text = format(value.normalize(), 'f')
+    except (InvalidOperation, Overflow, ValueError):
+        return None
     return text.rstrip('0').rstrip('.') if '.' in text else text
 
 
@@ -381,8 +428,9 @@ def format_combined_calcium_values(values):
     parts = []
     for key, _, label in COMBINED_BOUND_KEYS:
         value = _decimal(values.get(key))
-        if value is not None:
-            parts.append(f'{label}: {_format_number(value)} mg/dL')
+        formatted = _format_number(value) if value is not None else None
+        if formatted is not None:
+            parts.append(f'{label}: {formatted} mg/dL')
     return ' OR '.join(parts) or None
 
 
@@ -392,9 +440,11 @@ def format_combined_calcium_bounds(bounds, kind):
     symbol = '>=' if kind == 'min' else '<='
     parts = []
     for key, _, label in COMBINED_BOUND_KEYS:
-        value = _bound(_bound_for(bounds, key))
-        if value is not None:
-            parts.append(f'{label}: {symbol}{_format_number(value)} mg/dL')
+        sane_range = SANE_RANGE_BY_TYPE.get(key)
+        value = _bound(_bound_for(bounds, key, sane_range), sane_range)
+        formatted = _format_number(value) if value is not None else None
+        if formatted is not None:
+            parts.append(f'{label}: {symbol}{formatted} mg/dL')
     return ' OR '.join(parts) or None
 
 
