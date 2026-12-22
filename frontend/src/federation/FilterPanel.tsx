@@ -12,8 +12,8 @@
 import { useEffect, useId, useRef } from "react";
 import type { AxiosInstance } from "axios";
 
-import { DISTANCE_UNITS, LAST_UPDATE_OPTIONS, isActiveDistance } from "./filters";
 import { tooltipDismissedOnEscape } from "./bits";
+import { DISTANCE_UNITS, LAST_UPDATE_OPTIONS, isActiveDistance } from "./filters";
 import { useFormSettings } from "./hooks";
 import type { FilterState } from "./types";
 

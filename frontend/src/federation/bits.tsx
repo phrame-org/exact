@@ -398,11 +398,15 @@ export function ActionTooltip({
     place();
     const onEscape = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      // Mark the event rather than stopping it: a focused editor still sees
-      // Escape and cancels its draft, while Dialog skips its own dismissal.
-      // Every open tooltip listens in capture, so a focused and a hovered
-      // box both dismiss on the same press.
-      tooltipEscapeEvents.add(e);
+      // An off-screen box is hidden by `place`; Escape should fall through to
+      // whatever is visibly open rather than being absorbed by invisible help.
+      if (boxRef.current?.style.visibility !== "hidden") {
+        // Mark the event rather than stopping it: a focused editor still sees
+        // Escape and cancels its draft, while Dialog skips its own dismissal.
+        // Every open tooltip listens in capture, so a focused and a hovered
+        // box both dismiss on the same press.
+        tooltipEscapeEvents.add(e);
+      }
       setDismissed(true);
     };
     const onKey = (e: KeyboardEvent) => {
