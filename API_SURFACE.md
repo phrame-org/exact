@@ -23,7 +23,8 @@ JSON payloads and responses use **camelCase** keys (converted by
 Every trial-search endpoint accepts an optional patient profile supplied
 **inline in the request body**. Patient data is never stored — it is built
 in-memory, normalized, used for matching, and discarded at the end of the
-request.
+request. The line-outcome fields use the disease-aware IMWG enum; Minimal
+Response (`MR`) is Multiple Myeloma only (cancerbot#6150).
 
 ```json
 {
@@ -43,13 +44,13 @@ request.
     "priorTherapy": "None | One line | Two lines | More than two lines of therapy",
     "firstLineTherapy": "vrd",
     "firstLineDate": "2022-03-01",
-    "firstLineOutcome": "CR | PR | SD | MRD | PD",
+    "firstLineOutcome": "CR | sCR | VGPR | PR | MR | MRD | SD | PD",
     "secondLineTherapy": "kd",
     "secondLineDate": "2023-01-15",
-    "secondLineOutcome": "CR | PR | SD | MRD | PD",
+    "secondLineOutcome": "CR | sCR | VGPR | PR | MR | MRD | SD | PD",
     "laterTherapy": "isa-kd",
     "laterDate": "2024-06-01",
-    "laterOutcome": "CR | PR | SD | MRD | PD",
+    "laterOutcome": "CR | sCR | VGPR | PR | MR | MRD | SD | PD",
     "laterTherapies": [],
 
     "stage": "I | II | III | IV",

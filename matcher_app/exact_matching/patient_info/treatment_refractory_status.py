@@ -32,6 +32,11 @@ separate attribute family) and is not a mutually exclusive value of the overall
 status. The line-count mapping is otherwise unchanged: one refractory line is
 Primary, two or more is Secondary; three or more stays Secondary rather than
 moving to the removed Multi-Refractory value.
+
+cancerbot#6150: Minimal Response (MR) is a response, not a refractory outcome.
+It stays out of ``REFRACTORY_OUTCOMES`` and out of ``NO_RESPONSE_OUTCOMES``;
+under the current counting it is a non-refractory conventional response, and
+the #5650 per-line rules decide its final role.
 """
 
 from exact_matching.patient_info.therapy_rows import normalize_therapy_rows

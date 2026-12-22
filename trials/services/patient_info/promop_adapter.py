@@ -419,6 +419,8 @@ OUTCOME_MAP = {
     'Very Good Partial Response (VGPR)': 'VGPR',
     'Partial Response': 'PR',
     'Partial Response (PR)': 'PR',
+    'Minimal Response': 'MR',
+    'Minimal Response (MR)': 'MR',
     'Minimal Residual Disease Negativity': 'MRD',
     'Minimal Residual Disease (MRD) Negativity': 'MRD',
     'Stable Disease': 'SD',

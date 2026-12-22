@@ -1334,9 +1334,10 @@ class FormSettingsViewSet(viewsets.ViewSet):
         if disease_code:
             trial_types = ValueOptions.trial_types_by_disease_code(disease_code)
             out['trialType'] = {'options': ValueOptions.to_value_and_label(trial_types)}
-            # Disease-aware treatment outcomes (#60 / #70 / CB #4137).
+            # Disease-aware treatment outcomes (#60 / #70 / CB #4137, #6150).
             # Without this override callers reading the union `therapyOutcome`
-            # would still see IMWG-specific sCR / VGPR / MRD for BC patients.
+            # would still see IMWG-specific sCR / VGPR / MRD for BC patients,
+            # or the MM-only MR for other diseases.
             outcomes = value_options.therapy_outcomes_by_disease_code(disease_code)
             out['therapyOutcome'] = {'options': ValueOptions.to_value_and_label(outcomes)}
             # Per #63 / CB #4330: eight clinically disease-specific lists

@@ -209,3 +209,69 @@ def test_the_race_criterion_edits_the_records_race_column():
     # The requirement itself keeps EXACT's codes, so it still renders as the
     # trial's own answer.
     assert row['value'] == ['asian']
+
+
+class TestTherapyOutcomeOptionsFollowPatientDisease:
+    """cancerbot#6150: MR is MM-only, and the patient's disease drives the
+    firstLineOutcome / secondLineOutcome / laterOutcome dropdowns even when
+    the trial has a different supported disease (the historical CB mismatch
+    bug)."""
+
+    BASE_OUTCOMES = {'CR', 'sCR', 'VGPR', 'PR', 'MRD', 'SD', 'PD'}
+    MM_OUTCOMES = BASE_OUTCOMES | {'MR'}
+    BC_OUTCOMES = {'CR', 'PR', 'SD', 'PD'}
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize('patient_disease, trial_disease, expected', [
+        ('multiple myeloma', 'Multiple Myeloma', MM_OUTCOMES),
+        ('multiple myeloma', 'Breast Cancer', MM_OUTCOMES),
+        ('breast cancer', 'Multiple Myeloma', BC_OUTCOMES),
+        ('breast cancer', 'Breast Cancer', BC_OUTCOMES),
+        ('follicular lymphoma', 'Multiple Myeloma', BASE_OUTCOMES),
+        ('chronic lymphocytic leukemia', 'Multiple Myeloma', BASE_OUTCOMES),
+        ('mantle cell lymphoma', 'Multiple Myeloma', BC_OUTCOMES),
+        ('unknown disease', 'Multiple Myeloma', BASE_OUTCOMES),
+        ('', 'Multiple Myeloma', BASE_OUTCOMES),
+    ])
+    def test_outcome_options_follow_patient_disease(
+        self, patient_disease, trial_disease, expected,
+    ):
+        patient_info = PatientInfo(disease=patient_disease)
+        trial = TrialFactory(disease=trial_disease)
+
+        attrs = TrialAttributes(trial, patient_info=patient_info)
+
+        for key in ('firstLineOutcome', 'secondLineOutcome', 'laterOutcome'):
+            values = {o['value'] for o in attrs.all_options[key]['options']}
+            assert values == expected
+        assert ('MR' in {o['value'] for o in attrs.all_options['firstLineOutcome']['options']}) is (
+            patient_disease == 'multiple myeloma'
+        )
+
+    @pytest.mark.django_db
+    def test_mm_outcome_label_is_minimal_response(self):
+        patient_info = PatientInfo(disease='multiple myeloma')
+        trial = TrialFactory(disease='Breast Cancer')
+
+        attrs = TrialAttributes(trial, patient_info=patient_info)
+        labels = {
+            o['value']: o['label']
+            for o in attrs.all_options['firstLineOutcome']['options']
+        }
+        assert labels['MR'] == 'Minimal Response (MR)'
+
+    @pytest.mark.django_db
+    def test_outcome_options_fall_back_to_trial_disease_without_patient(self):
+        mm_trial = TrialFactory(disease='Multiple Myeloma')
+        bc_trial = TrialFactory(disease='Breast Cancer')
+
+        mm_values = {
+            o['value']
+            for o in TrialAttributes(mm_trial, patient_info=None).all_options['firstLineOutcome']['options']
+        }
+        bc_values = {
+            o['value']
+            for o in TrialAttributes(bc_trial, patient_info=None).all_options['firstLineOutcome']['options']
+        }
+        assert mm_values == self.MM_OUTCOMES
+        assert bc_values == self.BC_OUTCOMES

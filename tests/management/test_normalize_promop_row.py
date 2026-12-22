@@ -234,9 +234,11 @@ PROMOP_OUTCOMES = [
 ]
 
 
-def test_promop_outcome_codes_are_exacts_outcome_codes():
+def test_promop_outcome_codes_are_supported_by_exact():
     from trials.services.value_options import ValueOptions
-    assert {code for code, _, _ in PROMOP_OUTCOMES} == set(ValueOptions().therapy_outcomes)
+    # EXACT also carries the MM-only Minimal Response (MR, cancerbot#6150)
+    # ahead of PROMOP's catalog; every PROMOP outcome must still be known.
+    assert {code for code, _, _ in PROMOP_OUTCOMES} <= set(ValueOptions().therapy_outcomes)
 
 
 @pytest.mark.parametrize('code, value, label', PROMOP_OUTCOMES)
@@ -254,6 +256,8 @@ class TestOutcomeMapping:
         ('Very Good Partial Response (VGPR)',        'VGPR'),
         ('Partial Response',                         'PR'),
         ('Partial Response (PR)',                    'PR'),
+        ('Minimal Response',                         'MR'),
+        ('Minimal Response (MR)',                    'MR'),
         ('Minimal Residual Disease (MRD) Negativity','MRD'),
         ('Stable Disease (SD)',                      'SD'),
         ('Progressive Disease',                      'PD'),

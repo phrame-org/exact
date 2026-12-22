@@ -13,6 +13,8 @@ import pytest
 
 from trials.services.patient_info.treatment_refractory_status import (
     DECLARED_LINE_COUNTS,
+    NO_RESPONSE_OUTCOMES,
+    REFRACTORY_OUTCOMES,
     REFRACTORY_STATUS_LEVELS,
     compute_treatment_refractory_status,
     lines_recorded_for,
@@ -67,11 +69,22 @@ def _status(prior_therapy, outcomes, lines_recorded=NO_LINE_DATA):
 def test_vocabularies_cover_the_cases():
     # Guards the enumerations below against passing vacuously.
     assert 'MRD' in OUTCOMES
+    assert 'MR' in OUTCOMES
     assert {'SD', 'PD', 'CR'} <= set(OUTCOMES)
     assert set(DECLARED_LINE_COUNTS) <= set(PRIOR_THERAPIES)
     assert 'None' in PRIOR_THERAPIES
     assert 'multiRefractory' not in REFRACTORY_STATUS_LEVELS
     assert 'multiRefractory' not in ValueOptions().treatment_refractory_statuses
+
+
+def test_mr_is_a_response_not_a_refractory_outcome():
+    # cancerbot#6150: MR is a conventional response, not a refractory outcome
+    # and not an ambiguous no-response marker like MRD.
+    assert 'MR' not in REFRACTORY_OUTCOMES
+    assert 'MR' not in NO_RESPONSE_OUTCOMES
+    assert _status('One line', ('MR', None, None), NO_LINE_DATA) == 'notRefractory'
+    assert _status('Two lines', ('SD', 'MR', None), (True, True, False)) == 'primaryRefractory'
+    assert _status('Two lines', ('MR', 'PD', None), (True, True, False)) == 'primaryRefractory'
 
 
 def test_three_or_more_refractory_lines_derive_secondary_refractory():
@@ -197,6 +210,9 @@ def test_adding_a_line_without_an_outcome_never_keeps_a_known_status():
     ('One line', ('CR', None, 'PD'), (True, False, False), None),
     # Every received line has an outcome: counted as before.
     ('One line', ('PD', None, None), (True, False, False), 'primaryRefractory'),
+    # cancerbot#6150: Minimal Response (MR) is a non-refractory response.
+    ('One line', ('MR', None, None), (True, False, False), 'notRefractory'),
+    ('Two lines', ('SD', 'MR', None), (True, True, False), 'primaryRefractory'),
     ('Two lines', ('CR', 'PD', None), (True, True, False), 'primaryRefractory'),
     ('Two lines', ('SD', 'PD', None), (True, True, False), 'secondaryRefractory'),
     ('More than two lines of therapy', ('SD', 'PD', 'PD'), (True, True, True), 'secondaryRefractory'),
