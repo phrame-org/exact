@@ -425,6 +425,17 @@ export function ActionTooltip({
       role={wrapRole}
       onMouseEnter={enter}
       onMouseLeave={leaveSoon}
+      onKeyDown={(e) => {
+        // An open tooltip consumes Escape before a surrounding dialog can
+        // close on the same key (the same rule FieldEdit uses for its own
+        // Escape). Otherwise one keystroke both dismisses the help and
+        // discards an unsaved edit elsewhere in the dialog.
+        if (e.key === "Escape" && open) {
+          e.preventDefault();
+          e.stopPropagation();
+          setDismissed(true);
+        }
+      }}
       // Clicking a control the keyboard had focused leaves focus where it is
       // and fires no focus event, so the keyboard latch has to be dropped
       // here or the box hangs over the page once the pointer leaves.

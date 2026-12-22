@@ -115,7 +115,12 @@ export function SubformDialog({ field, entries, editing, onClose }: SubformDialo
             const failed = Boolean(attribute && attribute in editing.failed);
             const shown = outstanding ? pending : entry.value;
 
-            const tooltip = OUTCOME_ENTRY_NAMES.has(entry.name)
+            // The detailed outcome text describes the IMWG categories, which
+            // include the MM-only MR; leave it off diseases whose options do
+            // not offer MR (BC/MCL use RECIST/Cheson, FL/CLL keep the 7-value
+            // enum without MR).
+            const hasMr = entry.options?.some((opt) => opt.value === "MR");
+            const tooltip = OUTCOME_ENTRY_NAMES.has(entry.name) && hasMr
               ? FIELD_TOOLTIPS.outcome
               : undefined;
             return (

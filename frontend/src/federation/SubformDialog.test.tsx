@@ -3,7 +3,7 @@
 // What can go wrong is not the markup: it is offering the door where there is
 // nothing behind it, or writing an entry that EXACT derives anyway.
 
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -781,5 +781,71 @@ describe("outcome help inside the dialog", () => {
     const help = within(row).getByRole("button", { name: "More information" });
     expect(help).toHaveAccessibleDescription(/Minimal Response \(MR\)/);
     expect(help).toHaveAccessibleDescription(/Does not meet MR or PR criteria/);
+  });
+});
+
+
+describe("outcome help only where MR applies", () => {
+  const openWithOptions = async (options: { value: string; label: string }[]) => {
+    const api = fakeApi();
+    api.setDetail(
+      detailWith([
+        composite({
+          label: "Therapies",
+          subform_details: [
+            entry({
+              name: "firstLineOutcome",
+              label: "First Line Outcome",
+              value: "PR",
+              options,
+              upatientField: "first_line_outcome",
+            }),
+          ],
+        }),
+      ]),
+    );
+    renderTrialMatches(api, {
+      state: fakeState({
+        writable: {
+          first_line_outcome: {
+            kind: "direct",
+            writable: true,
+            value_kind: "string",
+            options: options.map(({ value }) => ({ value })),
+          },
+        },
+      }).adapter,
+    });
+    await open();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /Change what Therapies/ }),
+    );
+    return (await screen.findByText("First Line Outcome")).closest("li")!;
+  };
+
+  it("omits the myeloma tooltip for a BC/MCL outcome set without MR", async () => {
+    const row = await openWithOptions([
+      { value: "CR", label: "Complete Response (CR)" },
+      { value: "PR", label: "Partial Response (PR)" },
+      { value: "SD", label: "Stable Disease (SD)" },
+      { value: "PD", label: "Progressive Disease (PD)" },
+    ]);
+    expect(within(row).queryByRole("button", { name: "More information" })).toBeNull();
+  });
+
+  it("dismisses the tooltip on Escape without closing the dialog", async () => {
+    const row = await openWithOptions([
+      { value: "PR", label: "Partial Response (PR)" },
+      { value: "MR", label: "Minimal Response (MR)" },
+    ]);
+    const help = within(row).getByRole("button", { name: "More information" });
+    const box = document.getElementById(help.getAttribute("aria-describedby")!)!;
+    await userEvent.keyboard("{Shift}");
+    act(() => help.focus());
+    expect(box).toHaveClass("is-open");
+
+    await userEvent.keyboard("{Escape}");
+    expect(box).not.toHaveClass("is-open");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 });
