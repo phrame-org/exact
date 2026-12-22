@@ -267,6 +267,69 @@ function getTooltipLayer(): HTMLElement | null {
 const GAP = 6;
 const MARGIN = 8;
 
+/** The nearest ancestor that establishes a containing block for a fixed
+ *  descendant, per CSS: transform/perspective/filter/backdrop-filter, certain
+ *  `contain` values, or exact `will-change` property names. */
+function fixedContainingBlock(node: HTMLElement): HTMLElement | null {
+  for (let parent = node.parentElement; parent && parent !== document.documentElement; parent = parent.parentElement) {
+    const style = getComputedStyle(parent);
+    const backdrop = style.getPropertyValue("backdrop-filter")
+      || style.getPropertyValue("-webkit-backdrop-filter");
+    const contain = (style.contain || "").split(/\s+/);
+    const willChange = (style.willChange || "").split(",").map((v) => v.trim());
+    const containerType = style.getPropertyValue("container-type");
+    const contentVisibility = style.getPropertyValue("content-visibility");
+    if (
+      style.transform !== "none" ||
+      style.perspective !== "none" ||
+      style.filter !== "none" ||
+      (backdrop !== "" && backdrop !== "none") ||
+      ["paint", "layout", "strict", "content"].some((v) => contain.includes(v)) ||
+      ["transform", "perspective", "filter", "backdrop-filter"].some((v) => willChange.includes(v)) ||
+      (containerType !== "" && containerType !== "normal") ||
+      (contentVisibility !== "" && contentVisibility !== "visible")
+    ) {
+      return parent;
+    }
+  }
+  return null;
+}
+
+
+/** Whether a clipping/scrolling ancestor has scrolled the trigger out of its
+ *  visible box. `place` still follows the viewport; this catches the inner
+ *  scroll container (e.g. the subform dialog) that clips it first. */
+function clippedByAncestor(trigger: DOMRect, start: HTMLElement): boolean {
+  let skipUntil: HTMLElement | null = null;
+  for (
+    let node = start.parentElement;
+    node && node !== document.body && node !== document.documentElement;
+    node = node.parentElement
+  ) {
+    const style = getComputedStyle(node);
+    if (skipUntil) {
+      // Containers between a fixed box and its containing block do not clip it.
+      if (node !== skipUntil) continue;
+      skipUntil = null;
+    }
+    const clipX = style.overflowX !== "visible";
+    const clipY = style.overflowY !== "visible";
+    if (clipX || clipY) {
+      const rect = node.getBoundingClientRect();
+      if (clipY && (trigger.bottom <= rect.top || trigger.top >= rect.bottom)) return true;
+      if (clipX && (trigger.right <= rect.left || trigger.left >= rect.right)) return true;
+    }
+    if (style.position === "fixed") {
+      const containingBlock = fixedContainingBlock(node);
+      // A viewport-anchored fixed box is not clipped by outer host overflow;
+      // otherwise resume clipping checks at its containing block.
+      if (!containingBlock) break;
+      skipUntil = containingBlock;
+    }
+  }
+  return false;
+}
+
 /** Keyboard events on which an open tooltip already handled Escape.
  *  Dialog consults this so the same keystroke cannot also close the dialog,
  *  without the tooltip stopping the event before a focused editor sees it. */
@@ -381,8 +444,10 @@ export function ActionTooltip({
       box.style.maxHeight = `${Math.max(0, vh - 2 * MARGIN)}px`;
       const r = wrap.getBoundingClientRect();
       const b = box.getBoundingClientRect();
-      // A control scrolled out of the window takes its box with it.
-      box.style.visibility = r.bottom < 0 || r.top > vh ? "hidden" : "";
+      // A control scrolled out of the window (or its own scroll container)
+      // takes its box with it.
+      box.style.visibility =
+        r.bottom < 0 || r.top > vh || clippedByAncestor(r, wrap) ? "hidden" : "";
       let left = align === "start" ? r.left : r.right - b.width;
       left = Math.min(Math.max(MARGIN, left), Math.max(MARGIN, vw - b.width - MARGIN));
       let top = r.bottom + GAP;
@@ -411,7 +476,9 @@ export function ActionTooltip({
     };
     const onKey = (e: KeyboardEvent) => {
       // Scroll an overflowing box from its focused button. Not from a
-      // select, whose arrow keys change its value.
+      // select, whose arrow keys change its value. A hidden box (trigger
+      // clipped by a scroll container) leaves the keys to the dialog.
+      if (box.style.visibility === "hidden") return;
       const step = BOX_SCROLL_KEYS[e.key];
       const active = document.activeElement;
       if (
