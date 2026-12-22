@@ -267,36 +267,47 @@ function getTooltipLayer(): HTMLElement | null {
 const GAP = 6;
 const MARGIN = 8;
 
-/** Whether a clipping/scrolling ancestor has scrolled the trigger out of its
- *  visible box. `place` still follows the viewport; this catches the inner
- *  scroll container (e.g. the subform dialog) that clips it first. */
-/** A fixed box is anchored to the viewport unless an ancestor creates a
- *  containing block for it (`transform`, `filter`, `perspective`, `contain`,
- *  etc.). In that case outer overflow containers can still clip it. */
-function hasFixedContainingBlockAncestor(node: HTMLElement): boolean {
+/** The nearest ancestor that establishes a containing block for a fixed
+ *  descendant, per CSS: transform/perspective/filter/backdrop-filter, certain
+ *  `contain` values, or exact `will-change` property names. */
+function fixedContainingBlock(node: HTMLElement): HTMLElement | null {
   for (let parent = node.parentElement; parent && parent !== document.documentElement; parent = parent.parentElement) {
     const style = getComputedStyle(parent);
+    const backdrop = style.getPropertyValue("backdrop-filter")
+      || style.getPropertyValue("-webkit-backdrop-filter");
+    const contain = (style.contain || "").split(/\s+/);
+    const willChange = (style.willChange || "").split(",").map((v) => v.trim());
     if (
       style.transform !== "none" ||
       style.perspective !== "none" ||
       style.filter !== "none" ||
-      style.backdropFilter !== "none" ||
-      /paint|layout|strict|content/.test(style.contain || "") ||
-      /transform|perspective|filter/.test(style.willChange || "")
+      (backdrop !== "" && backdrop !== "none") ||
+      ["paint", "layout", "strict", "content"].some((v) => contain.includes(v)) ||
+      ["transform", "perspective", "filter", "backdrop-filter"].some((v) => willChange.includes(v))
     ) {
-      return true;
+      return parent;
     }
   }
-  return false;
+  return null;
 }
 
+
+/** Whether a clipping/scrolling ancestor has scrolled the trigger out of its
+ *  visible box. `place` still follows the viewport; this catches the inner
+ *  scroll container (e.g. the subform dialog) that clips it first. */
 function clippedByAncestor(trigger: DOMRect, start: HTMLElement): boolean {
+  let skipUntil: HTMLElement | null = null;
   for (
     let node = start.parentElement;
     node && node !== document.body && node !== document.documentElement;
     node = node.parentElement
   ) {
     const style = getComputedStyle(node);
+    if (skipUntil) {
+      // Containers between a fixed box and its containing block do not clip it.
+      if (node !== skipUntil) continue;
+      skipUntil = null;
+    }
     const clipX = style.overflowX !== "visible";
     const clipY = style.overflowY !== "visible";
     if (clipX || clipY) {
@@ -304,10 +315,13 @@ function clippedByAncestor(trigger: DOMRect, start: HTMLElement): boolean {
       if (clipY && (trigger.bottom <= rect.top || trigger.top >= rect.bottom)) return true;
       if (clipX && (trigger.right <= rect.left || trigger.left >= rect.right)) return true;
     }
-    // A viewport-anchored fixed box (the subform dialog's scrim/panel) is not
-    // clipped by an outer host's overflow; a transformed/filtered host anchors
-    // the fixed box to itself, so keep checking its containers.
-    if (style.position === "fixed" && !hasFixedContainingBlockAncestor(node)) break;
+    if (style.position === "fixed") {
+      const containingBlock = fixedContainingBlock(node);
+      // A viewport-anchored fixed box is not clipped by outer host overflow;
+      // otherwise resume clipping checks at its containing block.
+      if (!containingBlock) break;
+      skipUntil = containingBlock;
+    }
   }
   return false;
 }
