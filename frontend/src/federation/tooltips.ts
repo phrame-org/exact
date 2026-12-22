@@ -390,7 +390,7 @@ N3c : means there are cancer cells in infraclavicular, or supraclavicular nodes 
 Somatic: acquired mutation, present only in tumor cells
 Germline: inherited mutation, present in all cells of the body.`,
   "outcome": `Complete Response (CR)
-No detectable M-protein in blood and urine, <5% clonal plasma cells in bone marrow, disappearance of any soft tissue plasmacytomas.
+No detectable M-protein in blood and urine, <5% plasma cells in bone marrow, disappearance of any soft tissue plasmacytomas.
 Stringent Complete Response (sCR)
 Meets CR criteria plus normal free light chain ratio and no clonal plasma cells in the bone marrow by sensitive testing like flow cytometry.
 Very Good Partial Response (VGPR)
@@ -404,7 +404,7 @@ No detectable myeloma cells in the bone marrow by next-generation sequencing (NG
 Stable Disease (SD)
 Does not meet MR or PR criteria but no disease progression either.
 Progressive Disease (PD)
-≥25% increase in serum/urine M-protein, new bone lesions or plasmacytomas, worsening organ function due to multiple myeloma.`,
+≥25% increase in serum M-protein with an absolute increase ≥0.5 g/dL, or ≥25% increase in urine M-protein with an absolute increase ≥200 mg/24h; new bone lesions or plasmacytomas; worsening organ function due to multiple myeloma. Use the response recorded by your oncology team.`,
   "p53Ihc": `p53 protein expression by immunohistochemistry (IHC):
 
 Expressed as a percentage of tumor cells showing p53 protein overexpression.

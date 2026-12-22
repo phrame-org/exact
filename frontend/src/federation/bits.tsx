@@ -267,6 +267,26 @@ function getTooltipLayer(): HTMLElement | null {
 const GAP = 6;
 const MARGIN = 8;
 
+/** Whether a clipping/scrolling ancestor has scrolled the trigger out of its
+ *  visible box. `place` still follows the viewport; this catches the inner
+ *  scroll container (e.g. the subform dialog) that clips it first. */
+function clippedByAncestor(trigger: DOMRect, start: HTMLElement): boolean {
+  for (
+    let node = start.parentElement;
+    node && node !== document.body && node !== document.documentElement;
+    node = node.parentElement
+  ) {
+    const style = getComputedStyle(node);
+    const clipX = style.overflowX !== "visible";
+    const clipY = style.overflowY !== "visible";
+    if (!clipX && !clipY) continue;
+    const rect = node.getBoundingClientRect();
+    if (clipY && (trigger.bottom <= rect.top || trigger.top >= rect.bottom)) return true;
+    if (clipX && (trigger.right <= rect.left || trigger.left >= rect.right)) return true;
+  }
+  return false;
+}
+
 /** Keyboard events on which an open tooltip already handled Escape.
  *  Dialog consults this so the same keystroke cannot also close the dialog,
  *  without the tooltip stopping the event before a focused editor sees it. */
@@ -381,8 +401,10 @@ export function ActionTooltip({
       box.style.maxHeight = `${Math.max(0, vh - 2 * MARGIN)}px`;
       const r = wrap.getBoundingClientRect();
       const b = box.getBoundingClientRect();
-      // A control scrolled out of the window takes its box with it.
-      box.style.visibility = r.bottom < 0 || r.top > vh ? "hidden" : "";
+      // A control scrolled out of the window (or its own scroll container)
+      // takes its box with it.
+      box.style.visibility =
+        r.bottom < 0 || r.top > vh || clippedByAncestor(r, wrap) ? "hidden" : "";
       let left = align === "start" ? r.left : r.right - b.width;
       left = Math.min(Math.max(MARGIN, left), Math.max(MARGIN, vw - b.width - MARGIN));
       let top = r.bottom + GAP;

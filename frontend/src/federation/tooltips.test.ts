@@ -18,6 +18,18 @@ describe("outcome tooltip", () => {
     const tooltip = FIELD_TOOLTIPS.outcome;
     expect(tooltip).toContain("Does not meet MR or PR criteria but no disease progression either.");
   });
+
+  it("states the total marrow plasma-cell criterion for Complete Response", () => {
+    const tooltip = FIELD_TOOLTIPS.outcome;
+    expect(tooltip).toContain("No detectable M-protein in blood and urine, <5% plasma cells in bone marrow");
+    expect(tooltip).not.toContain("<5% clonal plasma cells");
+  });
+
+  it("states the absolute increase required for Progressive Disease", () => {
+    const tooltip = FIELD_TOOLTIPS.outcome;
+    expect(tooltip).toContain("≥25% increase in serum M-protein with an absolute increase ≥0.5 g/dL");
+    expect(tooltip).toContain("≥25% increase in urine M-protein with an absolute increase ≥200 mg/24h");
+  });
 });
 
 describe("negated status tooltips", () => {
