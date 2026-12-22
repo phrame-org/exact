@@ -445,6 +445,9 @@ _LAB_FALLBACKS = (
     ('creatinine_clearance_rate', 'creatinine_clearance_ml_min', None, 1),
     ('estimated_glomerular_filtration_rate', 'egfr_ml_min_173m2', None, 1),
     ('serum_calcium_level', 'serum_calcium_mg_dl', 'MG/DL', 1),
+    ('ionized_calcium_level', 'ionized_calcium_mg_dl', 'MG/DL', 1),
+    ('albumin_corrected_serum_calcium_level',
+     'albumin_corrected_serum_calcium_mg_dl', 'MG/DL', 1),
     ('serum_creatinine_level', 'serum_creatinine_mg_dl', 'MG/DL', 1),
     ('serum_bilirubin_level_total', 'bilirubin_total_mg_dl', 'MG/DL', 1),
     ('pd_l1_tumor_cels', 'pd_l1_tumor_cells', None, 1),
@@ -689,7 +692,16 @@ def _normalize_canonical_labs(row):
     for target, source, unit, scale in _LAB_FALLBACKS:
         direct = row.get(target)
         direct_missing = direct is None or _is_blank_text(direct)
-        missing_direct = direct_missing or _canonical_lab_value(direct, 1) is None
+        direct_value = _canonical_lab_value(direct, 1)
+        missing_direct = direct_missing or direct_value is None
+        if target in (
+            'ionized_calcium_level',
+            'albumin_corrected_serum_calcium_level',
+        ) and direct_value is not None and direct_value <= 0:
+            # Zero/negative calcium is not a measurement; let the canonical
+            # read-model fallback (if present) supply the reading.
+            row[target] = None
+            missing_direct = True
         if (target == 'serum_creatinine_level'
                 and target in row and direct_missing):
             # The source named the pair as null on purpose. Keep it null and
@@ -701,6 +713,21 @@ def _normalize_canonical_labs(row):
             row[target] = _canonical_lab_value(row[source], scale)
             if unit is not None:
                 row[f'{target}_units'] = unit
+            if target in (
+                'ionized_calcium_level',
+                'albumin_corrected_serum_calcium_level',
+            ):
+                # Keep provenance: the reported pair was absent and this value
+                # came from PROMOP's canonical read-model, not a reported input.
+                existing = row.get('_calcium_canonical_only')
+                canonical_only = (
+                    [name for name in existing if isinstance(name, str)]
+                    if isinstance(existing, (list, tuple, set, frozenset))
+                    else []
+                )
+                if target not in canonical_only:
+                    canonical_only.append(target)
+                row['_calcium_canonical_only'] = canonical_only
 
 
 def normalize_promop_row(row: dict) -> dict:
@@ -1113,6 +1140,12 @@ def normalize_promop_row(row: dict) -> dict:
             if _renal_source not in present:
                 row[_renal_source] = None
 
+    # Every non-empty row this normalizer handles is PROMOP-backed. Carry that
+    # through the federated inline transport so profile completeness and
+    # calcium derivation keep PROMOP semantics even when no calcium key is
+    # present. An empty payload stays empty (view contract).
+    if row:
+        row.setdefault('_promop_backed', True)
     _null_malformed_underscore_numbers(row)
     return row
 
@@ -1210,6 +1243,7 @@ def build_patient_info_from_promop_row(row: dict):
         confirmed_zero_readings=confirmed_zero_readings,
     )
     patient.pregnancy_answer = raw_pregnancy
+    patient._promop_backed = True
     # OMOP mode normalises the therapy line to its concept id for matching;
     # the reader-facing name travels beside it as `*_display`. It is not a
     # matching field, so the PatientInfo class has no column for it — carry

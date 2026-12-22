@@ -114,6 +114,7 @@ _TYPE_HANDLERS = {
     'min_value': '_match_type_min_value',
     'max_value': '_match_type_max_value',
     'min_max_value': '_match_type_min_max_value',
+    'or_min_max_value': '_match_type_or_min_max_value',
 }
 
 
@@ -1480,6 +1481,17 @@ class UserToTrialAttrMatcher:
             return 'not_matched'
         else:
             return 'matched'
+
+    def _match_type_or_min_max_value(self, ctx):
+        from exact_matching.patient_info.calcium import combined_or_status
+        values = ctx.value if isinstance(ctx.value, dict) else {}
+        return combined_or_status(
+            values.get('corrected'),
+            values.get('ionized'),
+            getattr(self.trial, ctx.meta['attr_min']),
+            getattr(self.trial, ctx.meta['attr_max']),
+            sane_ranges=ctx.meta.get('sane_range_by_type'),
+        )
 
     def _match_type_min_max_value(self, ctx):
         if 'attr_min' in ctx.meta:

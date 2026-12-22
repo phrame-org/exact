@@ -2,6 +2,19 @@ from exact_matching.enums import PriorTherapyLines
 from exact_matching.attribute_names import AttributeNames
 from exact_matching.therapies_mapper import *
 
+
+def _calcium_unit_code(value):
+    raw = str(value or '').strip()
+    if not raw:
+        return 'MG/DL'
+    token = raw.upper().replace(' ', '')
+    if token in ('MG/DL', 'MMOL/L', 'MICROMOLES/L'):
+        return 'MMOL/L' if token == 'MICROMOLES/L' else token
+    # Keep an unsupported stored unit visible so the form cannot silently
+    # relabel it as mg/dL on the next number edit.
+    return raw
+
+
 PHASE_CODE_MAPPING = ['EARLY_PHASE1', 'PHASE1', 'PHASE2', 'PHASE3', 'PHASE4']
 
 ATTR_FALSE_VALUE_IS_BLANK = [
@@ -81,6 +94,12 @@ ATTR_LABEL_MAPPING = {
     'noStevensJohnsonRequired': 'No prior Stevens–Johnson syndrome',
     'noCnsInvolvementRequired': 'No known CNS involvement by multiple myeloma',
     'noUntreatedSpinalCordCompressionRequired': 'No untreated spinal cord compression',
+    'ionizedCalciumMin': 'Ionized Calcium Minimum',
+    'ionizedCalciumMax': 'Ionized Calcium Maximum',
+    'albuminCorrectedSerumCalciumMin': 'Albumin-Corrected Serum Calcium Minimum',
+    'albuminCorrectedSerumCalciumMax': 'Albumin-Corrected Serum Calcium Maximum',
+    'albuminCorrectedOrIonizedCalciumMin': 'Albumin-Corrected OR Ionized Calcium Minimum',
+    'albuminCorrectedOrIonizedCalciumMax': 'Albumin-Corrected OR Ionized Calcium Maximum',
     'kappaFLC': 'Kappa FLC',
     'lambdaFLC': 'Lambda FLC',
     'meetsCRAB': 'Meets CRAB Criteria',
@@ -195,6 +214,8 @@ ATTR_TYPE_MAPPING = {
     'gender': 'select',
     'ethnicityRequired': 'multiselect',
     'disease': 'select',
+    'albuminCorrectedOrIonizedCalciumMin': 'string',
+    'albuminCorrectedOrIonizedCalciumMax': 'string',
     'tumorGrade': 'string',
     'tumorGradeMin': 'string',
     'tumorGradeMax': 'string',
@@ -295,6 +316,48 @@ def get_treatment_attrs(patient_info):
         ]
 
 
+def calcium_reported_value(patient_info, field):
+    """The reported calcium pair value, ignoring canonical read-model fallbacks."""
+    from exact_matching.patient_info.calcium import _decimal as calcium_decimal
+    record = getattr(patient_info, '_record', None)
+    if record is not None:
+        raw = getattr(record, field, None)
+    else:
+        canonical_only = getattr(patient_info, '_calcium_canonical_only', None)
+        if isinstance(canonical_only, (list, tuple, set, frozenset)) and field in canonical_only:
+            return None
+        raw = getattr(patient_info, field, None)
+    number = calcium_decimal(raw)
+    if number is None or number <= 0:
+        return None
+    return raw
+
+
+def _calcium_reported_corrected(patient_info):
+    """The stored reported corrected-calcium pair value, ignoring the read-model."""
+    return calcium_reported_value(patient_info, 'albumin_corrected_serum_calcium_level')
+
+
+def _corrected_calcium_subform_fields(patient_info):
+    """Expose the calculation sources only when corrected calcium is derived."""
+    from exact_matching.patient_info.calcium import effective_corrected_calcium_mg_dl
+    if (_calcium_reported_corrected(patient_info) is None
+            and effective_corrected_calcium_mg_dl(patient_info) is not None):
+        return [
+            'albumin_corrected_serum_calcium_level',
+            'serum_calcium_level', 'albumin_level',
+        ]
+    return []
+
+
+def _combined_calcium_subform_fields(patient_info):
+    """Source inputs for the combined OR criterion, never a calculated scalar."""
+    fields = ['albumin_corrected_serum_calcium_level']
+    if _calcium_reported_corrected(patient_info) is None:
+        fields += ['serum_calcium_level', 'albumin_level']
+    return fields + ['ionized_calcium_level']
+
+
 SUBFORM_ATTRS_MAPPING = {
     'myeloma_related_disorders_excluded': [
         'mgus', 'smoldering_multiple_myeloma', 'waldenstrom_macroglobulinemia',
@@ -348,6 +411,9 @@ SUBFORM_ATTRS_MAPPING = {
     'serum_bilirubin_total_level_uln_max': ['serum_bilirubin_level_total', 'ethnicity'],
     'serum_bilirubin_direct_level_uln_min': ['serum_bilirubin_level_direct', 'ethnicity'],
     'serum_bilirubin_direct_level_uln_max': ['serum_bilirubin_level_direct', 'ethnicity'],
+    'albumin_corrected_serum_calcium_level': _corrected_calcium_subform_fields,
+    'albumin_corrected_or_ionized_calcium_min': _combined_calcium_subform_fields,
+    'albumin_corrected_or_ionized_calcium_max': _combined_calcium_subform_fields,
     'abnormal_kappa_lambda_ratio': ['kappa_flc', 'lambda_flc'],
     'kappa_lambda_abnormal_required': ['kappa_flc', 'lambda_flc'],
     'meets_meas_or_bone_status': ['measurable_disease_by_recist_status', 'bone_only_metastasis_status'],
@@ -623,6 +689,12 @@ ATTR_GROUP_MAPPING = {
     'redBloodCellCountMax': 'blood',
     'serumCalciumLevelMin': 'blood',
     'serumCalciumLevelMax': 'blood',
+    'ionizedCalciumMin': 'blood',
+    'ionizedCalciumMax': 'blood',
+    'albuminCorrectedSerumCalciumMin': 'blood',
+    'albuminCorrectedSerumCalciumMax': 'blood',
+    'albuminCorrectedOrIonizedCalciumMin': 'blood',
+    'albuminCorrectedOrIonizedCalciumMax': 'blood',
     'creatinineClearanceRateMin': 'blood',
     'creatinineClearanceRateMax': 'blood',
     'serumCreatinineLevelAbsMin': 'blood',
@@ -827,7 +899,22 @@ def patient_info_attr_units_for(attr, patient_info):
         return {
             'options': options_from_enum_class(SerumCalciumUnits),
             'default': PatientInfo._meta.get_field('serum_calcium_level_units').default,
-            'uvalue': patient_info.serum_calcium_level_units,
+            'uvalue': _calcium_unit_code(
+                patient_info.serum_calcium_level_units),
+        }
+    elif attr == 'ionized_calcium_level':
+        return {
+            'options': options_from_enum_class(SerumCalciumUnits),
+            'default': PatientInfo._meta.get_field('ionized_calcium_level_units').default,
+            'uvalue': _calcium_unit_code(
+                patient_info.ionized_calcium_level_units),
+        }
+    elif attr == 'albumin_corrected_serum_calcium_level':
+        return {
+            'options': options_from_enum_class(SerumCalciumUnits),
+            'default': PatientInfo._meta.get_field('albumin_corrected_serum_calcium_level_units').default,
+            'uvalue': _calcium_unit_code(
+                patient_info.albumin_corrected_serum_calcium_level_units),
         }
     elif attr == 'creatinine_clearance_rate':
         return {
@@ -1020,6 +1107,11 @@ def trial_attr_units_for(attr):
         return 'g/dL'
     elif attr in ('serum_calcium_level_min', 'serum_calcium_level_max'):
         return options_from_enum_class(SerumCalciumUnits).get(PatientInfo._meta.get_field('serum_calcium_level_units').default)
+    elif attr in ('ionized_calcium_min', 'ionized_calcium_max',
+                  'albumin_corrected_serum_calcium_min', 'albumin_corrected_serum_calcium_max',
+                  'albumin_corrected_or_ionized_calcium_min',
+                  'albumin_corrected_or_ionized_calcium_max'):
+        return 'mg/dL'
     elif attr in ('lactate_dehydrogenase_level_min', 'lactate_dehydrogenase_level_max'):
         return 'U/L'
     elif attr in ('largest_lymph_node_size_min', 'largest_lymph_node_size_max'):

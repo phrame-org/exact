@@ -94,7 +94,7 @@ def test_unusable_canonical_count_reads_unknown(target, source, unit, scale, mal
 @pytest.mark.parametrize('target,source,unit,scale', COUNT_SOURCES)
 def test_payload_without_canonical_count_is_unchanged(target, source, unit, scale):
     row = {target: 2500, f'{target}_units': 'CELLS/UL'}
-    assert normalize_promop_row(dict(row)) == row
+    assert normalize_promop_row(dict(row)) == {**row, '_promop_backed': True}
 
 
 @pytest.mark.parametrize('disease', DISEASES)

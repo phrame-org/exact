@@ -377,6 +377,13 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
         # accepts: the federated host posts the normalized row back verbatim,
         # and a caller that spells it camelCase must not silently lose it.
         confirmed_zero_readings = snake_data.pop('_confirmed_zero_readings', None)
+    promop_backed = bool(snake_data.pop('_promop_backed', False))
+    calcium_canonical_only_raw = snake_data.pop('_calcium_canonical_only', None)
+    calcium_canonical_only = (
+        tuple(name for name in calcium_canonical_only_raw if isinstance(name, str))
+        if isinstance(calcium_canonical_only_raw, (list, tuple, set, frozenset))
+        else ()
+    )
     # PROMOP's language booleans -> legacy codes/asked languages and, on the OMOP
     # path, concept pairs, before the field filter below drops them (#605, CB #5350).
     snake_data = translate_language_capabilities(snake_data)
@@ -457,6 +464,8 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     # reading as caller assertions.
     pi._provided_fields = frozenset(filtered)
     pi._negated_sources = negated_sources
+    pi._promop_backed = promop_backed
+    pi._calcium_canonical_only = frozenset(calcium_canonical_only)
     # The canonical mg/dL measurement travels separately from the direct pair:
     # the pair may be a deliberate null (no eGFR derivation) while the scr_*
     # arm still reads the canonical fact. Carrying the shape, not a flag, makes

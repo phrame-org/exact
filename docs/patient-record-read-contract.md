@@ -21,6 +21,8 @@ writes to PROMOP or persists patient data.
 | `creatinine_clearance_rate` | `creatinine_clearance_ml_min` | mL/min, unchanged |
 | `estimated_glomerular_filtration_rate` | `egfr_ml_min_173m2` | mL/min/1.73m², unchanged |
 | `serum_calcium_level` | `serum_calcium_mg_dl` | `MG/DL` |
+| `ionized_calcium_level` | `ionized_calcium_mg_dl` | `MG/DL` |
+| `albumin_corrected_serum_calcium_level` | `albumin_corrected_serum_calcium_mg_dl` | `MG/DL` |
 | `serum_creatinine_level` | `serum_creatinine_mg_dl` | `MG/DL` |
 | `serum_bilirubin_level_total` | `bilirubin_total_mg_dl` | `MG/DL` |
 | `pd_l1_tumor_cels` | `pd_l1_tumor_cells` | Same percentage; matcher name retains its historical typo |
@@ -99,6 +101,23 @@ input retains its existing precedence; an empty source list must not hide
 its categories. Without PK input, non-string/blank elements are ignored
 without discarding known source codes. Graph serialization uses the same
 category-code reader as matching so those codes are not lost in responses.
+
+## Ionized and albumin-corrected calcium (#6282)
+
+The direct calcium pairs (`ionized_calcium_level` and
+`albumin_corrected_serum_calcium_level` with their `_units`) win when reported;
+otherwise PROMOP's canonical `*_mg_dl` read-models supply the value in mg/dL.
+The reported corrected value also wins over the total-calcium-plus-albumin
+formula, and `MMOL/L` converts through `SerumCalciumConvertor`. A
+PROMOP-backed patient (the record surface or a PROMOP row) never fabricates
+corrected calcium by pairing independently extracted total calcium and
+albumin: PROMOP's same-day derivation owns that value. The normalized row
+carries provenance so the federated inline path keeps the same distinction,
+and Trial Details exposes the canonical read-model as non-reported (read-only)
+input. Combined OR bounds are stored as JSON on the trial and matched by the
+package's `or_min_max_value` handler and SQL prefilter; missing patient
+measurements or malformed/out-of-range bounds remain unknown (potential), never
+a false exclusion.
 
 ## Fractional stored readings and integer trial bounds (#6263)
 

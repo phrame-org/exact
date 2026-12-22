@@ -386,6 +386,16 @@ class PatientInfoAttributes:
                 return None
             return (today - transplant_date).days
 
+        if attr_name == 'albumin_corrected_serum_calcium_level':
+            from exact_matching.patient_info.calcium import effective_corrected_calcium_mg_dl
+            return effective_corrected_calcium_mg_dl(self.patient_info)
+        if attr_name == 'ionized_calcium_level':
+            from exact_matching.patient_info.calcium import ionized_calcium_mg_dl
+            return ionized_calcium_mg_dl(self.patient_info)
+        if attr_name == 'albumin_corrected_or_ionized_calcium':
+            from exact_matching.patient_info.calcium import combined_calcium_values
+            return combined_calcium_values(self.patient_info)
+
         if attr_name == 'pre_existing_condition_categories':
             if self.patient_info.no_pre_existing_conditions is True:
                 return ['none']
@@ -1252,12 +1262,27 @@ class PatientInfoAttributes:
         return bool(meta.get('false_is_an_answer')) and self.get_value(attr_name) is False
 
     def profile_completeness(self) -> int | None:
+        from django.conf import settings as _settings
+        excluded_on_record = {
+            # #6282: pinned PROMOP records lack these columns; including them
+            # would make a complete record-backed profile permanently < 100%.
+            'ionized_calcium_level',
+            'albumin_corrected_serum_calcium_level',
+            'albumin_corrected_or_ionized_calcium',
+        }
+        record_backed = (
+            getattr(self.patient_info, '_record', None) is not None
+            or getattr(self.patient_info, '_promop_backed', False)
+            or getattr(_settings, 'MATCHER_PATIENT_SOURCE', 'cb') == 'promop'
+        )
         disease_code = self.disease_code
         relevant_attrs = []
         for attr_name, meta in self.mapping.items():
             # cb#6155: no longer asked on Your Info and never matched, so a
             # blank answer must not hold completeness below 100%.
             if meta.get("investigator_assessed"):
+                continue
+            if record_backed and attr_name in excluded_on_record:
                 continue
             attr_disease = meta.get("disease")
             if attr_disease is None:

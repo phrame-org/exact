@@ -14,7 +14,11 @@ class SimpleCToSiConvertor:
             return value
 
         try:
-            if from_unit == "mg/dl" and to_unit == "micromoles/l":
+            # Direction is decided by the CONVENTIONAL side, not by the SI unit's
+            # name. Calcium's SI unit is mmol/L (#4842); bilirubin and creatinine
+            # use micromoles/L. Testing only the conventional side preserves
+            # both pairs (mg/dl -> micromoles/l multiplies; the reverse divides).
+            if from_unit == "mg/dl":
                 return float(value) * cf
             else:
                 return float(value) / cf

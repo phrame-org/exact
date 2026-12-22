@@ -1114,6 +1114,50 @@ USER_TO_TRIAL_ATTRS_MAPPING = {
         # (out-of-band threshold skips the filter). (cancerbot#4840/#4845.)
         "sane_range": (6, 20),
     },
+    "ionized_calcium_level": {
+        "type": "min_max_value",
+        "searchable": True,
+        "attr": "ionized_calcium_level",
+        "attr_min": "ionized_calcium_min",
+        "attr_max": "ionized_calcium_max",
+        "units_convertor": SerumCalciumConvertor,
+        "default_unit": "mg/dL",
+        # Ionized calcium has a lower physiological range than total calcium
+        # (roughly 4.6-5.3 mg/dL), so it needs its own broad band.
+        "sane_range": (0.5, 20),
+        "user_input_units_attr": "ionized_calcium_level_units",
+    },
+    "albumin_corrected_serum_calcium_level": {
+        "type": "min_max_value",
+        "searchable": True,
+        "attr": "albumin_corrected_serum_calcium_level",
+        "attr_min": "albumin_corrected_serum_calcium_min",
+        "attr_max": "albumin_corrected_serum_calcium_max",
+        "units_convertor": SerumCalciumConvertor,
+        "default_unit": "mg/dL",
+        "sane_range": (6, 20),
+        "user_input_units_attr": "albumin_corrected_serum_calcium_level_units",
+    },
+    "albumin_corrected_or_ionized_calcium": {
+        # OR between the two measurements, with corrected and ionized bounds
+        # stored separately on the two JSON trial columns. The patient value is
+        # the pair itself, not a new input.
+        "type": "or_min_max_value",
+        "searchable": True,
+        "is_computed_value": True,
+        "computed_value_type": "dict",
+        "attr": "albumin_corrected_or_ionized_calcium",
+        "attr_min": "albumin_corrected_or_ionized_calcium_min",
+        "attr_max": "albumin_corrected_or_ionized_calcium_max",
+        "attrs_to_compute": (
+            "albumin_corrected_serum_calcium_level",
+            "ionized_calcium_level",
+        ),
+        "sane_range_by_type": {
+            "corrected": (6, 20),
+            "ionized": (0.5, 20),
+        },
+    },
     "creatinine_clearance_rate": {
         "type": "min_max_value",
         "searchable": True,

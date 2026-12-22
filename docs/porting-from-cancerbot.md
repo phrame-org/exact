@@ -259,6 +259,9 @@ deployed, or every trial query fails with `UndefinedColumn`, whatever feature fl
 - `omop_languages_skills_required` (EXACT migration 0023): apply **CB migration 0421** to the
   trials DB EXACT reads first. As of 2026-09-29 that migration is on CB's `promop` branch, not
   yet on CB `dev`/`main`.
+- Ionized / albumin-corrected / combined OR calcium trial columns (EXACT migration 0031,
+  cancerbot#6282): apply **CB migration 0486** to the trials DB EXACT reads first. It is on
+  CB's `promop` branch (merged as CB #6286) and adds the six nullable trial columns.
 - Then load and backfill (`load_language_omop_concept_ids`,
   `backfill_omop_languages_skills_column`). In split-DB mode both write the `trials` models,
   which route to the CB trials DB, so **CB runs them there** (CB has the same commands). EXACT

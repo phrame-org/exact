@@ -141,7 +141,7 @@ class TestTnmStaging:
                    nodes_stage='American Joint Committee on Cancer pN2a (qualifier value)')
         once = _normalize_promop_row(dict(row))
         twice = _normalize_promop_row(dict(once))
-        assert once == twice == {'tumor_stage': 't4a', 'nodes_stage': 'n2a'}
+        assert once == twice == {'tumor_stage': 't4a', 'nodes_stage': 'n2a', '_promop_backed': True}
 
     def test_an_unrecognised_stage_value_is_unknown(self):
         # Not a T code, and not the overall stage field: reading it as an answer
@@ -679,7 +679,7 @@ class TestRaceEthnicityContract:
     def test_a_row_without_either_source_keeps_its_keys(self):
         row = {'white_blood_cell_count': 7_500_000_000,
                'white_blood_cell_count_units': 'CELLS/L'}
-        assert _normalize_promop_row(dict(row)) == row
+        assert _normalize_promop_row(dict(row)) == {**row, '_promop_backed': True}
 
     def test_an_unmapped_race_does_not_fall_back(self):
         result = _normalize_promop_row(

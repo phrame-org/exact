@@ -120,6 +120,25 @@ def _prefer_direct_numeric(record, field, otherwise):
     return _normalize_numeric_reading(otherwise)
 
 
+def _calcium_pair_value(record, pair_field, canonical_field):
+    """The direct calcium pair value, else PROMOP's canonical mg/dL read-model."""
+    direct = _normalize_numeric_reading(getattr(record, pair_field, None))
+    if direct is not None and direct > 0:
+        return direct
+    canonical = _normalize_numeric_reading(getattr(record, canonical_field, None))
+    return canonical if canonical is not None and canonical > 0 else None
+
+
+def _calcium_pair_units(record, pair_field, canonical_field):
+    """The unit paired with `_calcium_pair_value`."""
+    direct = _normalize_numeric_reading(getattr(record, pair_field, None))
+    if direct is not None and direct > 0:
+        return getattr(record, f'{pair_field}_units', None) or 'mg/dL'
+    if getattr(record, canonical_field, None) is not None:
+        return 'mg/dL'
+    return 'mg/dL'
+
+
 def _canonical_first_lab(record, source, field):
     """Prefer a populated canonical column over its unreliable mirror (#557)."""
     canonical = getattr(record, source, None)
@@ -892,6 +911,20 @@ _FIELD_MAPS = {
     'serum_calcium_level_units':
         lambda r: r.serum_calcium_level_units
         if _usable_direct(r, 'serum_calcium_level') is not None else 'mg/dL',
+    'ionized_calcium_level':
+        lambda r: _calcium_pair_value(
+            r, 'ionized_calcium_level', 'ionized_calcium_mg_dl'),
+    'ionized_calcium_level_units':
+        lambda r: _calcium_pair_units(
+            r, 'ionized_calcium_level', 'ionized_calcium_mg_dl'),
+    'albumin_corrected_serum_calcium_level':
+        lambda r: _calcium_pair_value(
+            r, 'albumin_corrected_serum_calcium_level',
+            'albumin_corrected_serum_calcium_mg_dl'),
+    'albumin_corrected_serum_calcium_level_units':
+        lambda r: _calcium_pair_units(
+            r, 'albumin_corrected_serum_calcium_level',
+            'albumin_corrected_serum_calcium_mg_dl'),
     # serum_creatinine / total-bilirubin — same Group-R pattern (rename, no scale; SimpleCToSiConvertor
     # cf 88.42/17.1 is identity when from==to, so the paired 'mg/dL' unit keeps the canonical fallback
     # un-rescaled). This enables the ABSOLUTE-threshold match (trial *_abs_min/max, read via the mapping
@@ -1108,6 +1141,11 @@ class PatientRecordSurface:
     @property
     def geo_point(self):
         return object.__getattribute__(self, '_geo_point')
+
+    @property
+    def albumin_corrected_or_ionized_calcium(self):
+        from exact_matching.patient_info.calcium import combined_calcium_values
+        return combined_calcium_values(self)
 
     @property
     def no_pre_existing_conditions(self):

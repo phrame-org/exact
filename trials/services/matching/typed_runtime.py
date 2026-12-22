@@ -86,11 +86,32 @@ def evaluate(evaluation, trials):
         raise TypedMatchingUnavailable({'code': str(error)}) from error
 
 
+def _combined_missing_rows(trial, patient_info, name):
+    from exact_matching.user_to_trial_attrs_mapper import UserToTrialAttrsMapper
+    return UserToTrialAttrsMapper().potential_attrs_for_trial(
+        trial, {name: 1}, patient_info=patient_info)
+
+
 def attribute_counts(trials, evaluation):
-    return dict(Counter(attr for row in trials for attr in evaluation.result_for(row.pk).missing_attributes))
+    counts = Counter()
+    patient_info = getattr(evaluation, 'patient_info', None)
+    for trial in trials:
+        result = evaluation.result_for(trial.pk)
+        for attr in result.missing_attributes:
+            meta = USER_TO_TRIAL_ATTRS_MAPPING.get(attr, {})
+            if meta.get('type') == 'or_min_max_value':
+                sources = {
+                    AttributeNames.get_by_camel_case(row['userAttributeName'])
+                    for row in _combined_missing_rows(trial, patient_info, attr)
+                }
+                for source in sources:
+                    counts[f'{attr}:{source}'] += 1
+            else:
+                counts[attr] += 1
+    return dict(counts)
 
 
-def missing_attributes(result, counts, patient_info=None):
+def missing_attributes(result, counts, patient_info=None, trial=None):
     """Same host keys, only answerable unknowns. No system row becomes a question.
 
     cb#5986: an explicit qualitative answer (No) is complete even though its
@@ -104,13 +125,31 @@ def missing_attributes(result, counts, patient_info=None):
         # the same rule here.
         from exact_matching.user_to_trial_attrs_mapper import answered_false_is_not_missing
         names = answered_false_is_not_missing(names, patient_info)
-    return [{'trialAttributeName': AttributeNames.get_by_snake_case(
-                 (USER_TO_TRIAL_ATTRS_MAPPING[name]['attr'][0]
-                  if isinstance(USER_TO_TRIAL_ATTRS_MAPPING[name]['attr'], list)
-                  else USER_TO_TRIAL_ATTRS_MAPPING[name]['attr'])),
-             'userAttributeName': AttributeNames.get_by_snake_case(name),
-             'userAttributeTitle': AttributeNames.humanize(AttributeNames.get_by_snake_case(name)),
-             'count': counts.get(name, 0)} for name in names]
+    rows = []
+    for name in names:
+        meta = USER_TO_TRIAL_ATTRS_MAPPING[name]
+        if meta.get('type') == 'or_min_max_value':
+            if trial is None:
+                # Without the trial bounds there is no answerable source or
+                # bound alias to name; do not invent one.
+                continue
+            for row in _combined_missing_rows(trial, patient_info, name):
+                source = AttributeNames.get_by_camel_case(row['userAttributeName'])
+                row = dict(row)
+                row['count'] = counts.get(
+                    f'{name}:{source}', counts.get(name, 0))
+                rows.append(row)
+            continue
+        attr = meta['attr']
+        rows.append({
+            'trialAttributeName': AttributeNames.get_by_snake_case(
+                attr[0] if isinstance(attr, list) else attr),
+            'userAttributeName': AttributeNames.get_by_snake_case(name),
+            'userAttributeTitle': AttributeNames.humanize(
+                AttributeNames.get_by_snake_case(name)),
+            'count': counts.get(name, 0),
+        })
+    return rows
 
 
 def details(evaluation, trial, template=None):
@@ -127,6 +166,13 @@ def details(evaluation, trial, template=None):
     for item in result.attributes:
         meta = USER_TO_TRIAL_ATTRS_MAPPING[item.attribute]
         sources = SUBFORM_ATTRS_MAPPING.get(item.attribute)
+        if sources is None and meta.get('type') == 'or_min_max_value':
+            sources = next(
+                (SUBFORM_ATTRS_MAPPING[meta[name]]
+                 for name in ('attr_min', 'attr_max')
+                 if meta.get(name) in SUBFORM_ATTRS_MAPPING),
+                None,
+            )
         if sources is None:
             sources = next((SUBFORM_ATTRS_MAPPING[name] for name in item.fields
                             if name in SUBFORM_ATTRS_MAPPING), meta.get('attrs_to_compute', ()))
@@ -139,10 +185,15 @@ def details(evaluation, trial, template=None):
             names = meta['attr'] if isinstance(meta['attr'], list) else [meta['attr']]
             # Present the existing scalar bounds without reading/recomputing a
             # migrated patient value or invoking a second matcher.
-            if meta['type'] in ('min_value', 'max_value', 'min_max_value'):
-                names = [meta.get('attr_' + bound, str(meta['attr']) + '_' + bound)
-                         for bound in ('min', 'max') if meta['type'] == 'min_max_value'
-                         or meta['type'].startswith(bound)]
+            if meta['type'] in ('min_value', 'max_value', 'min_max_value',
+                                'or_min_max_value'):
+                if meta['type'] == 'or_min_max_value':
+                    names = [meta['attr_min'], meta['attr_max']]
+                else:
+                    names = [meta.get('attr_' + bound, str(meta['attr']) + '_' + bound)
+                             for bound in ('min', 'max')
+                             if meta['type'] == 'min_max_value'
+                             or meta['type'].startswith(bound)]
             requirement = {name: getattr(trial, name, None) for name in names}
         # cb#5986: the qualitative adequacy answers are direct scalars on the
         # patient snapshot, not native operands needing reverse translation.
@@ -152,10 +203,20 @@ def details(evaluation, trial, template=None):
         # `boolean` with no options — a consumer drawing a control from `utype`
         # would otherwise show a Yes/No switch for an Unknown answer.
         qualitative = item.attribute in TRI_BOOLEAN_PATIENT_ATTRS
+        ureadonly = bool(meta.get('is_computed_value') or sources)
+        if item.attribute in (
+                'ionized_calcium_level',
+                'albumin_corrected_serum_calcium_level'):
+            from exact_matching.patient_info.patient_info_attributes import PatientInfoAttributes
+            from exact_matching.trial_details.configs import calcium_reported_value
+            if (calcium_reported_value(evaluation.patient_info, item.attribute) is None
+                    and PatientInfoAttributes(
+                        evaluation.patient_info).get_value(item.attribute) is not None):
+                ureadonly = True
         rows.append({'name': AttributeNames.get_by_snake_case(item.attribute),
                      'ufield': AttributeNames.get_by_snake_case(item.attribute),
                      'label': AttributeNames.humanize(AttributeNames.get_by_snake_case(item.attribute)),
-                     'type': 'json', 'ureadonly': bool(meta.get('is_computed_value') or sources),
+                     'type': 'json', 'ureadonly': ureadonly,
                      'uvalue': getattr(evaluation.patient_info, item.attribute, None)
                      if qualitative else None,
                      'utype': 'tri_boolean' if qualitative else 'json',
