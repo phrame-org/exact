@@ -358,16 +358,19 @@ Blastoid: Cells resembling lymphoblasts with dispersed chromatin; more aggressiv
 Pleomorphic: Large irregular cells with abundant cytoplasm; associated with poor prognosis.
 Variant morphology correlates with disease aggressiveness and may influence treatment choice.`,
   "noActiveInfectionStatus": `Yes if there are other active infections. Otherwise No.`,
-  "noConcomitantMedicationStatus": `Are you taking any concomitant medications?`,
+  "noConcomitantMedicationStatus": `Are you taking any concomitant medications?
+Select "YES" if you are NOT.`,
   "noGeographicExposureRisk": `Have you had any geograhic risk exposure to infection or toxins?`,
   "noHepatitisBStatus": `Do you have Hepatitis B?`,
   "noHepatitisCStatus": `Do you have Hepatitis C?`,
   "noHivStatus": `Are HIV positive?`,
-  "noMentalHealthDisorderStatus": `Do you have any mental health disorders?`,
+  "noMentalHealthDisorderStatus": `Do you have any mental health disorders?
+Select "YES" if you do NOT.`,
   "noOtherActiveMalignancies": `Yes if there are other active malignancies. Otherwise No.`,
   "noPregnancyOrLactationStatus": `Are you pregnant or lactating?`,
   "noSubstanceUseStatus": `Are you using any non-prescription drugs?`,
-  "noTobaccoUseStatus": `Are you using tobacco?`,
+  "noTobaccoUseStatus": `Do you currently use tobacco products?
+Select "YES" if you do NOT.`,
   "nodesStage": `Shows if cancer has spread to nearby lymph nodes, and how many are affected:
 NX : means it is not possible to assess the lymph nodes, for example, if they were previously removed.
 N0 : No regional lymph node involvement.
