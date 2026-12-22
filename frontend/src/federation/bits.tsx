@@ -270,6 +270,26 @@ const MARGIN = 8;
 /** Whether a clipping/scrolling ancestor has scrolled the trigger out of its
  *  visible box. `place` still follows the viewport; this catches the inner
  *  scroll container (e.g. the subform dialog) that clips it first. */
+/** A fixed box is anchored to the viewport unless an ancestor creates a
+ *  containing block for it (`transform`, `filter`, `perspective`, `contain`,
+ *  etc.). In that case outer overflow containers can still clip it. */
+function hasFixedContainingBlockAncestor(node: HTMLElement): boolean {
+  for (let parent = node.parentElement; parent && parent !== document.documentElement; parent = parent.parentElement) {
+    const style = getComputedStyle(parent);
+    if (
+      style.transform !== "none" ||
+      style.perspective !== "none" ||
+      style.filter !== "none" ||
+      style.backdropFilter !== "none" ||
+      /paint|layout|strict|content/.test(style.contain || "") ||
+      /transform|perspective|filter/.test(style.willChange || "")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function clippedByAncestor(trigger: DOMRect, start: HTMLElement): boolean {
   for (
     let node = start.parentElement;
@@ -284,9 +304,10 @@ function clippedByAncestor(trigger: DOMRect, start: HTMLElement): boolean {
       if (clipY && (trigger.bottom <= rect.top || trigger.top >= rect.bottom)) return true;
       if (clipX && (trigger.right <= rect.left || trigger.left >= rect.right)) return true;
     }
-    // A fixed-position box (the subform dialog's scrim/panel) is laid out
-    // against the viewport, so an outer host's overflow does not clip it.
-    if (style.position === "fixed") break;
+    // A viewport-anchored fixed box (the subform dialog's scrim/panel) is not
+    // clipped by an outer host's overflow; a transformed/filtered host anchors
+    // the fixed box to itself, so keep checking its containers.
+    if (style.position === "fixed" && !hasFixedContainingBlockAncestor(node)) break;
   }
   return false;
 }

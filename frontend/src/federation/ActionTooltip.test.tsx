@@ -115,3 +115,31 @@ describe("ActionTooltip fixed dialog boundaries", () => {
     expect(tip.style.visibility).toBe("");
   });
 });
+
+
+describe("ActionTooltip fixed dialog anchored to a transformed host", () => {
+  it("still hides when the transformed host clips the fixed dialog", async () => {
+    render(
+      <div data-testid="host" style={{ overflowY: "auto", height: 100, transform: "translateZ(0)" }}>
+        <div style={{ position: "fixed" }}>
+          <ActionTooltip text="Outcome help">
+            {(id) => <button aria-describedby={id}>More information</button>}
+          </ActionTooltip>
+        </div>
+      </div>,
+    );
+    const button = screen.getByRole("button", { name: "More information" });
+    const host = screen.getByTestId("host");
+    const wrap = button.closest(".exact-action-tip") as HTMLElement;
+    const tip = document.getElementById(button.getAttribute("aria-describedby")!)!;
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1024);
+    vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(768);
+
+    await userEvent.keyboard("{Shift}");
+    act(() => button.focus());
+    vi.spyOn(host, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
+    vi.spyOn(wrap, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 200, 20, 20));
+    act(() => window.dispatchEvent(new Event("scroll")));
+    expect(tip.style.visibility).toBe("hidden");
+  });
+});
