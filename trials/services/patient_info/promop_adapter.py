@@ -1140,10 +1140,12 @@ def normalize_promop_row(row: dict) -> dict:
             if _renal_source not in present:
                 row[_renal_source] = None
 
-    # Every row this normalizer handles is PROMOP-backed. Carry that through
-    # the federated inline transport so profile completeness and calcium
-    # derivation keep PROMOP semantics even when no calcium key is present.
-    row.setdefault('_promop_backed', True)
+    # Every non-empty row this normalizer handles is PROMOP-backed. Carry that
+    # through the federated inline transport so profile completeness and
+    # calcium derivation keep PROMOP semantics even when no calcium key is
+    # present. An empty payload stays empty (view contract).
+    if row:
+        row.setdefault('_promop_backed', True)
     _null_malformed_underscore_numbers(row)
     return row
 
