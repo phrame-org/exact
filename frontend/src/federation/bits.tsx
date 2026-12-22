@@ -389,6 +389,12 @@ export function ActionTooltip({
     place();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        // Consume Escape in the capture phase: an open tooltip dismisses on
+        // the first Escape and a surrounding dialog stays open. Capture also
+        // lets every open tooltip's listener run (unlike stopImmediate) so
+        // hover-opened boxes elsewhere on the page dismiss in the same press.
+        e.preventDefault();
+        e.stopPropagation();
         setDismissed(true);
         return;
       }
@@ -406,11 +412,11 @@ export function ActionTooltip({
         box.scrollTop += step(box);
       }
     };
-    document.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
     window.addEventListener("scroll", place, true);
     window.addEventListener("resize", place);
     return () => {
-      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey, true);
       window.removeEventListener("scroll", place, true);
       window.removeEventListener("resize", place);
     };
@@ -425,17 +431,6 @@ export function ActionTooltip({
       role={wrapRole}
       onMouseEnter={enter}
       onMouseLeave={leaveSoon}
-      onKeyDown={(e) => {
-        // An open tooltip consumes Escape before a surrounding dialog can
-        // close on the same key (the same rule FieldEdit uses for its own
-        // Escape). Otherwise one keystroke both dismisses the help and
-        // discards an unsaved edit elsewhere in the dialog.
-        if (e.key === "Escape" && open) {
-          e.preventDefault();
-          e.stopPropagation();
-          setDismissed(true);
-        }
-      }}
       // Clicking a control the keyboard had focused leaves focus where it is
       // and fires no focus event, so the keyboard latch has to be dropped
       // here or the box hangs over the page once the pointer leaves.
