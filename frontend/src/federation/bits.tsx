@@ -279,10 +279,14 @@ function clippedByAncestor(trigger: DOMRect, start: HTMLElement): boolean {
     const style = getComputedStyle(node);
     const clipX = style.overflowX !== "visible";
     const clipY = style.overflowY !== "visible";
-    if (!clipX && !clipY) continue;
-    const rect = node.getBoundingClientRect();
-    if (clipY && (trigger.bottom <= rect.top || trigger.top >= rect.bottom)) return true;
-    if (clipX && (trigger.right <= rect.left || trigger.left >= rect.right)) return true;
+    if (clipX || clipY) {
+      const rect = node.getBoundingClientRect();
+      if (clipY && (trigger.bottom <= rect.top || trigger.top >= rect.bottom)) return true;
+      if (clipX && (trigger.right <= rect.left || trigger.left >= rect.right)) return true;
+    }
+    // A fixed-position box (the subform dialog's scrim/panel) is laid out
+    // against the viewport, so an outer host's overflow does not clip it.
+    if (style.position === "fixed") break;
   }
   return false;
 }
@@ -433,7 +437,9 @@ export function ActionTooltip({
     };
     const onKey = (e: KeyboardEvent) => {
       // Scroll an overflowing box from its focused button. Not from a
-      // select, whose arrow keys change its value.
+      // select, whose arrow keys change its value. A hidden box (trigger
+      // clipped by a scroll container) leaves the keys to the dialog.
+      if (box.style.visibility === "hidden") return;
       const step = BOX_SCROLL_KEYS[e.key];
       const active = document.activeElement;
       if (

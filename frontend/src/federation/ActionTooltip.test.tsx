@@ -39,7 +39,7 @@ describe("ActionTooltip Escape handling", () => {
 describe("ActionTooltip clipping", () => {
   it("hides the box when a scrollable ancestor clips the trigger", async () => {
     render(
-      <div data-testid="clipper" style={{ overflowY: "auto", height: 100 }}>
+      <div data-testid="clipper" style={{ overflowY: "auto", height: 200 }}>
         <ActionTooltip text="Outcome help">
           {(id) => <button aria-describedby={id}>More information</button>}
         </ActionTooltip>
@@ -49,13 +49,17 @@ describe("ActionTooltip clipping", () => {
     const clipper = screen.getByTestId("clipper");
     const wrap = button.closest(".exact-action-tip") as HTMLElement;
     const tip = document.getElementById(button.getAttribute("aria-describedby")!)!;
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1024);
+    vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(768);
 
     await userEvent.keyboard("{Shift}");
     act(() => button.focus());
     expect(tip).toHaveClass("is-open");
 
-    vi.spyOn(clipper, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 100));
-    vi.spyOn(wrap, "getBoundingClientRect").mockReturnValue(new DOMRect(10, -30, 20, 20));
+    // Trigger is inside the viewport (0..768) but scrolled above the 100..300
+    // clipping container: only the ancestor check can hide it.
+    vi.spyOn(clipper, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 200, 200));
+    vi.spyOn(wrap, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 50, 20, 20));
     act(() => window.dispatchEvent(new Event("scroll")));
     expect(tip.style.visibility).toBe("hidden");
   });
@@ -79,6 +83,34 @@ describe("ActionTooltip clipping", () => {
     act(() => button.focus());
     vi.spyOn(clipper, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 100));
     vi.spyOn(wrap, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 20, 20, 20));
+    act(() => window.dispatchEvent(new Event("scroll")));
+    expect(tip.style.visibility).toBe("");
+  });
+});
+
+
+describe("ActionTooltip fixed dialog boundaries", () => {
+  it("does not treat an outer host overflow as clipping a fixed dialog", async () => {
+    render(
+      <div data-testid="host" style={{ overflowY: "auto", height: 100 }}>
+        <div style={{ position: "fixed" }}>
+          <ActionTooltip text="Outcome help">
+            {(id) => <button aria-describedby={id}>More information</button>}
+          </ActionTooltip>
+        </div>
+      </div>,
+    );
+    const button = screen.getByRole("button", { name: "More information" });
+    const host = screen.getByTestId("host");
+    const wrap = button.closest(".exact-action-tip") as HTMLElement;
+    const tip = document.getElementById(button.getAttribute("aria-describedby")!)!;
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1024);
+    vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(768);
+
+    await userEvent.keyboard("{Shift}");
+    act(() => button.focus());
+    vi.spyOn(host, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
+    vi.spyOn(wrap, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 200, 20, 20));
     act(() => window.dispatchEvent(new Event("scroll")));
     expect(tip.style.visibility).toBe("");
   });
