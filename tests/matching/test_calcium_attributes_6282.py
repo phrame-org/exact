@@ -1090,3 +1090,84 @@ def test_legacy_micromoles_serum_unit_keeps_display_label():
     )
     details = patient_info_attr_units_for('serum_calcium_level', patient)
     assert details['uvalue'] == 'MMOL/L'
+
+
+def test_high_precision_float_bound_is_unknown_on_both_paths():
+    patient = PatientInfo(
+        disease=DISEASE,
+        ionized_calcium_level=6.2,
+        ionized_calcium_level_units='MG/DL',
+    )
+    trial_fields = {
+        'albumin_corrected_or_ionized_calcium_max': {
+            'ionized': 6.123456789012345,
+        },
+    }
+    status, _ = _status(patient, COMBINED, **trial_fields)
+    assert status == 'unknown'
+    kept, _ = _search(patient, **trial_fields)
+    assert kept is True
+    with pytest.raises(ValueError):
+        normalize_combined_bounds({'ionized': 6.123456789012345})
+
+
+def test_typed_missing_attributes_expands_combined_and_counts_per_source():
+    from types import SimpleNamespace
+    from exact_matching.request_evaluation import TrialResult
+    from trials.services.matching.typed_runtime import (
+        attribute_counts, missing_attributes,
+    )
+
+    patient = PatientInfo(disease=DISEASE)
+    corrected_trial = TrialFactory(
+        disease=DISEASE,
+        albumin_corrected_or_ionized_calcium_max={'corrected': 13.5},
+    )
+    ionized_trial = TrialFactory(
+        disease=DISEASE,
+        albumin_corrected_or_ionized_calcium_max={'ionized': 6.5},
+    )
+    result = TrialResult(1, '', 'potential', 0, (), (), (COMBINED,))
+    rows = missing_attributes(result, {COMBINED: 9}, patient, trial=corrected_trial)
+    assert {row['userAttributeName'] for row in rows} == {
+        'albuminCorrectedSerumCalciumLevel',
+    }
+    assert rows[0]['trialAttributeName'] == 'albuminCorrectedOrIonizedCalciumMax'
+    assert rows[0]['count'] == 9
+    assert missing_attributes(result, {COMBINED: 9}, patient) == []
+
+    results = {
+        corrected_trial.pk: result,
+        ionized_trial.pk: result,
+    }
+    evaluation = SimpleNamespace(
+        patient_info=patient,
+        result_for=lambda pk: results[pk],
+    )
+    counts = attribute_counts([corrected_trial, ionized_trial], evaluation)
+    assert counts[f'{COMBINED}:albumin_corrected_serum_calcium_level'] == 1
+    assert counts[f'{COMBINED}:ionized_calcium_level'] == 1
+
+
+def test_row_preserves_unsupported_calcium_unit_and_value():
+    patient = PatientInfo(
+        disease=DISEASE,
+        ionized_calcium_level=10,
+        ionized_calcium_level_units='MG/L',
+    )
+    trial = TrialFactory(disease=DISEASE, ionized_calcium_max=6.5)
+    row = TrialAttributes(trial, patient_info=patient).details()['ionizedCalciumMax']
+    assert row['uvalue'] == 10
+    assert row['uunits'] == 'MG/L'
+
+
+def test_hand_built_malformed_canonical_only_marker_does_not_crash():
+    from exact_matching.trial_details.configs import calcium_reported_value
+
+    patient = PatientInfo(
+        disease=DISEASE,
+        ionized_calcium_level=5,
+        ionized_calcium_level_units='MG/DL',
+    )
+    patient._calcium_canonical_only = 1
+    assert calcium_reported_value(patient, IONIZED) == 5

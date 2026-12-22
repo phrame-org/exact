@@ -55,15 +55,16 @@ BOUND_KEY_ALIASES = {
 def _decimal(value, *, bound=False):
     if value is None or isinstance(value, bool):
         return None
-    if isinstance(value, str):
-        if bound:
-            if not value or not _NUMERIC_RE.fullmatch(value):
-                return None
-        else:
-            text = value.strip()
-            if not text or not _NUMERIC_RE.fullmatch(text):
-                return None
-            value = text
+    if bound:
+        text = value if isinstance(value, str) else str(value)
+        if not text or not _NUMERIC_RE.fullmatch(text):
+            return None
+        value = text
+    elif isinstance(value, str):
+        text = value.strip()
+        if not text or not _NUMERIC_RE.fullmatch(text):
+            return None
+        value = text
     try:
         number = Decimal(str(value))
     except (InvalidOperation, TypeError, ValueError):

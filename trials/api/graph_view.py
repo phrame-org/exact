@@ -248,7 +248,7 @@ class TrialsGraphViewSet(TrialsViewSet):
                 result = evaluation.result_for(trial.pk)
                 node.update(result.summary())
                 node['attributesToFillIn'] = missing_attributes(
-                    result, counts, patient_info, trial=trial)
+                    result, counts, evaluation.patient_info, trial=trial)
                 node['match'] = _bucket_by_matching_type(
                     details(evaluation, trial)['details'], patient_info=patient_info,
                 )

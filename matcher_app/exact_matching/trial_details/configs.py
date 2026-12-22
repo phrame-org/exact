@@ -322,9 +322,10 @@ def calcium_reported_value(patient_info, field):
     record = getattr(patient_info, '_record', None)
     if record is not None:
         raw = getattr(record, field, None)
-    elif field in (getattr(patient_info, '_calcium_canonical_only', None) or ()):
-        return None
     else:
+        canonical_only = getattr(patient_info, '_calcium_canonical_only', None)
+        if isinstance(canonical_only, (list, tuple, set, frozenset)) and field in canonical_only:
+            return None
         raw = getattr(patient_info, field, None)
     number = calcium_decimal(raw)
     if number is None or number <= 0:

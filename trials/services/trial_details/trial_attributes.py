@@ -516,6 +516,22 @@ class TrialAttributes:
                             user_value = getattr(
                                 self._patient_info, ufield, user_value)
                             stored_value_used = True
+                    elif (uunits_label is None
+                          and ufield in (
+                              'ionized_calcium_level',
+                              'albumin_corrected_serum_calcium_level')
+                          and units_details['uvalue']):
+                        reported = calcium_reported_value(self._patient_info, ufield)
+                        if reported is not None:
+                            units_data = {
+                                'units': unit_label(
+                                    units_details['options'], units_details['default']),
+                                'uunits': units_details['uvalue'],
+                                'uunitsOptions': ValueOptions.to_value_and_label(
+                                    units_details['options']),
+                            }
+                            user_value = reported
+                            stored_value_used = True
 
                 field = self.get_field(
                     attr, attr_value, user_field, user_value, subform_details, units_data,
