@@ -145,6 +145,30 @@ describe("computed descriptor entries with no inputs", () => {
     expect(within(row).queryByText("—")).toBeNull();
   });
 
+  it("keeps a whitespace code recorded when its option resolves to a label", async () => {
+    const api = fakeApi();
+    api.setDetail(
+      detailWith([
+        derivedRow({
+          uvalue: [" "],
+          utype: "multiselect",
+          uoptions: [{ value: " ", label: "Recorded label" }],
+        }),
+      ]),
+    );
+    renderTrialMatches(api, {
+      state: fakeState({ writable: syntheticWritable() }).adapter,
+    });
+    await openDetail();
+
+    const row = rowFor("Synthetic Derived");
+    expect(within(row).getByText("Recorded label")).toBeInTheDocument();
+    expect(
+      within(row).getByText("Based on your diagnosis record. This is not edited here."),
+    ).toBeInTheDocument();
+    expect(within(row).queryByText("Unknown")).toBeNull();
+  });
+
   it("passes value, patient units and descriptor entry to the host slot without a second query", async () => {
     const api = fakeApi();
     api.setDetail(

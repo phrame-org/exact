@@ -178,20 +178,30 @@ const COMPUTED_NO_INPUTS_UNKNOWN_NOTE = "Not recorded in your diagnosis yet";
 
 /** Whether a patient value is an answer rather than a missing one. Empty
  *  strings and lists with nothing displayable are missing; `false` and `0`
- *  are recorded answers. */
-function hasRecordedValue(value: unknown): boolean {
-  if (value == null) return false;
-  if (typeof value === "string") return value.trim() !== "";
+ *  are recorded answers. A whitespace-only code still counts when the row's
+ *  options resolve it to a non-blank label, matching `formatValue`. */
+function hasRecordedValue(
+  value: unknown,
+  options?: TrialDetailField["options"],
+): boolean {
+  if (value == null || value === "") return false;
+  if (typeof value === "string") {
+    if (value.trim() !== "") return true;
+    const match = options?.find((option) => String(option.value) === value);
+    return Boolean(match && match.label.trim() !== "");
+  }
   if (Array.isArray(value)) {
     return value.some((item) => {
       if (item == null || item === "") return false;
-      if (typeof item === "string") return item.trim() !== "";
+      if (typeof item === "string") return hasRecordedValue(item, options);
       if (typeof item === "object") {
         const therapy = (item as { therapy?: unknown }).therapy;
-        if (typeof therapy === "string") return therapy.trim() !== "";
+        if (typeof therapy === "string") {
+          return hasRecordedValue(therapy, options);
+        }
         if (therapy && typeof therapy === "object") {
           const inner = therapy as { value?: unknown; label?: unknown };
-          return String(inner.value ?? inner.label ?? "").trim() !== "";
+          return hasRecordedValue(inner.value ?? inner.label ?? "", options);
         }
         return false;
       }
@@ -742,7 +752,8 @@ function EligibilityRow({
     Boolean(hostEditor) &&
     fieldEditorOwnsValue?.(fieldEditorProps) === true;
   const computedRecorded = Boolean(
-    computedNoInputs && hasRecordedValue(field.uvalue),
+    computedNoInputs
+    && hasRecordedValue(field.uvalue, field.uoptions ?? field.options),
   );
 
   return (
