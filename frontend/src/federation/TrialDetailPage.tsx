@@ -34,6 +34,7 @@ import { injectStyles } from "./injectStyles";
 import { ACTION_TOOLTIPS, FIELD_TOOLTIPS } from "./tooltips";
 import type { AdvancedStatus, GenomicFinding, GenomicsAdapter } from "./state";
 import type {
+  FieldEditorSlotProps,
   FilterState,
   PatientInfo,
   SubformEntry,
@@ -47,7 +48,12 @@ import { GenomicsFindingsDialog } from "./GenomicsFindingsDialog";
 import { ExplicitAnswerDialog } from "./ExplicitAnswerDialog";
 import { splitJoined } from "./writable";
 import { invertBoolean } from "./writable";
-import { resolveEditor, toEditability } from "./editorResolver";
+import {
+  computedNoInputsOf,
+  descriptorEntryOf,
+  resolveEditor,
+  toEditability,
+} from "./editorResolver";
 import type { WritableFields } from "./writable";
 import type { ExplicitAnswerAdapter } from "./state";
 
@@ -162,6 +168,62 @@ function labelOf(value: unknown, options?: TrialDetailField["options"]): string 
  *  row keeps the dash, which is why this is decided by the type the server
  *  sends and not by the field name. */
 const TRI_STATE_TYPE = "tri_boolean";
+
+/** Source-neutral fallback copy for a computed descriptor row with no
+ *  editable inputs. The descriptor's `patient_copy` supplies more specific
+ *  wording when present (e.g. a diagnosis-derived entry); the integrator
+ *  `reason` is never printed. */
+const COMPUTED_NO_INPUTS_KNOWN_NOTE =
+  "Based on your health record. This is not edited here.";
+const COMPUTED_NO_INPUTS_UNKNOWN_NOTE =
+  "Not recorded in your health record yet";
+
+function patientCopyNote(
+  copy: { known?: unknown; unknown?: unknown } | null | undefined,
+  recorded: boolean,
+): string | undefined {
+  const value = copy && typeof copy === "object"
+    ? recorded ? copy.known : copy.unknown
+    : undefined;
+  return typeof value === "string" && value.trim() !== ""
+    ? value.trim()
+    : undefined;
+}
+
+/** Whether a patient value is an answer rather than a missing one. Empty
+ *  strings and lists with nothing displayable are missing; `false` and `0`
+ *  are recorded answers. A whitespace-only code still counts when the row's
+ *  options resolve it to a non-blank label, matching `formatValue`. */
+function hasRecordedValue(
+  value: unknown,
+  options?: TrialDetailField["options"],
+): boolean {
+  if (value == null || value === "") return false;
+  if (typeof value === "string") {
+    if (value.trim() !== "") return true;
+    const match = options?.find((option) => String(option.value) === value);
+    return Boolean(match && match.label.trim() !== "");
+  }
+  if (Array.isArray(value)) {
+    return value.some((item) => {
+      if (item == null || item === "") return false;
+      if (typeof item === "string") return hasRecordedValue(item, options);
+      if (typeof item === "object") {
+        const therapy = (item as { therapy?: unknown }).therapy;
+        if (typeof therapy === "string") {
+          return hasRecordedValue(therapy, options);
+        }
+        if (therapy && typeof therapy === "object") {
+          const inner = therapy as { value?: unknown; label?: unknown };
+          return hasRecordedValue(inner.value ?? inner.label ?? "", options);
+        }
+        return false;
+      }
+      return true;
+    });
+  }
+  return true;
+}
 
 export function formatValue(
   value: unknown,
@@ -531,6 +593,12 @@ function EligibilityRow({
       negativeSource: field.negative_source,
     })
     : null;
+  // Computed rows with no inputs are usually `ureadonly`; the resolver still
+  // identifies them so the page can show the value and note without a dead
+  // edit control, and without depending on `decision` being a refusal reason.
+  const computedNoInputs = editing
+    ? computedNoInputsOf(field.upatientField, editing.fields)
+    : null;
   const subformOpen = openSubform === field.name;
   const computedEditor = decision?.state === "handled"
     && decision.editor.kind === "computed-subform"
@@ -602,12 +670,28 @@ function EligibilityRow({
   // empty node must not take EXACT's scalar, negated or explicit-answer
   // control away from that row — a host that covers therapy lines only would
   // otherwise leave every other row with no editor at all.
+  const patientUnits = field.uunits ?? field.units;
+  const slotUnits =
+    typeof patientUnits === "string" && patientUnits !== ""
+      ? patientUnits
+      : undefined;
+  const slotEntry = computedNoInputs?.entry
+    ?? (field.upatientField && editing?.fields
+      ? descriptorEntryOf(field.upatientField, editing.fields)?.entry
+      : undefined);
+  // Backward-compatible slot payload: old hosts read only field/label/trialId,
+  // while a host that renders read-only rows can use value/units/entry without
+  // issuing its own trial-detail query.
+  const fieldEditorProps: FieldEditorSlotProps = {
+    field: field.ufield ?? field.name,
+    label: field.label,
+    trialId,
+    value: field.uvalue,
+    units: slotUnits,
+    entry: slotEntry,
+  };
   const hostEditor = renderFieldEditor
-    ? renderFieldEditor({
-        field: field.ufield ?? field.name,
-        label: field.label,
-        trialId,
-      })
+    ? renderFieldEditor(fieldEditorProps)
     : null;
   const explicitAvailable = Boolean(
     explicitEditor
@@ -680,11 +764,17 @@ function EligibilityRow({
   // value, and a therapy pencil that does not.
   const hostOwnsValue =
     Boolean(hostEditor) &&
-    fieldEditorOwnsValue?.({
-      field: field.ufield ?? field.name,
-      label: field.label,
-      trialId,
-    }) === true;
+    fieldEditorOwnsValue?.(fieldEditorProps) === true;
+  const computedRecorded = Boolean(
+    computedNoInputs
+    && hasRecordedValue(field.uvalue, field.uoptions ?? field.options),
+  );
+  const computedNote = computedNoInputs
+    ? patientCopyNote(computedNoInputs.entry.patient_copy, computedRecorded)
+      ?? (computedRecorded
+        ? COMPUTED_NO_INPUTS_KNOWN_NOTE
+        : COMPUTED_NO_INPUTS_UNKNOWN_NOTE)
+    : undefined;
 
   return (
     <div className="exact-elig__row">
@@ -729,7 +819,19 @@ function EligibilityRow({
             beside it: this column can be a few characters wide, and showing
             the old value next to the box that is replacing it is a question
             nobody should have to answer. */}
-        {editorOpen || hostOwnsValue ? null : (
+        {editorOpen || hostOwnsValue ? null : computedNoInputs ? (
+          <>
+            <span className="exact-elig__val">
+              {renderMd(computedRecorded ? yours : "Unknown")}
+            </span>
+            {computedRecorded && slotUnits ? (
+              <span className="exact-elig__units">{slotUnits}</span>
+            ) : null}
+            <span className="exact-elig__note" role="note">
+              {computedNote}
+            </span>
+          </>
+        ) : (
           <>
             <span className="exact-elig__val">{renderMd(yours)}</span>
             {field.uunits ?? field.units ? (

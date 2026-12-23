@@ -18,6 +18,7 @@ import type {
   TrialPreferenceStore,
   TrialStateAdapter,
 } from "./state";
+import type { WritableFieldEntry } from "./writable";
 
 /** Sparse, schema-tolerant patient payload — mirrors EXACT's stateless
  *  `PatientInfo` Python class. Keys are camelCase as sent over the wire.
@@ -454,6 +455,28 @@ export interface FilterState {
   distancePenaltyWeight?: number;
 }
 
+/** Props handed to the host's per-row field editor slot (`renderFieldEditor`
+ *  and `fieldEditorOwnsValue`).
+ *
+ *  `value`, `units` and `entry` were added backward-compatibly: older hosts
+ *  that only read `field`/`label`/`trialId` keep working unchanged. They let a
+ *  host render a read-only presentation (notably a `kind: computed` entry with
+ *  empty `inputs`) without issuing a second trial-detail query itself. */
+export interface FieldEditorSlotProps {
+  /** The row's own attribute name (`ufield`, falling back to `name`). */
+  field: string;
+  /** The row's label. */
+  label: string;
+  /** The trial whose row is being rendered. */
+  trialId?: string | number;
+  /** The patient's value for this row (`uvalue`), when the page has one. */
+  value?: unknown;
+  /** The patient-side units (`uunits`, falling back to `units`), when present. */
+  units?: string;
+  /** The PROMOP descriptor entry governing this row, once it has loaded. */
+  entry?: WritableFieldEntry;
+}
+
 /** Public props for the federated `./TrialMatches` export. Host-agnostic:
  *  the host wires its own axios instance (with `Authorization: Token …`)
  *  and either a person_id (CTOMOP federation path) or an inline payload
@@ -796,12 +819,13 @@ export interface TrialMatchesProps {
    *  For a host-owned row, EXACT initiates no scalar/negated write — the host
    *  owns saving and refresh there. A host that keeps a writer but wants
    *  EXACT's controls should omit this prop instead of returning null
-   *  everywhere. */
-  renderFieldEditor?: (props: {
-    field: string;
-    label: string;
-    trialId?: string | number;
-  }) => ReactNode;
+   *  everywhere.
+   *
+   *  The callback also receives `value`, `units` and the row's descriptor
+   *  `entry` (see `FieldEditorSlotProps`). Those additions are backward
+   *  compatible; a host can use them to draw a read-only computed row without
+   *  fetching the trial detail again. */
+  renderFieldEditor?: (props: FieldEditorSlotProps) => ReactNode;
   /** Asked per row: does the node returned by `renderFieldEditor` render the
    *  patient's value and units as well as its control?
    *
@@ -816,11 +840,7 @@ export interface TrialMatchesProps {
    *  editor alone and EXACT draws the value, which is what a host returning a
    *  bare edit button needs. A `null` slot leaves the value with EXACT either
    *  way. */
-  fieldEditorOwnsValue?: (props: {
-    field: string;
-    label: string;
-    trialId?: string | number;
-  }) => boolean;
+  fieldEditorOwnsValue?: (props: FieldEditorSlotProps) => boolean;
   /** Which cascade mode the injected stylesheet uses.
    *
    *  `"layered"` (the default) wraps the sheet in `@layer mf-remote`. That is

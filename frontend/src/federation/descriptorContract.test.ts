@@ -311,6 +311,28 @@ describe("control shape", () => {
     }
   });
 
+  it("classifies a synthetic computed entry with empty inputs before row_readonly", () => {
+    const synthetic = {
+      ...descriptors,
+      synthetic_derived: {
+        kind: "computed",
+        writable: false,
+        inputs: [],
+        reason: "Computed from diagnosis facts; no record column to edit.",
+      },
+    };
+    const decision = resolveEditor("synthetic_derived", synthetic, {
+      surface: "row",
+      row: { upatientField: "synthetic_derived", ureadonly: true },
+    });
+    expect(decision.state).toBe("unsupported");
+    if (decision.state === "unsupported") {
+      expect(decision.diagnostic).toBe("computed_no_inputs");
+      expect(decision.owner).toBe("descriptor");
+      expect(decision.reason).not.toContain("names no editable input");
+    }
+  });
+
   it("writes a source pair through the source field, not the normalised column", () => {
     const source = decide("hemoglobin_level");
     expect(source.state).toBe("handled");
