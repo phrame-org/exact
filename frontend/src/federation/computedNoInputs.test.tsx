@@ -162,6 +162,53 @@ describe("computed descriptor entries with no inputs", () => {
     }
   });
 
+  it("keeps canonical descriptor precedence over a computed display binding", async () => {
+    const directEntry = {
+      kind: "direct",
+      writable: true,
+      target: "patient_record",
+      value_kind: "number",
+    };
+    const computedBindingEntry = {
+      kind: "computed",
+      writable: false,
+      inputs: [],
+      bindings: ["promopAlias"],
+    };
+    const api = fakeApi();
+    api.setDetail(
+      detailWith([
+        derivedRow({
+          label: "Canonical Field",
+          upatientField: "canonical_field",
+          promopField: "promopAlias",
+          ufield: "promopAlias",
+          ureadonly: false,
+          uvalue: 5,
+          utype: "int",
+        }),
+      ]),
+    );
+    const slot = vi.fn(() => null);
+    renderTrialMatches(api, {
+      state: fakeState({
+        writable: {
+          canonical_field: directEntry,
+          computed_binding_target: computedBindingEntry,
+        },
+      }).adapter,
+      renderFieldEditor: slot,
+    });
+    await openDetail();
+
+    const row = rowFor("Canonical Field");
+    expect(within(row).queryByRole("note")).toBeNull();
+    expect(within(row).getByRole("button", { name: "Edit Canonical Field" })).toBeInTheDocument();
+    expect(slot).toHaveBeenCalledWith(
+      expect.objectContaining({ entry: directEntry }),
+    );
+  });
+
   it("presents a known value with patient-side units and the derived note", async () => {
     const api = fakeApi();
     api.setDetail(

@@ -236,17 +236,28 @@ export function descriptorEntryOf(
 
 export type ComputedNoInputsEntry = ResolvedDescriptorEntry;
 
-/** Whether a row resolves to a `kind: computed` descriptor entry with no
- *  editable inputs. Such a row has no editor, but it still has a patient-facing
- *  value and note — recognize it before `ureadonly`/`row_readonly` hides the
- *  descriptor kind. Follows descriptor `alias` and `negated` views so an
- *  inverted row reaches the computed entry it is based on. */
-export function computedNoInputsOf(
-  patientField: string | null | undefined,
+/** Resolve the first available descriptor entry across a row's alternative
+ *  names in priority order, stopping at the first hit so a later display
+ *  fallback cannot override a mapped canonical field. */
+export function descriptorEntryForRow(
+  candidates: Array<string | null | undefined>,
+  fields: WritableFields | undefined,
+): ResolvedDescriptorEntry | null {
+  if (!fields) return null;
+  for (const candidate of candidates) {
+    const resolved = descriptorEntryOf(candidate, fields);
+    if (resolved) return resolved;
+  }
+  return null;
+}
+
+/** Whether an already-resolved descriptor entry is a `kind: computed` entry
+ *  with no editable inputs, following descriptor `alias` and `negated` views. */
+export function computedNoInputsFromEntry(
+  resolved: ResolvedDescriptorEntry,
   fields: WritableFields | undefined,
 ): ComputedNoInputsEntry | null {
-  const resolved = descriptorEntryOf(patientField, fields);
-  if (!resolved || !fields) return null;
+  if (!fields) return null;
   let { field, entry } = resolved;
   const seen = new Set<string>([field]);
   for (;;) {
@@ -272,6 +283,19 @@ export function computedNoInputsOf(
     }
     return null;
   }
+}
+
+/** Whether a row resolves to a `kind: computed` descriptor entry with no
+ *  editable inputs. Such a row has no editor, but it still has a patient-facing
+ *  value and note — recognize it before `ureadonly`/`row_readonly` hides the
+ *  descriptor kind. Follows descriptor `alias` and `negated` views so an
+ *  inverted row reaches the computed entry it is based on. */
+export function computedNoInputsOf(
+  patientField: string | null | undefined,
+  fields: WritableFields | undefined,
+): ComputedNoInputsEntry | null {
+  const resolved = descriptorEntryOf(patientField, fields);
+  return resolved ? computedNoInputsFromEntry(resolved, fields) : null;
 }
 
 function isResourceInput(input: string): boolean {
