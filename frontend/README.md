@@ -132,8 +132,8 @@ weights and nothing else) means the rest stops being remembered.
   The note prefers the descriptor's `patient_copy.known` / `patient_copy.unknown`
   and otherwise uses source-neutral health-record copy (never PROMOP's
   integrator `reason`). A host slot that wants to render it can classify
-  `entry.kind === "computed"` with no `inputs` using the slot payload instead of
-  querying the trial again.
+  `entry.kind === "computed"` with no non-blank `entry.inputs` using the slot
+  payload instead of querying the trial again.
 
 - `onCompareToSoc`, `onAuthorHighRiskMcl`, `onShareTrial` and
   `onOpenMissingAttributes` — host-owned detail actions. EXACT draws each

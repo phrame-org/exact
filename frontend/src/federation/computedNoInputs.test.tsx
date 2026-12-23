@@ -62,7 +62,9 @@ describe("computed descriptor entries with no inputs", () => {
 
     const row = rowFor("Synthetic Derived");
     expect(within(row).getByText("Unknown")).toBeInTheDocument();
-    expect(within(row).getByText("Not recorded in your health record yet")).toBeInTheDocument();
+    expect(within(row).getByRole("note")).toHaveTextContent(
+      "Not recorded in your health record yet",
+    );
     expect(within(row).queryByText("—")).toBeNull();
     expect(within(row).queryByText(/Computed from diagnosis facts/)).toBeNull();
     expect(within(row).queryByRole("button")).toBeNull();
@@ -131,9 +133,9 @@ describe("computed descriptor entries with no inputs", () => {
     expect(within(yours).getByText("5")).toBeInTheDocument();
     expect(within(yours).getByText("µmol/L")).toBeInTheDocument();
     expect(within(yours).queryByText("mg/dL")).toBeNull();
-    expect(
-      within(yours).getByText("Based on your health record. This is not edited here."),
-    ).toBeInTheDocument();
+    expect(within(yours).getByRole("note")).toHaveTextContent(
+      "Based on your health record. This is not edited here.",
+    );
     expect(within(yours).queryByText("Unknown")).toBeNull();
     expect(within(row).queryByRole("button")).toBeNull();
   });

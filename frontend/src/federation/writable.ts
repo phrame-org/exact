@@ -49,6 +49,13 @@ export interface WritableFieldEntry {
   /** The field this one mirrors. Usually an `alias`, but not only: PROMOP
    *  sets it on `refractory_status`, which is `direct` and writable. */
   canonical?: string;
+  /** The inputs a computed or negated entry derives from. On a `computed`
+   *  entry, an empty or missing list (blank strings count as empty) means
+   *  there is no editable source. */
+  inputs?: string[] | null;
+  /** Whether an attestation entry is answered through its own endpoint
+   *  rather than a plain record write. */
+  answerable?: boolean;
   value_kind?: string;
   unit?: string;
   multiple?: boolean;
