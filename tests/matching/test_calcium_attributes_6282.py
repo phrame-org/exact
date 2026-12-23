@@ -315,6 +315,31 @@ def test_combined_threshold_shapes_are_validated():
             normalize_combined_bounds(payload)
 
 
+def test_combined_bounds_normalize_persisted_form_round_trips():
+    normalized = normalize_combined_bounds({'corrected': '135.00000000001e-1'})
+    assert normalized == {'corrected': 13.500000000001}
+    persisted = json.loads(JSONRenderer().render(normalized))
+    assert persisted == {'corrected': 13.500000000001}
+    patient = PatientInfo(
+        disease=DISEASE,
+        albumin_corrected_serum_calcium_level=14,
+        albumin_corrected_serum_calcium_level_units='MG/DL',
+    )
+    trial_fields = {'albumin_corrected_or_ionized_calcium_max': persisted}
+    status, _ = _status(patient, COMBINED, **trial_fields)
+    assert status == 'not_matched'
+    kept, _ = _search(patient, **trial_fields)
+    assert kept is False
+
+
+def test_combined_bounds_normalization_rejects_unpersistable_precision():
+    assert normalize_combined_bounds({'ionized': '0.5e0'}) == {'ionized': 0.5}
+    assert normalize_combined_bounds(
+        {'ionized': '5.000000000000e-1'}) == {'ionized': 0.5}
+    with pytest.raises(ValueError):
+        normalize_combined_bounds({'ionized': '5.123456789012e-1'})
+
+
 def test_format_combined_values_and_bounds():
     assert format_combined_calcium_values(
         {'corrected': Decimal('12.0'), 'ionized': Decimal('5.00')},
