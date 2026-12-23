@@ -498,5 +498,9 @@ def normalize_combined_bounds(value):
         low, high = SANE_RANGE_BY_TYPE[key]
         if not (low <= number <= high):
             raise ValueError(f'Out-of-range value for {key}: {raw!r}.')
-        out[key] = float(number)
+        stored = float(number)
+        persisted = _bound_decimal(stored)
+        if persisted is None or not (low <= persisted <= high):
+            raise ValueError(f'Invalid value for {key}: {raw!r}.')
+        out[key] = stored
     return out or None
