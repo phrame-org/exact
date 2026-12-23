@@ -200,6 +200,11 @@ export interface TrialDetailField {
     | "not_evaluated"
     | string;
   ufield?: string | null;
+  /** PROMOP display/editor field name when it differs from `ufield` (for
+   *  example a negated row whose descriptor entry is the positive field).
+   *  Supplied by the CancerBot compat payload for rows whose canonical
+   *  `upatientField` is not mapped there. */
+  promopField?: string | null;
   /** The canonical patient attribute this row is about, in the spelling the
    *  patient record uses (`hemoglobin_g_dl`), or null when the row is not
    *  about a patient attribute at all.

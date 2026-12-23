@@ -49,8 +49,8 @@ import { ExplicitAnswerDialog } from "./ExplicitAnswerDialog";
 import { splitJoined } from "./writable";
 import { invertBoolean } from "./writable";
 import {
-  computedNoInputsOf,
-  descriptorEntryOf,
+  computedNoInputsFromEntry,
+  descriptorEntryForRow,
   resolveEditor,
   toEditability,
 } from "./editorResolver";
@@ -596,8 +596,15 @@ function EligibilityRow({
   // Computed rows with no inputs are usually `ureadonly`; the resolver still
   // identifies them so the page can show the value and note without a dead
   // edit control, and without depending on `decision` being a refusal reason.
-  const computedNoInputs = editing
-    ? computedNoInputsOf(field.upatientField, editing.fields)
+  // A host compat row can carry no mapped `upatientField` and name its
+  // descriptor entry only through `promopField` (e.g. inverted plasma-cell
+  // leukemia); try those display candidates in order.
+  const rowDescriptorCandidates = [field.upatientField, field.promopField, field.ufield];
+  const rowDescriptor = editing
+    ? descriptorEntryForRow(rowDescriptorCandidates, editing.fields)
+    : null;
+  const computedNoInputs = editing && rowDescriptor
+    ? computedNoInputsFromEntry(rowDescriptor, editing.fields)
     : null;
   const subformOpen = openSubform === field.name;
   const computedEditor = decision?.state === "handled"
@@ -675,10 +682,7 @@ function EligibilityRow({
     typeof patientUnits === "string" && patientUnits !== ""
       ? patientUnits
       : undefined;
-  const slotEntry = computedNoInputs?.entry
-    ?? (field.upatientField && editing?.fields
-      ? descriptorEntryOf(field.upatientField, editing.fields)?.entry
-      : undefined);
+  const slotEntry = computedNoInputs?.entry ?? rowDescriptor?.entry;
   // Backward-compatible slot payload: old hosts read only field/label/trialId,
   // while a host that renders read-only rows can use value/units/entry without
   // issuing its own trial-detail query.

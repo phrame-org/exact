@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   COMPUTED_NO_INPUTS_REASON,
   computedNoInputsOf,
+  descriptorEntryOf,
   resolveEditor,
   toEditability,
   type EditorDecision,
@@ -701,6 +702,34 @@ describe("resolveEditor", () => {
     if (result.state === "handled") {
       expect(result.editor.kind).toBe("explicit-answer");
     }
+  });
+
+  it("resolves a display binding supplied by a compat row", () => {
+    const fields = described();
+    fields.plasma_cell_leukemia = {
+      kind: "computed",
+      writable: false,
+      inputs: [],
+      bindings: ["plasmaCellLeukemia"],
+    };
+    expect(descriptorEntryOf("plasmaCellLeukemia", fields)).toEqual({
+      field: "plasma_cell_leukemia",
+      entry: fields.plasma_cell_leukemia,
+    });
+    expect(computedNoInputsOf("plasmaCellLeukemia", fields)?.entry).toBe(
+      fields.plasma_cell_leukemia,
+    );
+  });
+
+  it("ignores malformed descriptor entries while scanning bindings", () => {
+    const fields = described() as unknown as Record<string, unknown>;
+    fields.broken_null = null;
+    fields.broken_primitive = "not an entry";
+    fields.broken_function = Object.assign(() => undefined, {
+      bindings: ["missing_display_name"],
+    });
+    expect(descriptorEntryOf("missing_display_name", fields as unknown as WritableFields)).toBeNull();
+    expect(computedNoInputsOf("missing_display_name", fields as unknown as WritableFields)).toBeNull();
   });
 
   it("treats blank computed inputs as no inputs and follows alias/negated views", () => {

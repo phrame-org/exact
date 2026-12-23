@@ -53,6 +53,10 @@ export interface WritableFieldEntry {
    *  entry, an empty or missing list (blank strings count as empty) means
    *  there is no editable source. */
   inputs?: string[] | null;
+  /** Display/editor field names that bind to this descriptor entry. A host
+   *  compat payload may name a row only through one of these (e.g.
+   *  `plasmaCellLeukemia`) when its canonical patient field is unmapped. */
+  bindings?: string[] | null;
   /** Whether an attestation entry is answered through its own endpoint
    *  rather than a plain record write. */
   answerable?: boolean;
