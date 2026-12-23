@@ -596,8 +596,14 @@ function EligibilityRow({
   // Computed rows with no inputs are usually `ureadonly`; the resolver still
   // identifies them so the page can show the value and note without a dead
   // edit control, and without depending on `decision` being a refusal reason.
+  // A host compat row can carry no mapped `upatientField` and name its
+  // descriptor entry only through `promopField` (e.g. inverted plasma-cell
+  // leukemia); try those display candidates in order.
+  const rowDescriptorCandidates = [field.upatientField, field.promopField, field.ufield];
   const computedNoInputs = editing
-    ? computedNoInputsOf(field.upatientField, editing.fields)
+    ? rowDescriptorCandidates
+        .map((candidate) => computedNoInputsOf(candidate, editing.fields))
+        .find((resolved) => resolved != null) ?? null
     : null;
   const subformOpen = openSubform === field.name;
   const computedEditor = decision?.state === "handled"
@@ -676,8 +682,10 @@ function EligibilityRow({
       ? patientUnits
       : undefined;
   const slotEntry = computedNoInputs?.entry
-    ?? (field.upatientField && editing?.fields
-      ? descriptorEntryOf(field.upatientField, editing.fields)?.entry
+    ?? (editing?.fields
+      ? rowDescriptorCandidates
+          .map((candidate) => descriptorEntryOf(candidate, editing.fields)?.entry)
+          .find((entry) => entry != null)
       : undefined);
   // Backward-compatible slot payload: old hosts read only field/label/trialId,
   // while a host that renders read-only rows can use value/units/entry without

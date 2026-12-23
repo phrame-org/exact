@@ -111,6 +111,57 @@ describe("computed descriptor entries with no inputs", () => {
     }
   });
 
+  it("resolves an inverted compat row through promopField bindings", async () => {
+    const plasmaEntry = {
+      ...computedEntry,
+      bindings: ["plasmaCellLeukemia"],
+      patient_copy: {
+        known: "Based on your diagnosis record. This is not edited here.",
+        unknown: "Not recorded in your diagnosis yet",
+      },
+    };
+    for (const [uvalue, expected, note] of [
+      [false, "No", "Based on your diagnosis record. This is not edited here."],
+      [null, "Unknown", "Not recorded in your diagnosis yet"],
+    ] as const) {
+      const api = fakeApi();
+      api.setDetail(
+        detailWith([
+          derivedRow({
+            name: "noPlasmaCellLeukemiaRequired",
+            label: "No Plasma Cell Leukemia",
+            ufield: "noPlasmaCellLeukemia",
+            upatientField: null,
+            promopField: "plasmaCellLeukemia",
+            uvalue,
+            utype: "tri_boolean",
+          }),
+        ]),
+      );
+      const slot = vi.fn(() => null);
+      const rendered = renderTrialMatches(api, {
+        state: fakeState({
+          writable: { plasma_cell_leukemia: plasmaEntry },
+        }).adapter,
+        renderFieldEditor: slot,
+      });
+      await openDetail();
+
+      const row = rowFor("No Plasma Cell Leukemia");
+      expect(within(row).getByText(expected)).toBeInTheDocument();
+      expect(within(row).getByRole("note")).toHaveTextContent(note);
+      expect(within(row).queryByRole("button")).toBeNull();
+      expect(slot).toHaveBeenCalledWith(
+        expect.objectContaining({
+          field: "noPlasmaCellLeukemia",
+          value: uvalue,
+          entry: plasmaEntry,
+        }),
+      );
+      rendered.unmount();
+    }
+  });
+
   it("presents a known value with patient-side units and the derived note", async () => {
     const api = fakeApi();
     api.setDetail(

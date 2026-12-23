@@ -210,11 +210,26 @@ export function descriptorEntryOf(
   const seen = new Set<string>();
   while (!entry) {
     const next = aliasTarget(current);
-    if (!next) return null;
+    if (!next) break;
     if (seen.has(next)) return null;
     seen.add(next);
     current = canonicalFieldName(next);
     entry = rawEntry(current, fields);
+  }
+  if (!entry) {
+    // A host compat payload can name a row only by its display/editor binding
+    // (e.g. an inverted row carrying `promopField: "plasmaCellLeukemia"` with
+    // no mapped `upatientField`). Descriptor entries publish those names in
+    // `bindings`; resolve them without inventing a snake_case transform.
+    for (const [name, candidate] of Object.entries(fields)) {
+      if (Array.isArray(candidate.bindings)
+          && candidate.bindings.some(
+            (binding) => typeof binding === "string" && binding === requested,
+          )) {
+        return { field: name, entry: candidate };
+      }
+    }
+    return null;
   }
   return { field: current, entry };
 }
