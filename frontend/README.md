@@ -129,8 +129,11 @@ weights and nothing else) means the rest stops being remembered.
   these rows are often `ureadonly`. Without a host node, EXACT presents the
   patient-facing value itself: the recorded value plus a note when known, or
   `Unknown` plus a not-recorded note when missing, never a dead edit control.
-  A host slot that wants to render it can classify `entry.kind === "computed"`
-  with no `inputs` using the slot payload instead of querying the trial again.
+  The note prefers the descriptor's `patient_copy.known` / `patient_copy.unknown`
+  and otherwise uses source-neutral health-record copy (never PROMOP's
+  integrator `reason`). A host slot that wants to render it can classify
+  `entry.kind === "computed"` with no `inputs` using the slot payload instead of
+  querying the trial again.
 
 - `onCompareToSoc`, `onAuthorHighRiskMcl`, `onShareTrial` and
   `onOpenMissingAttributes` — host-owned detail actions. EXACT draws each

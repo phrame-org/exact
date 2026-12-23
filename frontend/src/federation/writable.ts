@@ -41,6 +41,11 @@ export interface WritableFieldEntry {
    *  override". Treating its presence as an error would withhold controls
    *  that work. */
   reason?: string;
+  /** Patient-facing wording for a computed entry with no editable inputs.
+   *  `known` accompanies a recorded value and `unknown` sits beside Unknown;
+   *  when absent or blank, clients fall back to their own source-neutral
+   *  copy rather than PROMOP's integrator `reason`. */
+  patient_copy?: { known?: string; unknown?: string } | null;
   /** The field this one mirrors. Usually an `alias`, but not only: PROMOP
    *  sets it on `refractory_status`, which is `direct` and writable. */
   canonical?: string;

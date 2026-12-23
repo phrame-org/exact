@@ -169,12 +169,26 @@ function labelOf(value: unknown, options?: TrialDetailField["options"]): string 
  *  sends and not by the field name. */
 const TRI_STATE_TYPE = "tri_boolean";
 
-/** Patient-facing copy for a computed descriptor row with no editable inputs.
- *  Mirrors CB's shared `ComputedNoInputsValue` wording so both hosts explain
- *  the row the same way; never prints the descriptor's integrator `reason`. */
+/** Source-neutral fallback copy for a computed descriptor row with no
+ *  editable inputs. The descriptor's `patient_copy` supplies more specific
+ *  wording when present (e.g. a diagnosis-derived entry); the integrator
+ *  `reason` is never printed. */
 const COMPUTED_NO_INPUTS_KNOWN_NOTE =
-  "Based on your diagnosis record. This is not edited here.";
-const COMPUTED_NO_INPUTS_UNKNOWN_NOTE = "Not recorded in your diagnosis yet";
+  "Based on your health record. This is not edited here.";
+const COMPUTED_NO_INPUTS_UNKNOWN_NOTE =
+  "Not recorded in your health record yet";
+
+function patientCopyNote(
+  copy: { known?: unknown; unknown?: unknown } | null | undefined,
+  recorded: boolean,
+): string | undefined {
+  const value = copy && typeof copy === "object"
+    ? recorded ? copy.known : copy.unknown
+    : undefined;
+  return typeof value === "string" && value.trim() !== ""
+    ? value.trim()
+    : undefined;
+}
 
 /** Whether a patient value is an answer rather than a missing one. Empty
  *  strings and lists with nothing displayable are missing; `false` and `0`
@@ -755,6 +769,12 @@ function EligibilityRow({
     computedNoInputs
     && hasRecordedValue(field.uvalue, field.uoptions ?? field.options),
   );
+  const computedNote = computedNoInputs
+    ? patientCopyNote(computedNoInputs.entry.patient_copy, computedRecorded)
+      ?? (computedRecorded
+        ? COMPUTED_NO_INPUTS_KNOWN_NOTE
+        : COMPUTED_NO_INPUTS_UNKNOWN_NOTE)
+    : undefined;
 
   return (
     <div className="exact-elig__row">
@@ -808,9 +828,7 @@ function EligibilityRow({
               <span className="exact-elig__units">{slotUnits}</span>
             ) : null}
             <span className="exact-elig__note" role="note">
-              {computedRecorded
-                ? COMPUTED_NO_INPUTS_KNOWN_NOTE
-                : COMPUTED_NO_INPUTS_UNKNOWN_NOTE}
+              {computedNote}
             </span>
           </>
         ) : (

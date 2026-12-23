@@ -62,10 +62,51 @@ describe("computed descriptor entries with no inputs", () => {
 
     const row = rowFor("Synthetic Derived");
     expect(within(row).getByText("Unknown")).toBeInTheDocument();
-    expect(within(row).getByText("Not recorded in your diagnosis yet")).toBeInTheDocument();
+    expect(within(row).getByText("Not recorded in your health record yet")).toBeInTheDocument();
     expect(within(row).queryByText("—")).toBeNull();
     expect(within(row).queryByText(/Computed from diagnosis facts/)).toBeNull();
     expect(within(row).queryByRole("button")).toBeNull();
+  });
+
+  it("prefers descriptor patient_copy for known and unknown values", async () => {
+    const withCopy = {
+      ...computedEntry,
+      reason: "Integrator reason that must not be shown.",
+      patient_copy: {
+        known: "Descriptor known copy.",
+        unknown: "Descriptor unknown copy.",
+      },
+    };
+    for (const [uvalue, expected] of [
+      [7, "Descriptor known copy."],
+      [null, "Descriptor unknown copy."],
+    ] as const) {
+      const api = fakeApi();
+      api.setDetail(
+        detailWith([
+          derivedRow({
+            uvalue,
+            utype: uvalue == null ? "boolean" : "int",
+          }),
+        ]),
+      );
+      const rendered = renderTrialMatches(api, {
+        state: fakeState({
+          writable: { synthetic_derived: withCopy },
+        }).adapter,
+      });
+      await openDetail();
+
+      const row = rowFor("Synthetic Derived");
+      expect(within(row).getByText(expected)).toBeInTheDocument();
+      expect(within(row).queryByText(/Integrator reason/)).toBeNull();
+      if (uvalue == null) {
+        expect(within(row).getByText("Unknown")).toBeInTheDocument();
+      } else {
+        expect(within(row).getByText("7")).toBeInTheDocument();
+      }
+      rendered.unmount();
+    }
   });
 
   it("presents a known value with patient-side units and the derived note", async () => {
@@ -91,7 +132,7 @@ describe("computed descriptor entries with no inputs", () => {
     expect(within(yours).getByText("µmol/L")).toBeInTheDocument();
     expect(within(yours).queryByText("mg/dL")).toBeNull();
     expect(
-      within(yours).getByText("Based on your diagnosis record. This is not edited here."),
+      within(yours).getByText("Based on your health record. This is not edited here."),
     ).toBeInTheDocument();
     expect(within(yours).queryByText("Unknown")).toBeNull();
     expect(within(row).queryByRole("button")).toBeNull();
@@ -116,7 +157,7 @@ describe("computed descriptor entries with no inputs", () => {
       const row = rowFor("Synthetic Derived");
       expect(within(row).getByText(value === false ? "No" : "0")).toBeInTheDocument();
       expect(
-        within(row).getByText("Based on your diagnosis record. This is not edited here."),
+        within(row).getByText("Based on your health record. This is not edited here."),
       ).toBeInTheDocument();
       expect(within(row).queryByText("Unknown")).toBeNull();
       rendered.unmount();
@@ -141,7 +182,7 @@ describe("computed descriptor entries with no inputs", () => {
 
     const row = rowFor("Synthetic Derived");
     expect(within(row).getByText("Unknown")).toBeInTheDocument();
-    expect(within(row).getByText("Not recorded in your diagnosis yet")).toBeInTheDocument();
+    expect(within(row).getByText("Not recorded in your health record yet")).toBeInTheDocument();
     expect(within(row).queryByText("—")).toBeNull();
   });
 
@@ -164,7 +205,7 @@ describe("computed descriptor entries with no inputs", () => {
     const row = rowFor("Synthetic Derived");
     expect(within(row).getByText("Recorded label")).toBeInTheDocument();
     expect(
-      within(row).getByText("Based on your diagnosis record. This is not edited here."),
+      within(row).getByText("Based on your health record. This is not edited here."),
     ).toBeInTheDocument();
     expect(within(row).queryByText("Unknown")).toBeNull();
   });
@@ -198,7 +239,7 @@ describe("computed descriptor entries with no inputs", () => {
     });
     // The host returned null, so EXACT's own patient-facing presentation stays.
     expect(
-      screen.getByText("Based on your diagnosis record. This is not edited here."),
+      screen.getByText("Based on your health record. This is not edited here."),
     ).toBeInTheDocument();
     expect(api.detailRequests()).toHaveLength(1);
   });
@@ -223,7 +264,7 @@ describe("computed descriptor entries with no inputs", () => {
       }),
     );
     expect(screen.getByTestId("host-computed")).toBeInTheDocument();
-    expect(screen.queryByText("Not recorded in your diagnosis yet")).toBeNull();
+    expect(screen.queryByText("Not recorded in your health record yet")).toBeNull();
     expect(screen.queryByText("Unknown")).toBeNull();
   });
 });
