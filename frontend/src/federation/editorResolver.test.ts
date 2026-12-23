@@ -725,6 +725,9 @@ describe("resolveEditor", () => {
     const fields = described() as unknown as Record<string, unknown>;
     fields.broken_null = null;
     fields.broken_primitive = "not an entry";
+    fields.broken_function = Object.assign(() => undefined, {
+      bindings: ["missing_display_name"],
+    });
     expect(descriptorEntryOf("missing_display_name", fields as unknown as WritableFields)).toBeNull();
     expect(computedNoInputsOf("missing_display_name", fields as unknown as WritableFields)).toBeNull();
   });
