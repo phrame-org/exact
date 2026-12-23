@@ -585,6 +585,25 @@ def test_exact_mapper_fill_in_handles_combined_calcium_without_duplicates():
     assert {row['userAttributeName'] for row in rows} == {'ionizedCalciumLevel'}
 
 
+def test_exact_mapper_fill_in_does_not_re_prompt_high_precision_converted_reading():
+    patient = PatientInfo(
+        disease=DISEASE,
+        albumin_corrected_serum_calcium_level=Decimal('3.50'),
+        albumin_corrected_serum_calcium_level_units='MMOL/L',
+        ionized_calcium_level=None,
+    )
+    converted = PatientInfoAttributes(patient).get_value(CORRECTED)
+    assert converted is not None and len(str(converted).split('.')[-1]) > 12
+    trial = TrialFactory(
+        disease=DISEASE,
+        albumin_corrected_or_ionized_calcium_max={'corrected': 13.5, 'ionized': 6.5},
+    )
+    rows = UserToTrialAttrsMapper().potential_attrs_for_trial(
+        trial, {'albumin_corrected_or_ionized_calcium': 1}, patient_info=patient)
+    assert rows
+    assert {row['userAttributeName'] for row in rows} == {'ionizedCalciumLevel'}
+
+
 def test_combined_counts_sql_marks_unknown_potential_and_matched_eligible():
     patient = PatientInfo(
         disease=DISEASE,

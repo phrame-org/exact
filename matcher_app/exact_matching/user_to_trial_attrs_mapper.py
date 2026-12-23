@@ -232,7 +232,8 @@ class UserToTrialAttrsMapper:
                 from exact_matching.patient_info.calcium import (
                     COMBINED_BOUND_KEYS, SANE_RANGE_BY_TYPE,
                     _bound as calcium_bound, _bound_for as calcium_bound_for,
-                    _malformed_bound, combined_or_status,
+                    _decimal as calcium_decimal, _malformed_bound,
+                    combined_or_status,
                 )
                 ranges = trial_attr_meta.get('sane_range_by_type') or SANE_RANGE_BY_TYPE
                 patient_values = (
@@ -267,7 +268,7 @@ class UserToTrialAttrsMapper:
                     ):
                         continue
                     if (service is not None
-                            and calcium_bound(patient_values.get(key)) is not None):
+                            and calcium_decimal(patient_values.get(key)) is not None):
                         # That alternative is already known; do not re-ask it.
                         continue
                     for bound_attr in bound_attrs:
