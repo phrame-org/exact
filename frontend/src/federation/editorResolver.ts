@@ -177,6 +177,84 @@ function rawEntry(name: string, fields: WritableFields): WritableFieldEntry | un
   return fields[name] ?? fields[canonicalFieldName(name)];
 }
 
+/** Display-safe wording for a computed descriptor entry that names no editable
+ *  input. Shared with the page so this branch never prints PROMOP's own
+ *  integrator-oriented `reason` to a patient. */
+export const COMPUTED_NO_INPUTS_REASON =
+  "This value is based on your record and is not edited here.";
+
+function computedInputs(entry: WritableFieldEntry): string[] {
+  return Array.isArray(entry.inputs)
+    ? entry.inputs.filter(
+        (input): input is string => typeof input === "string" && input.trim() !== "",
+      )
+    : [];
+}
+
+export interface ResolvedDescriptorEntry {
+  field: string;
+  entry: WritableFieldEntry;
+}
+
+/** Resolve the descriptor entry for a patient attribute, following the
+ *  trial-spelling aliases the resolver uses. Returns null until the descriptor
+ *  has arrived or when the field is not described. */
+export function descriptorEntryOf(
+  patientField: string | null | undefined,
+  fields: WritableFields | undefined,
+): ResolvedDescriptorEntry | null {
+  const requested = (patientField ?? "").trim();
+  if (!requested || !fields) return null;
+  let current = canonicalFieldName(requested);
+  let entry = rawEntry(current, fields);
+  const seen = new Set<string>();
+  while (!entry) {
+    const next = aliasTarget(current);
+    if (!next) return null;
+    if (seen.has(next)) return null;
+    seen.add(next);
+    current = canonicalFieldName(next);
+    entry = rawEntry(current, fields);
+  }
+  return { field: current, entry };
+}
+
+export type ComputedNoInputsEntry = ResolvedDescriptorEntry;
+
+/** Whether a row resolves to a `kind: computed` descriptor entry with no
+ *  editable inputs. Such a row has no editor, but it still has a patient-facing
+ *  value and note — recognize it before `ureadonly`/`row_readonly` hides the
+ *  descriptor kind. Follows descriptor `alias` and `negated` views so an
+ *  inverted row reaches the computed entry it is based on. */
+export function computedNoInputsOf(
+  patientField: string | null | undefined,
+  fields: WritableFields | undefined,
+): ComputedNoInputsEntry | null {
+  const resolved = descriptorEntryOf(patientField, fields);
+  if (!resolved || !fields) return null;
+  let { field, entry } = resolved;
+  const seen = new Set<string>([field]);
+  for (;;) {
+    const kind = typeof entry.kind === "string" ? entry.kind : "";
+    if (kind === "computed") {
+      return computedInputs(entry).length === 0 ? { field, entry } : null;
+    }
+    if (kind === "alias" || kind === "negated") {
+      const canonical = canonicalFieldName(
+        typeof entry.canonical === "string" ? entry.canonical : "",
+      );
+      if (!canonical || seen.has(canonical)) return null;
+      seen.add(canonical);
+      const next = rawEntry(canonical, fields);
+      if (!next) return null;
+      field = canonical;
+      entry = next;
+      continue;
+    }
+    return null;
+  }
+}
+
 function isResourceInput(input: string): boolean {
   // Descriptor `inputs` may name model resources rather than PatientRecord
   // columns. Those are authored elsewhere (Episode/EpisodeEvent, genomics,
@@ -280,6 +358,22 @@ export function resolveEditor(
   // vocabulary override the child's picker.
   const rowMeta = context.surface === "row" ? context.row : null;
   const entryMeta = context.surface === "subform" ? context.entry : null;
+  const kind = typeof entry.kind === "string" ? entry.kind : "";
+
+  // A computed entry with no editable inputs has nothing to edit, but it is
+  // still a value worth presenting. Recognize it before the row-level
+  // read-only gate: these rows are usually `ureadonly`, and a generic
+  // `row_readonly` refusal would hide the descriptor kind the page needs to
+  // show the value and patient-facing note.
+  const computedNoInputs = computedNoInputsOf(current, fields);
+  if (computedNoInputs) {
+    return unsupported(
+      computedNoInputs.field,
+      COMPUTED_NO_INPUTS_REASON,
+      "computed_no_inputs",
+      "descriptor",
+    );
+  }
 
   // A row may be read-only in the trial template even when the record would
   // accept the write (a ×ULN ratio, a composed value). The row wins.
@@ -291,8 +385,6 @@ export function resolveEditor(
       "exact",
     );
   }
-
-  const kind = typeof entry.kind === "string" ? entry.kind : "";
 
   // Recompute handling. A write PROMOP accepts but EXACT replaces is an edit
   // that silently undoes itself; only an explicitly supported override is
@@ -580,13 +672,11 @@ function resolveEntry(
   }
 
   if (kind === "computed") {
-    const inputs = Array.isArray(entry.inputs)
-      ? entry.inputs.filter((i): i is string => typeof i === "string" && i !== "")
-      : [];
+    const inputs = computedInputs(entry);
     if (inputs.length === 0) {
       return unsupported(
         field,
-        "This value is computed and names no editable input.",
+        COMPUTED_NO_INPUTS_REASON,
         "computed_no_inputs",
         "descriptor",
       );

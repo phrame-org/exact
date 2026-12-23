@@ -34,6 +34,7 @@ import { injectStyles } from "./injectStyles";
 import { ACTION_TOOLTIPS, FIELD_TOOLTIPS } from "./tooltips";
 import type { AdvancedStatus, GenomicFinding, GenomicsAdapter } from "./state";
 import type {
+  FieldEditorSlotProps,
   FilterState,
   PatientInfo,
   SubformEntry,
@@ -47,7 +48,12 @@ import { GenomicsFindingsDialog } from "./GenomicsFindingsDialog";
 import { ExplicitAnswerDialog } from "./ExplicitAnswerDialog";
 import { splitJoined } from "./writable";
 import { invertBoolean } from "./writable";
-import { resolveEditor, toEditability } from "./editorResolver";
+import {
+  computedNoInputsOf,
+  descriptorEntryOf,
+  resolveEditor,
+  toEditability,
+} from "./editorResolver";
 import type { WritableFields } from "./writable";
 import type { ExplicitAnswerAdapter } from "./state";
 
@@ -162,6 +168,22 @@ function labelOf(value: unknown, options?: TrialDetailField["options"]): string 
  *  row keeps the dash, which is why this is decided by the type the server
  *  sends and not by the field name. */
 const TRI_STATE_TYPE = "tri_boolean";
+
+/** Patient-facing copy for a computed descriptor row with no editable inputs.
+ *  Mirrors CB's shared `ComputedNoInputsValue` wording so both hosts explain
+ *  the row the same way; never prints the descriptor's integrator `reason`. */
+const COMPUTED_NO_INPUTS_KNOWN_NOTE =
+  "Based on your diagnosis record. This is not edited here.";
+const COMPUTED_NO_INPUTS_UNKNOWN_NOTE = "Not recorded in your diagnosis yet";
+
+/** Whether a patient value is an answer rather than a missing one. Empty
+ *  strings and lists are missing; `false` and `0` are recorded answers. */
+function hasRecordedValue(value: unknown): boolean {
+  if (value == null) return false;
+  if (typeof value === "string") return value.trim() !== "";
+  if (Array.isArray(value)) return value.length > 0;
+  return true;
+}
 
 export function formatValue(
   value: unknown,
@@ -531,6 +553,12 @@ function EligibilityRow({
       negativeSource: field.negative_source,
     })
     : null;
+  // Computed rows with no inputs are usually `ureadonly`; the resolver still
+  // identifies them so the page can show the value and note without a dead
+  // edit control, and without depending on `decision` being a refusal reason.
+  const computedNoInputs = editing
+    ? computedNoInputsOf(field.upatientField, editing.fields)
+    : null;
   const subformOpen = openSubform === field.name;
   const computedEditor = decision?.state === "handled"
     && decision.editor.kind === "computed-subform"
@@ -602,12 +630,28 @@ function EligibilityRow({
   // empty node must not take EXACT's scalar, negated or explicit-answer
   // control away from that row — a host that covers therapy lines only would
   // otherwise leave every other row with no editor at all.
+  const patientUnits = field.uunits ?? field.units;
+  const slotUnits =
+    typeof patientUnits === "string" && patientUnits !== ""
+      ? patientUnits
+      : undefined;
+  const slotEntry = computedNoInputs?.entry
+    ?? (field.upatientField && editing?.fields
+      ? descriptorEntryOf(field.upatientField, editing.fields)?.entry
+      : undefined);
+  // Backward-compatible slot payload: old hosts read only field/label/trialId,
+  // while a host that renders read-only rows can use value/units/entry without
+  // issuing its own trial-detail query.
+  const fieldEditorProps: FieldEditorSlotProps = {
+    field: field.ufield ?? field.name,
+    label: field.label,
+    trialId,
+    value: field.uvalue,
+    units: slotUnits,
+    entry: slotEntry,
+  };
   const hostEditor = renderFieldEditor
-    ? renderFieldEditor({
-        field: field.ufield ?? field.name,
-        label: field.label,
-        trialId,
-      })
+    ? renderFieldEditor(fieldEditorProps)
     : null;
   const explicitAvailable = Boolean(
     explicitEditor
@@ -680,11 +724,10 @@ function EligibilityRow({
   // value, and a therapy pencil that does not.
   const hostOwnsValue =
     Boolean(hostEditor) &&
-    fieldEditorOwnsValue?.({
-      field: field.ufield ?? field.name,
-      label: field.label,
-      trialId,
-    }) === true;
+    fieldEditorOwnsValue?.(fieldEditorProps) === true;
+  const computedRecorded = Boolean(
+    computedNoInputs && hasRecordedValue(field.uvalue),
+  );
 
   return (
     <div className="exact-elig__row">
@@ -729,7 +772,21 @@ function EligibilityRow({
             beside it: this column can be a few characters wide, and showing
             the old value next to the box that is replacing it is a question
             nobody should have to answer. */}
-        {editorOpen || hostOwnsValue ? null : (
+        {editorOpen || hostOwnsValue ? null : computedNoInputs ? (
+          <>
+            <span className="exact-elig__val">
+              {renderMd(computedRecorded ? yours : "Unknown")}
+            </span>
+            {computedRecorded && slotUnits ? (
+              <span className="exact-elig__units">{slotUnits}</span>
+            ) : null}
+            <span className="exact-elig__note" role="note">
+              {computedRecorded
+                ? COMPUTED_NO_INPUTS_KNOWN_NOTE
+                : COMPUTED_NO_INPUTS_UNKNOWN_NOTE}
+            </span>
+          </>
+        ) : (
           <>
             <span className="exact-elig__val">{renderMd(yours)}</span>
             {field.uunits ?? field.units ? (

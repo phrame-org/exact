@@ -108,18 +108,29 @@ weights and nothing else) means the rest stops being remembered.
   validation and legacy cytogenetics EXACT does not reproduce.
 
 - `renderFieldEditor` — the host's per-row patient-value editor. Called with
-  the row's own attribute name (`ufield`, falling back to `name`) and label.
-  CB returns an empty `data-promop-field` node there and mounts one PROMOP
-  `mountFields` root inside a `data-promop-form` container; the widget portals
-  an editor into every slot. Supplied, EXACT's scalar inline editor and its
-  negated boolean dialog are not drawn. `fieldEditorOwnsValue` is asked per
-  row: when it says the node renders the patient's value as well as its
-  control (CB's PROMOP field does), EXACT also stops drawing the row's value
-  and units — drawing both duplicated every row (editable rows showed the
-  value beside the same value in a select; derived rows showed it twice plus
-  the read-only note). A row whose slot is only a pencil keeps EXACT's value.
-  The subform and genomics doors are unaffected. Returning `null` leaves the
-  value and units with EXACT.
+  the row's own attribute name (`ufield`, falling back to `name`) and label,
+  plus optional `value`, `units` (patient-side `uunits` falling back to
+  `units`) and `entry` (the row's PROMOP descriptor entry once loaded). Those
+  additions are backward compatible: older hosts can keep reading only
+  `field`/`label`/`trialId`. CB returns an empty `data-promop-field` node there
+  and mounts one PROMOP `mountFields` root inside a `data-promop-form`
+  container; the widget portals an editor into every slot. Supplied, EXACT's
+  scalar inline editor and its negated boolean dialog are not drawn.
+  `fieldEditorOwnsValue` is asked per row with the same props: when it says the
+  node renders the patient's value as well as its control (CB's PROMOP field
+  does), EXACT also stops drawing the row's value and units — drawing both
+  duplicated every row (editable rows showed the value beside the same value
+  in a select; derived rows showed it twice plus the read-only note). A row
+  whose slot is only a pencil keeps EXACT's value. The subform and genomics
+  doors are unaffected. Returning `null` leaves the value and units with
+  EXACT.
+
+  A `kind: computed` descriptor entry with empty `inputs` has no editor, and
+  these rows are often `ureadonly`. Without a host node, EXACT presents the
+  patient-facing value itself: the recorded value plus a note when known, or
+  `Unknown` plus a not-recorded note when missing, never a dead edit control.
+  A host slot that wants to render it can classify `entry.kind === "computed"`
+  with no `inputs` using the slot payload instead of querying the trial again.
 
 - `onCompareToSoc`, `onAuthorHighRiskMcl`, `onShareTrial` and
   `onOpenMissingAttributes` — host-owned detail actions. EXACT draws each

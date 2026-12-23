@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  COMPUTED_NO_INPUTS_REASON,
+  computedNoInputsOf,
   resolveEditor,
   toEditability,
   type EditorDecision,
@@ -651,5 +653,60 @@ describe("resolveEditor", () => {
       "unsupported",
     );
     if (result.state === "unsupported") expect(result.diagnostic).toBe("row_readonly");
+  });
+
+  it("classifies a synthetic computed entry with empty inputs before row_readonly", () => {
+    const fields = described();
+    fields.synthetic_derived = {
+      kind: "computed",
+      writable: false,
+      inputs: [],
+      reason: "Computed from diagnosis facts; no record column to edit.",
+    };
+    const result = decision(
+      resolveEditor("synthetic_derived", fields, {
+        ...context,
+        row: { ureadonly: true },
+      }),
+      "unsupported",
+    );
+    if (result.state === "unsupported") {
+      expect(result.diagnostic).toBe("computed_no_inputs");
+      expect(result.owner).toBe("descriptor");
+      expect(result.reason).toBe(COMPUTED_NO_INPUTS_REASON);
+      expect(result.reason).not.toContain("names no editable input");
+    }
+    expect(computedNoInputsOf("synthetic_derived", fields)).toEqual({
+      field: "synthetic_derived",
+      entry: fields.synthetic_derived,
+    });
+  });
+
+  it("treats blank computed inputs as no inputs and follows alias/negated views", () => {
+    const fields = described();
+    fields.synthetic_derived = {
+      kind: "computed",
+      writable: false,
+      inputs: ["", "  "],
+    };
+    fields.synthetic_view = {
+      kind: "alias",
+      writable: false,
+      canonical: "synthetic_derived",
+    };
+    expect(
+      computedNoInputsOf("synthetic_view", fields)?.entry,
+    ).toBe(fields.synthetic_derived);
+    const result = decision(
+      resolveEditor("synthetic_view", fields, {
+        ...context,
+        row: { ureadonly: true },
+      }),
+      "unsupported",
+    );
+    if (result.state === "unsupported") {
+      expect(result.diagnostic).toBe("computed_no_inputs");
+      expect(result.field).toBe("synthetic_derived");
+    }
   });
 });

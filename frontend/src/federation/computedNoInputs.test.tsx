@@ -1,0 +1,183 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  fakeApi,
+  fakeState,
+  renderTrialMatches,
+  trialDetail,
+} from "../test/renderTrialMatches";
+import type { TrialDetailField } from "./types";
+import type { WritableFields } from "./writable";
+
+const computedEntry: WritableFields[string] = {
+  kind: "computed",
+  writable: false,
+  inputs: [],
+  reason: "Computed from diagnosis facts; no record column to edit.",
+};
+
+const syntheticWritable = (): WritableFields => ({
+  synthetic_derived: computedEntry,
+});
+
+const derivedRow = (over: Partial<TrialDetailField> = {}): TrialDetailField => ({
+  name: "syntheticDerivedRequired",
+  label: "Synthetic Derived",
+  type: "boolean",
+  value: true,
+  ufield: "syntheticDerived",
+  upatientField: "synthetic_derived",
+  ureadonly: true,
+  upatientRecomputed: false,
+  uvalue: null,
+  utype: "boolean",
+  matchingType: "unknown",
+  ...over,
+});
+
+const detailWith = (fields: TrialDetailField[]) =>
+  trialDetail(1, {
+    details: { trialEligibilityAttributes: fields },
+  } as never);
+
+const openDetail = async () => {
+  const cards = await screen.findAllByRole("button", { name: "View Trial" });
+  await userEvent.click(cards[0]);
+  await screen.findByText("Back to all trials");
+};
+
+const rowFor = (label: string) =>
+  screen.getByText(label).closest(".exact-elig__row") as HTMLElement;
+
+describe("computed descriptor entries with no inputs", () => {
+  it("presents an unrecorded value as Unknown with a patient-facing note and no edit control", async () => {
+    const api = fakeApi();
+    api.setDetail(detailWith([derivedRow({ uvalue: null })]));
+    renderTrialMatches(api, {
+      state: fakeState({ writable: syntheticWritable() }).adapter,
+    });
+    await openDetail();
+
+    const row = rowFor("Synthetic Derived");
+    expect(within(row).getByText("Unknown")).toBeInTheDocument();
+    expect(within(row).getByText("Not recorded in your diagnosis yet")).toBeInTheDocument();
+    expect(within(row).queryByText("—")).toBeNull();
+    expect(within(row).queryByText(/Computed from diagnosis facts/)).toBeNull();
+    expect(within(row).queryByRole("button")).toBeNull();
+  });
+
+  it("presents a known value with patient-side units and the derived note", async () => {
+    const api = fakeApi();
+    api.setDetail(
+      detailWith([
+        derivedRow({
+          uvalue: 5,
+          utype: "int",
+          uunits: "µmol/L",
+          units: "mg/dL",
+        }),
+      ]),
+    );
+    renderTrialMatches(api, {
+      state: fakeState({ writable: syntheticWritable() }).adapter,
+    });
+    await openDetail();
+
+    const row = rowFor("Synthetic Derived");
+    const yours = row.querySelector('[data-col="yours"]') as HTMLElement;
+    expect(within(yours).getByText("5")).toBeInTheDocument();
+    expect(within(yours).getByText("µmol/L")).toBeInTheDocument();
+    expect(within(yours).queryByText("mg/dL")).toBeNull();
+    expect(
+      within(yours).getByText("Based on your diagnosis record. This is not edited here."),
+    ).toBeInTheDocument();
+    expect(within(yours).queryByText("Unknown")).toBeNull();
+    expect(within(row).queryByRole("button")).toBeNull();
+  });
+
+  it("treats a recorded false or zero as known rather than missing", async () => {
+    for (const value of [false, 0]) {
+      const api = fakeApi();
+      api.setDetail(
+        detailWith([
+          derivedRow({
+            uvalue: value,
+            utype: typeof value === "boolean" ? "boolean" : "int",
+          }),
+        ]),
+      );
+      const rendered = renderTrialMatches(api, {
+        state: fakeState({ writable: syntheticWritable() }).adapter,
+      });
+      await openDetail();
+
+      const row = rowFor("Synthetic Derived");
+      expect(within(row).getByText(value === false ? "No" : "0")).toBeInTheDocument();
+      expect(
+        within(row).getByText("Based on your diagnosis record. This is not edited here."),
+      ).toBeInTheDocument();
+      expect(within(row).queryByText("Unknown")).toBeNull();
+      rendered.unmount();
+    }
+  });
+
+  it("passes value, patient units and descriptor entry to the host slot without a second query", async () => {
+    const api = fakeApi();
+    api.setDetail(
+      detailWith([
+        derivedRow({
+          uvalue: 5,
+          utype: "int",
+          uunits: "µmol/L",
+          units: "mg/dL",
+        }),
+      ]),
+    );
+    const slot = vi.fn(() => null);
+    renderTrialMatches(api, {
+      state: fakeState({ writable: syntheticWritable() }).adapter,
+      renderFieldEditor: slot,
+    });
+    await openDetail();
+
+    expect(slot).toHaveBeenCalledWith({
+      field: "syntheticDerived",
+      label: "Synthetic Derived",
+      trialId: 1,
+      value: 5,
+      units: "µmol/L",
+      entry: computedEntry,
+    });
+    // The host returned null, so EXACT's own patient-facing presentation stays.
+    expect(
+      screen.getByText("Based on your diagnosis record. This is not edited here."),
+    ).toBeInTheDocument();
+    expect(api.detailRequests()).toHaveLength(1);
+  });
+
+  it("lets the host own the computed presentation via the same slot", async () => {
+    const api = fakeApi();
+    api.setDetail(detailWith([derivedRow({ uvalue: null })]));
+    const slot = vi.fn(() => <div data-testid="host-computed">Host computed row</div>);
+    const owns = vi.fn(() => true);
+    renderTrialMatches(api, {
+      state: fakeState({ writable: syntheticWritable() }).adapter,
+      renderFieldEditor: slot,
+      fieldEditorOwnsValue: owns,
+    });
+    await openDetail();
+
+    expect(owns).toHaveBeenCalledWith(
+      expect.objectContaining({
+        field: "syntheticDerived",
+        value: null,
+        entry: computedEntry,
+      }),
+    );
+    expect(screen.getByTestId("host-computed")).toBeInTheDocument();
+    expect(screen.queryByText("Not recorded in your diagnosis yet")).toBeNull();
+    expect(screen.queryByText("Unknown")).toBeNull();
+  });
+});
