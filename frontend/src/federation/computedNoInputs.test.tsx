@@ -112,6 +112,9 @@ describe("computed descriptor entries with no inputs", () => {
   });
 
   it("resolves an inverted compat row through promopField bindings", async () => {
+    // CB's compat descriptor adds the plasmaCellLeukemia binding for the
+    // trial attribute (federation_compat_views._with_trial_attribute_bindings);
+    // the raw PROMOP fixture does not carry that CB-side alias.
     const plasmaEntry = {
       ...computedEntry,
       bindings: ["plasmaCellLeukemia"],

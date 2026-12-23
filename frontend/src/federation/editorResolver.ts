@@ -222,7 +222,8 @@ export function descriptorEntryOf(
     // no mapped `upatientField`). Descriptor entries publish those names in
     // `bindings`; resolve them without inventing a snake_case transform.
     for (const [name, candidate] of Object.entries(fields)) {
-      if (Array.isArray(candidate.bindings)
+      if (candidate != null && typeof candidate === "object"
+          && Array.isArray(candidate.bindings)
           && candidate.bindings.some(
             (binding) => typeof binding === "string" && binding === requested,
           )) {

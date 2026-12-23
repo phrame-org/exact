@@ -721,6 +721,14 @@ describe("resolveEditor", () => {
     );
   });
 
+  it("ignores malformed descriptor entries while scanning bindings", () => {
+    const fields = described() as unknown as Record<string, unknown>;
+    fields.broken_null = null;
+    fields.broken_primitive = "not an entry";
+    expect(descriptorEntryOf("missing_display_name", fields as unknown as WritableFields)).toBeNull();
+    expect(computedNoInputsOf("missing_display_name", fields as unknown as WritableFields)).toBeNull();
+  });
+
   it("treats blank computed inputs as no inputs and follows alias/negated views", () => {
     const fields = described();
     fields.synthetic_derived = {
