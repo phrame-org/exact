@@ -715,19 +715,29 @@ describe("resolveEditor", () => {
       writable: false,
       canonical: "synthetic_derived",
     };
-    expect(
-      computedNoInputsOf("synthetic_view", fields)?.entry,
-    ).toBe(fields.synthetic_derived);
-    const result = decision(
-      resolveEditor("synthetic_view", fields, {
-        ...context,
-        row: { ureadonly: true },
-      }),
-      "unsupported",
-    );
-    if (result.state === "unsupported") {
-      expect(result.diagnostic).toBe("computed_no_inputs");
-      expect(result.field).toBe("synthetic_derived");
+    fields.synthetic_negated_view = {
+      kind: "negated",
+      writable: false,
+      canonical: "synthetic_derived",
+      inverted: true,
+      inputs: ["synthetic_derived"],
+      value_kind: "boolean",
+    };
+    for (const view of ["synthetic_view", "synthetic_negated_view"]) {
+      expect(
+        computedNoInputsOf(view, fields)?.entry,
+      ).toBe(fields.synthetic_derived);
+      const result = decision(
+        resolveEditor(view, fields, {
+          ...context,
+          row: { ureadonly: true },
+        }),
+        "unsupported",
+      );
+      if (result.state === "unsupported") {
+        expect(result.diagnostic).toBe("computed_no_inputs");
+        expect(result.field).toBe("synthetic_derived");
+      }
     }
   });
 });
