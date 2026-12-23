@@ -123,6 +123,28 @@ describe("computed descriptor entries with no inputs", () => {
     }
   });
 
+  it("treats a list with no displayable values as unrecorded", async () => {
+    const api = fakeApi();
+    api.setDetail(
+      detailWith([
+        derivedRow({
+          uvalue: [null, ""],
+          utype: "multiselect",
+          uoptions: [{ value: "yes", label: "Yes" }],
+        }),
+      ]),
+    );
+    renderTrialMatches(api, {
+      state: fakeState({ writable: syntheticWritable() }).adapter,
+    });
+    await openDetail();
+
+    const row = rowFor("Synthetic Derived");
+    expect(within(row).getByText("Unknown")).toBeInTheDocument();
+    expect(within(row).getByText("Not recorded in your diagnosis yet")).toBeInTheDocument();
+    expect(within(row).queryByText("—")).toBeNull();
+  });
+
   it("passes value, patient units and descriptor entry to the host slot without a second query", async () => {
     const api = fakeApi();
     api.setDetail(

@@ -177,11 +177,27 @@ const COMPUTED_NO_INPUTS_KNOWN_NOTE =
 const COMPUTED_NO_INPUTS_UNKNOWN_NOTE = "Not recorded in your diagnosis yet";
 
 /** Whether a patient value is an answer rather than a missing one. Empty
- *  strings and lists are missing; `false` and `0` are recorded answers. */
+ *  strings and lists with nothing displayable are missing; `false` and `0`
+ *  are recorded answers. */
 function hasRecordedValue(value: unknown): boolean {
   if (value == null) return false;
   if (typeof value === "string") return value.trim() !== "";
-  if (Array.isArray(value)) return value.length > 0;
+  if (Array.isArray(value)) {
+    return value.some((item) => {
+      if (item == null || item === "") return false;
+      if (typeof item === "string") return item.trim() !== "";
+      if (typeof item === "object") {
+        const therapy = (item as { therapy?: unknown }).therapy;
+        if (typeof therapy === "string") return therapy.trim() !== "";
+        if (therapy && typeof therapy === "object") {
+          const inner = therapy as { value?: unknown; label?: unknown };
+          return String(inner.value ?? inner.label ?? "").trim() !== "";
+        }
+        return false;
+      }
+      return true;
+    });
+  }
   return true;
 }
 

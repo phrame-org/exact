@@ -682,6 +682,27 @@ describe("resolveEditor", () => {
     });
   });
 
+  it("keeps an answerable computed entry on its explicit-answer path", () => {
+    const fields = described();
+    fields.answerable_derived = {
+      kind: "computed",
+      writable: false,
+      inputs: [],
+      answerable: true,
+      endpoint: "derived-answer",
+      actions: ["confirm"],
+      action_labels: { confirm: "Confirm" },
+    };
+    expect(computedNoInputsOf("answerable_derived", fields)).toBeNull();
+    const result = decision(
+      resolveEditor("answerable_derived", fields, context),
+      "handled",
+    );
+    if (result.state === "handled") {
+      expect(result.editor.kind).toBe("explicit-answer");
+    }
+  });
+
   it("treats blank computed inputs as no inputs and follows alias/negated views", () => {
     const fields = described();
     fields.synthetic_derived = {

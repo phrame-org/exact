@@ -237,6 +237,10 @@ export function computedNoInputsOf(
   for (;;) {
     const kind = typeof entry.kind === "string" ? entry.kind : "";
     if (kind === "computed") {
+      // An answerable entry is an attestation, not a read-only computed value:
+      // `resolveEntry` handles it through its own endpoint before the
+      // computed branch, so the presentation classification must not take it.
+      if (entry.answerable === true) return null;
       return computedInputs(entry).length === 0 ? { field, entry } : null;
     }
     if (kind === "alias" || kind === "negated") {
