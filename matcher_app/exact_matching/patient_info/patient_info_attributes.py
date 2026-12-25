@@ -1305,6 +1305,7 @@ class PatientInfoAttributes:
             self.patient_info.later_therapy = None
             self.patient_info.later_date = None
             self.patient_info.later_outcome = None
+            self.patient_info.later_mrd_status = None
             return
 
         if self.patient_info.prior_therapy == 'One line':
@@ -1312,21 +1313,26 @@ class PatientInfoAttributes:
             self.patient_info.later_therapy = None
             self.patient_info.later_date = None
             self.patient_info.later_outcome = None
+            self.patient_info.later_mrd_status = None
             self.patient_info.second_line_therapy = None
             self.patient_info.second_line_date = None
             self.patient_info.second_line_outcome = None
+            self.patient_info.second_line_mrd_status = None
             return
 
         if self.patient_info.prior_therapy == 'None':
             self.patient_info.later_therapies = []
             self.patient_info.later_date = None
             self.patient_info.later_outcome = None
+            self.patient_info.later_mrd_status = None
             self.patient_info.second_line_therapy = None
             self.patient_info.second_line_date = None
             self.patient_info.second_line_outcome = None
+            self.patient_info.second_line_mrd_status = None
             self.patient_info.first_line_therapy = None
             self.patient_info.first_line_date = None
             self.patient_info.first_line_outcome = None
+            self.patient_info.first_line_mrd_status = None
 
             self.patient_info.stem_cell_transplant_history = 'None'
             self.patient_info.stem_cell_transplant_date = None

@@ -24,7 +24,13 @@ Every trial-search endpoint accepts an optional patient profile supplied
 **inline in the request body**. Patient data is never stored — it is built
 in-memory, normalized, used for matching, and discarded at the end of the
 request. The line-outcome fields use the disease-aware IMWG enum; Minimal
-Response (`MR`) is Multiple Myeloma only (cancerbot#6150).
+Response (`MR`) is Multiple Myeloma only (cancerbot#6150). Per-line MRD status
+lives in separate `firstLineMrdStatus` / `secondLineMrdStatus` /
+`laterMrdStatus` fields (cancerbot#6151): `negative` / `positive`, blank or
+omitted = Unknown. `MRD` is not a treatment outcome; legacy outcome values
+`MRD` and `Minimal Residual Disease (MRD) Negativity` still read as an unknown
+conventional response and never as refractory. MRD status is separate from the
+treatment response and does not by itself determine refractory status.
 
 ```json
 {
@@ -44,13 +50,16 @@ Response (`MR`) is Multiple Myeloma only (cancerbot#6150).
     "priorTherapy": "None | One line | Two lines | More than two lines of therapy",
     "firstLineTherapy": "vrd",
     "firstLineDate": "2022-03-01",
-    "firstLineOutcome": "CR | sCR | VGPR | PR | MR | MRD | SD | PD",
+    "firstLineOutcome": "CR | sCR | VGPR | PR | MR | SD | PD",
+    "firstLineMrdStatus": "negative | positive | (blank/omitted = Unknown)",
     "secondLineTherapy": "kd",
     "secondLineDate": "2023-01-15",
-    "secondLineOutcome": "CR | sCR | VGPR | PR | MR | MRD | SD | PD",
+    "secondLineOutcome": "CR | sCR | VGPR | PR | MR | SD | PD",
+    "secondLineMrdStatus": "negative | positive | (blank/omitted = Unknown)",
     "laterTherapy": "isa-kd",
     "laterDate": "2024-06-01",
-    "laterOutcome": "CR | sCR | VGPR | PR | MR | MRD | SD | PD",
+    "laterOutcome": "CR | sCR | VGPR | PR | MR | SD | PD",
+    "laterMrdStatus": "negative | positive | (blank/omitted = Unknown)",
     "laterTherapies": [],
 
     "stage": "I | II | III | IV",

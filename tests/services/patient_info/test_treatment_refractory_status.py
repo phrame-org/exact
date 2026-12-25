@@ -13,6 +13,7 @@ import pytest
 
 from trials.services.patient_info.treatment_refractory_status import (
     DECLARED_LINE_COUNTS,
+    LEGACY_MRD_OUTCOMES,
     NO_RESPONSE_OUTCOMES,
     REFRACTORY_OUTCOMES,
     REFRACTORY_STATUS_LEVELS,
@@ -23,6 +24,7 @@ from trials.services.patient_info.treatment_refractory_status import (
 from trials.services.value_options import ValueOptions
 
 OUTCOMES = [None, '', *ValueOptions().therapy_outcomes.keys()]
+LEGACY_MRD = ('MRD', 'Minimal Residual Disease (MRD) Negativity')
 PRIOR_THERAPIES = [None, *ValueOptions().prior_therapies.keys()]  # the keys include ''
 ALL_INPUTS = list(itertools.product(
     PRIOR_THERAPIES,
@@ -68,7 +70,10 @@ def _status(prior_therapy, outcomes, lines_recorded=NO_LINE_DATA):
 
 def test_vocabularies_cover_the_cases():
     # Guards the enumerations below against passing vacuously.
-    assert 'MRD' in OUTCOMES
+    assert 'MRD' not in OUTCOMES
+    assert 'MRD' not in ValueOptions().therapy_outcomes
+    assert 'Minimal Residual Disease (MRD) Negativity' not in ValueOptions().therapy_outcomes.values()
+    assert set(LEGACY_MRD) == NO_RESPONSE_OUTCOMES == LEGACY_MRD_OUTCOMES
     assert 'MR' in OUTCOMES
     assert {'SD', 'PD', 'CR'} <= set(OUTCOMES)
     assert set(DECLARED_LINE_COUNTS) <= set(PRIOR_THERAPIES)
@@ -119,12 +124,21 @@ def test_a_received_line_without_an_outcome_makes_the_status_unknown():
     assert failures == []
 
 
-def test_any_mrd_line_makes_the_status_unknown():
-    failures = [
-        (prior, outcomes, recorded) for prior, outcomes, recorded in ALL_INPUTS
-        if prior != 'None' and 'MRD' in outcomes and _status(prior, outcomes, recorded) is not None
-    ]
-    assert failures == []
+def test_legacy_mrd_outcome_in_any_line_keeps_the_status_unknown():
+    # ALL_INPUTS is the conventional enum; exercise each retired spelling in
+    # each slot explicitly so this invariant is not vacuous.
+    for legacy in LEGACY_MRD:
+        for slot in range(3):
+            for prior in PRIOR_THERAPIES:
+                if prior == 'None':
+                    continue
+                for other in itertools.product(OUTCOMES, repeat=2):
+                    outcomes = list(other)
+                    outcomes.insert(slot, legacy)
+                    outcomes = tuple(outcomes)
+                    for recorded in itertools.product((False, True), repeat=3):
+                        status = _status(prior, outcomes, recorded)
+                        assert status is None, (legacy, prior, outcomes, recorded)
 
 
 def test_otherwise_the_formula_is_unchanged_except_multi_is_secondary():
@@ -153,7 +167,6 @@ def test_known_exactly_when_every_received_line_has_a_conventional_outcome():
         known = (
             any(received)
             and all(not _blank(o) for r, o in zip(received, outcomes) if r)
-            and 'MRD' not in outcomes
         )
         status = _status(prior, outcomes, recorded)
         if known != (status in REFRACTORY_STATUS_LEVELS) or (not known and status is not None):
@@ -234,8 +247,11 @@ def _patient(**fields):
     defaults = dict(
         prior_therapy=None,
         first_line_therapy=None, first_line_date=None, first_line_outcome=None,
+        first_line_mrd_status=None,
         second_line_therapy=None, second_line_date=None, second_line_outcome=None,
+        second_line_mrd_status=None,
         later_therapy=None, later_therapies=[], later_date=None, later_outcome=None,
+        later_mrd_status=None,
     )
     return SimpleNamespace(**{**defaults, **fields})
 
@@ -253,6 +269,12 @@ def _patient(**fields):
     ({'later_date': '2025-01-01'}, (False, False, True)),
     # Outcomes are not line data here; the formula reads them separately.
     ({'first_line_outcome': 'CR'}, (False, False, False)),
+    # #6151: an MRD status proves the line was received without giving a
+    # conventional response.
+    ({'first_line_mrd_status': 'negative'}, (True, False, False)),
+    ({'second_line_mrd_status': 'positive'}, (False, True, False)),
+    ({'later_mrd_status': 'negative'}, (False, False, True)),
+    ({'first_line_mrd_status': '  '}, (False, False, False)),
 ])
 def test_lines_recorded_for(fields, expected):
     assert lines_recorded_for(_patient(**fields)) == expected
@@ -358,3 +380,28 @@ def test_promop_outcome_reaches_the_formula_as_a_code(prior_therapy, stored_outc
         'treatment_refractory_status': 'Not Refractory',
     })
     assert pi.treatment_refractory_status == expected
+
+
+@pytest.mark.parametrize('mrd_status', ['negative', 'positive'])
+def test_mrd_status_alone_does_not_determine_refractory_status(mrd_status):
+    # The line is known to exist, but without a conventional outcome the
+    # overall status stays unknown whatever the MRD polarity is.
+    patient = _patient(prior_therapy='One line', first_line_mrd_status=mrd_status)
+    assert treatment_refractory_status_for(patient) is None
+
+
+@pytest.mark.parametrize('mrd_status', ['negative', 'positive'])
+@pytest.mark.parametrize('outcome, expected', [
+    ('CR', 'notRefractory'),
+    ('MR', 'notRefractory'),
+    ('SD', 'primaryRefractory'),
+    ('PD', 'primaryRefractory'),
+])
+def test_mrd_status_does_not_change_the_conventional_outcome_verdict(mrd_status, outcome, expected):
+    patient = _patient(
+        prior_therapy='One line',
+        first_line_therapy='VRd',
+        first_line_outcome=outcome,
+        first_line_mrd_status=mrd_status,
+    )
+    assert treatment_refractory_status_for(patient) == expected

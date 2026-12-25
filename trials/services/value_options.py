@@ -4,6 +4,7 @@ from django.db.models import F
 from django.core.cache import cache
 
 from trials.models import *
+from trials.services.patient_info.field_domains import MRD_STATUS
 from trials.services.patient_vocabulary import catalog_rows
 
 
@@ -28,7 +29,9 @@ class ValueOptions:
         # a code-only deploy would serve the old rows for an hour without this.
         # v6: cancerbot#6152 removes the Multi-Refractory refractory-status option.
         # v7: cancerbot#6150 adds the MM-only Minimal Response (MR) therapy outcome.
-        return 'ValueOptions.all_options.v7'
+        # v13: cancerbot#6151 moves MRD out of the therapy-outcome enums into the
+        # separate per-line MRD status options.
+        return 'ValueOptions.all_options.v13'
 
     @staticmethod
     def to_value_and_label(data):
@@ -428,9 +431,17 @@ class ValueOptions:
             'VGPR': 'Very Good Partial Response (VGPR)',
             'PR': 'Partial Response (PR)',
             'MR': 'Minimal Response (MR)',
-            'MRD': 'Minimal Residual Disease (MRD) Negativity',
             'SD': 'Stable Disease (SD)',
             'PD': 'Progressive Disease (PD)',
+        }
+
+    @property
+    def mrd_statuses(self):
+        # #6151: MRD status is a separate per-line attribute, not a treatment
+        # response. The blank value is an explicit Unknown answer.
+        return {
+            '': 'Unknown',
+            **MRD_STATUS,
         }
 
     def therapy_outcomes_by_disease_code(self, disease_code):
@@ -438,11 +449,12 @@ class ValueOptions:
 
         Per #4137 / #83: Breast Cancer uses RECIST (CR/PR/SD/PD) and Mantle
         Cell Lymphoma uses Cheson 2014 / Lugano 2014 (also CR/PR/SD/PD).
-        Neither uses IMWG-derived sCR/VGPR/MRD categories — those are
-        MM-specific. Per cancerbot#6150, Minimal Response (MR) is an IMWG
-        category for Multiple Myeloma only: MM gets the full enum including
-        MR, while FL / CLL and an unknown/empty disease keep the pre-#6150
-        seven-value enum without MR.
+        Neither uses IMWG-derived sCR/VGPR categories — those are MM-specific.
+        Per cancerbot#6150, Minimal Response (MR) is an IMWG category for
+        Multiple Myeloma only: MM gets the full enum including MR, while FL /
+        CLL and an unknown/empty disease keep the six-value base enum without
+        MR. Per cancerbot#6151, MRD negativity is no longer a therapy outcome;
+        it lives in the separate per-line MRD status attribute.
         """
         code = (disease_code or '').strip().upper()
         recist_outcomes = {
@@ -1128,6 +1140,9 @@ class ValueOptions:
             },
             'treatmentRefractoryStatus': {
                 'options': self.to_value_and_label(self.treatment_refractory_statuses)
+            },
+            'mrdStatus': {
+                'options': self.to_value_and_label(self.mrd_statuses)
             },
             'preExistingConditionCategories': {
                 'options': self.to_value_and_label(self.pre_existing_conditions())

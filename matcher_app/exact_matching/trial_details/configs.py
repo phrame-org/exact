@@ -135,6 +135,9 @@ ATTR_LABEL_MAPPING = {
     'splenomegalyRequired': 'Splenomegaly Required',
     'boneMarrowInvolvementRequired': 'Bone Marrow Involvement Required',
     'myelomaRelatedDisordersExcluded': 'Myeloma Related Disorders Excluded',
+    'firstLineMrdStatus': 'First Line MRD Status',
+    'secondLineMrdStatus': 'Second Line MRD Status',
+    'laterMrdStatus': 'Later MRD Status',
     'mgus': 'Monoclonal Gammopathy of Undetermined Significance (MGUS)',
     'smolderingMultipleMyeloma': 'Smoldering Multiple Myeloma',
     'waldenstromMacroglobulinemia': 'Waldenström Macroglobulinemia',
@@ -159,7 +162,10 @@ ATTR_DEPS_MAPPING = {
     'hrStatus': ['estrogenReceptorStatus', 'progesteroneReceptorStatus'],
     'tnbcStatus': ['estrogenReceptorStatus', 'progesteroneReceptorStatus', 'her2Status'],
     'tp53Disruption': ['cytogenicMarkers', 'molecularMarkers'],
-    'treatmentRefractoryStatus': ['priorTherapy', 'firstLineOutcome', 'secondLineOutcome', 'laterOutcome'],
+    'treatmentRefractoryStatus': [
+        'priorTherapy', 'firstLineOutcome', 'secondLineOutcome', 'laterOutcome',
+        'firstLineMrdStatus', 'secondLineMrdStatus', 'laterMrdStatus',
+    ],
 
     # Computed in pre_save signal
     'flipiScore': [
@@ -297,21 +303,27 @@ def get_treatment_attrs(patient_info):
         return [
             'prior_therapy',
             'first_line_therapy', 'first_line_date', 'first_line_outcome',
+            'first_line_mrd_status',
             'supportive_therapies'
         ]
     elif prior_therapy == 'Two lines':
         return [
             'prior_therapy',
             'first_line_therapy', 'first_line_date', 'first_line_outcome',
+            'first_line_mrd_status',
             'second_line_therapy', 'second_line_date', 'second_line_outcome',
+            'second_line_mrd_status',
             'supportive_therapies'
         ]
     else:
         return [
             'prior_therapy',
             'first_line_therapy', 'first_line_date', 'first_line_outcome',
+            'first_line_mrd_status',
             'second_line_therapy', 'second_line_date', 'second_line_outcome',
+            'second_line_mrd_status',
             'later_therapy', 'later_therapies', 'later_date', 'later_outcome',
+            'later_mrd_status',
             'supportive_therapies'
         ]
 

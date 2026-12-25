@@ -157,6 +157,22 @@ class TestNormalizePromopRowHttp:
         assert isinstance(wire['hemoglobin_level'], (int, float))
         assert isinstance(wire['white_blood_cell_count'], (int, float))
 
+    def test_mrd_status_survives_the_federation_roundtrip(self, authed_client):
+        from trials.services.patient_info.resolve import _build_in_memory
+
+        response = authed_client.post('/normalize-promop-row/', {
+            'disease': 'multiple myeloma',
+            'prior_therapy': 'More than two lines of therapy',
+            'first_line_mrd_status': 'negative',
+            'second_line_mrd_status': 'positive',
+            'later_mrd_status': None,
+        }, format='json')
+        assert response.status_code == 200
+        patient = _build_in_memory(response.json(), strict=True)
+        assert patient.first_line_mrd_status == 'negative'
+        assert patient.second_line_mrd_status == 'positive'
+        assert patient.later_mrd_status is None
+
     @pytest.mark.parametrize('answer', [None, False, True])
     def test_a_negated_answer_survives_the_federation_roundtrip(self, authed_client, answer):
         """The host posts this response back as its inline `patient_info`, so

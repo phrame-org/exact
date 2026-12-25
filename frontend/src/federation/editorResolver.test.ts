@@ -770,3 +770,87 @@ describe("resolveEditor", () => {
     }
   });
 });
+
+
+describe("retired MRD outcomes in the treatment-outcome editors", () => {
+  const outcomeEntry = (options: { value: string; label: string }[]) => ({
+    name: "firstLineOutcome",
+    label: "First Line Outcome",
+    type: "select",
+    value: "CR",
+    options,
+    upatientField: "first_line_outcome",
+  });
+
+  const options = [
+    { value: "CR", label: "Complete Response (CR)" },
+    { value: "MR", label: "Minimal Response (MR)" },
+    { value: "MRD", label: "Minimal Residual Disease (MRD) Negativity" },
+    { value: "Minimal Residual Disease Negativity", label: "Minimal Residual Disease Negativity" },
+    { value: "Minimal Residual Disease (MRD) Negativity", label: "Legacy label" },
+    { value: "mrd", label: "Lower-case legacy code" },
+    { value: "SD", label: "Stable Disease (SD)" },
+  ];
+
+  it("filters both retired spellings from descriptor options", () => {
+    const fields = described();
+    fields.first_line_outcome = {
+      kind: "direct",
+      writable: true,
+      target: "patient_record",
+      value_kind: "string",
+      options,
+    };
+    const result = decision(
+      resolveEditor("first_line_outcome", fields, {
+        surface: "subform",
+        entry: outcomeEntry(options),
+      }),
+      "handled",
+    );
+    if (result.state === "handled" && result.editor.kind === "scalar") {
+      expect(result.editor.options.map((option) => option.value)).toEqual(["CR", "MR", "SD"]);
+    }
+  });
+
+  it("filters them from the row vocabulary fallback too", () => {
+    const fields = described();
+    fields.second_line_outcome = {
+      kind: "direct",
+      writable: true,
+      target: "patient_record",
+      value_kind: "string",
+    };
+    const result = decision(
+      resolveEditor("second_line_outcome", fields, {
+        surface: "subform",
+        entry: { ...outcomeEntry(options), name: "secondLineOutcome" },
+      }),
+      "handled",
+    );
+    if (result.state === "handled" && result.editor.kind === "scalar") {
+      expect(result.editor.options.map((option) => option.value)).toEqual(["CR", "MR", "SD"]);
+    }
+  });
+
+  it("leaves non-outcome option lists untouched", () => {
+    const fields = described();
+    fields.later_mrd_status = {
+      kind: "direct",
+      writable: true,
+      target: "patient_record",
+      value_kind: "string",
+      options: [
+        { value: "", label: "Unknown" },
+        { value: "negative", label: "Negative" },
+        { value: "positive", label: "Positive" },
+      ],
+    };
+    const result = decision(resolveEditor("later_mrd_status", fields, context), "handled");
+    if (result.state === "handled" && result.editor.kind === "scalar") {
+      expect(result.editor.options.map((option) => option.value)).toEqual([
+        "negative", "positive",
+      ]);
+    }
+  });
+});

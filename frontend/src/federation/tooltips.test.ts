@@ -19,6 +19,10 @@ describe("outcome tooltip", () => {
     expect(tooltip).toContain("Does not meet MR or PR criteria but no disease progression either.");
   });
 
+  it("does not describe MRD as a treatment outcome", () => {
+    expect(FIELD_TOOLTIPS.outcome).not.toContain("Minimal Residual Disease");
+  });
+
   it("states the total marrow plasma-cell criterion for Complete Response", () => {
     const tooltip = FIELD_TOOLTIPS.outcome;
     expect(tooltip).toContain("No detectable M-protein in blood and urine, <5% plasma cells in bone marrow");

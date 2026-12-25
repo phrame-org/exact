@@ -409,7 +409,10 @@ REFRACTORY_MAP = {
 
 # PROMOP stores an outcome's name ("Stable Disease"); its label ("Stable
 # Disease (SD)") is mapped too. EXACT's _normalize_treatment_refractory_status
-# compares codes ('PD', 'SD', 'MRD', …).
+# compares codes ('PD', 'SD', 'MRD', …). cancerbot#6151 retired MRD as an
+# offered outcome; legacy values still map to the retired 'MRD' code so the
+# refractory formula reads them as an unknown conventional response, never as
+# refractory.
 OUTCOME_MAP = {
     'Complete Response': 'CR',
     'Complete Response (CR)': 'CR',
@@ -935,6 +938,17 @@ def normalize_promop_row(row: dict) -> dict:
     stage = row.get('stage')
     if stage:
         row['stage'] = re.sub(r'[A-C]$', '', stage)
+
+    # ── Per-line MRD status — map display labels to the closed-domain codes ──
+    # #6151: the field is negative/positive with blank/NULL as Unknown. Clear
+    # unsupported upstream values to Unknown so the federated inline round
+    # trip passes the strict domain check.
+    from trials.services.patient_info.field_domains import (
+        MRD_STATUS_FIELDS, mrd_status_code,
+    )
+    for _mf in MRD_STATUS_FIELDS:
+        if _mf in row:
+            row[_mf] = mrd_status_code(row[_mf])
 
     # ── Therapy line outcomes — map full-text labels to abbreviated IDs ──────────
     # Required so _normalize_treatment_refractory_status (which checks outcome codes)

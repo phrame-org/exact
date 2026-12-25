@@ -9,6 +9,7 @@ from django.db.models import Q
 from trials.services.patient_info.promop_adapter import (
     PROMOP_NEGATED_FIELDS, promop_race_label,
 )
+from trials.services.patient_info.field_domains import MRD_STATUS_FIELDS
 from trials.services.patient_info.normalize import (
     recompute_note, therapy_line_is_authorable,
 )
@@ -92,12 +93,15 @@ class TrialAttributes:
 
         # Per #4137 / cancerbot#6150 the treatment-outcome dropdown is
         # disease-aware: BC and MCL drop the MM-specific IMWG categories
-        # (including MM-only MR). The patient's disease drives the key, even
-        # when the trial has a different supported disease.
+        # (including MM-only MR). Per cancerbot#6151 MRD moved out of outcomes
+        # into the separate per-line MRD status options. The patient's disease
+        # drives the key, even when the trial has a different supported disease.
         outcome_options_key = self._therapy_outcome_options_key()
         self.all_options['firstLineOutcome'] = self.all_options[outcome_options_key]
         self.all_options['secondLineOutcome'] = self.all_options[outcome_options_key]
         self.all_options['laterOutcome'] = self.all_options[outcome_options_key]
+        for field in MRD_STATUS_FIELDS:
+            self.all_options[AttributeNames.get_by_snake_case(field)] = self.all_options['mrdStatus']
         self.all_options['preExistingConditionsExcluded'] = self.all_options['preExistingConditionCategories']
         self.all_options['therapyTypesRequired'] = self.all_options['therapyTypesAll']
         self.all_options['therapyTypesExcluded'] = self.all_options['therapyTypesAll']
@@ -209,7 +213,8 @@ class TrialAttributes:
 
     # Map a disease code → the per-disease therapy outcomes options key in
     # all_options. Unknown/empty diseases fall back to the back-compat
-    # `therapyOutcome` key (the seven-value IMWG enum without MM-only MR).
+    # `therapyOutcome` key (the six-value IMWG enum without MM-only MR; MRD is
+    # a separate per-line status, cancerbot#6151).
     _DISEASE_TO_OUTCOME_KEY = {
         'MM': 'therapyOutcomeMm',
         'FL': 'therapyOutcomeFl',
