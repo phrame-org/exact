@@ -939,6 +939,17 @@ def normalize_promop_row(row: dict) -> dict:
     if stage:
         row['stage'] = re.sub(r'[A-C]$', '', stage)
 
+    # ── Per-line MRD status — map display labels to the closed-domain codes ──
+    # #6151: the field is negative/positive with blank/NULL as Unknown. Clear
+    # unsupported upstream values to Unknown so the federated inline round
+    # trip passes the strict domain check.
+    from trials.services.patient_info.field_domains import (
+        MRD_STATUS_FIELDS, mrd_status_code,
+    )
+    for _mf in MRD_STATUS_FIELDS:
+        if _mf in row:
+            row[_mf] = mrd_status_code(row[_mf])
+
     # ── Therapy line outcomes — map full-text labels to abbreviated IDs ──────────
     # Required so _normalize_treatment_refractory_status (which checks outcome codes)
     # can correctly recompute treatment_refractory_status from outcome fields.

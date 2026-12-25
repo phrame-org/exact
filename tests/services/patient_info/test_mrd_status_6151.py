@@ -186,6 +186,27 @@ def test_promop_row_carries_mrd_status_to_patient_info():
     assert patient.later_mrd_status is None
 
 
+@pytest.mark.parametrize('stored, expected', [
+    ('negative', 'negative'),
+    ('Negative', 'negative'),
+    (' POSITIVE ', 'positive'),
+    ('', None),
+    ('unknown', None),
+    (123, None),
+])
+def test_promop_mrd_status_is_normalized_to_the_closed_domain(stored, expected):
+    normalized = normalize_promop_row({
+        'disease': 'multiple myeloma',
+        'prior_therapy': 'One line',
+        'first_line_mrd_status': stored,
+    })
+    assert normalized['first_line_mrd_status'] == expected
+
+    # The normalized row must survive the strict federated inline boundary.
+    patient = _build_in_memory(normalized, strict=True)
+    assert patient.first_line_mrd_status == expected
+
+
 @pytest.mark.parametrize('prior_therapy, expected', [
     ('More than two lines of therapy', ('negative', 'positive', 'negative')),
     ('Two lines', ('negative', 'positive', None)),

@@ -399,8 +399,6 @@ Partial Response (PR)
 ≥50% reduction in serum M-protein, ≥90% reduction in urine M-protein or <200 mg/24h, and ≥50% decrease in size of soft tissue plasmacytomas.
 Minimal Response (MR)
 Multiple myeloma only: ≥25% but <50% reduction in serum M-protein and 50–89% reduction in 24-hour urine M-protein when measurable; ≥50% reduction in soft tissue plasmacytomas if present; no new bone lesions or plasmacytomas. Use the response recorded by your oncology team.
-Minimal Residual Disease (MRD) Negativity
-No detectable myeloma cells in the bone marrow by next-generation sequencing (NGS) or flow cytometry. Best predictor of long-term remission.
 Stable Disease (SD)
 Does not meet MR or PR criteria but no disease progression either.
 Progressive Disease (PD)

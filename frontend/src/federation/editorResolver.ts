@@ -41,6 +41,22 @@ import type { NegativeSource, SubformEntry, TrialDetailField } from "./types";
 
 export type ResolverSurface = "row" | "subform";
 
+/** Treatment-outcome inputs share the retired MRD vocabulary (#6151). */
+const OUTCOME_FIELDS = new Set([
+  "first_line_outcome",
+  "second_line_outcome",
+  "later_outcome",
+]);
+const RETIRED_MRD_OUTCOMES = new Set([
+  "MRD",
+  "Minimal Residual Disease (MRD) Negativity",
+]);
+
+function withoutRetiredOutcomes(field: string, options: FieldOption[]): FieldOption[] {
+  if (!OUTCOME_FIELDS.has(field)) return options;
+  return options.filter((option) => !RETIRED_MRD_OUTCOMES.has(option.value.trim()));
+}
+
 export interface ScalarEditor {
   kind: "scalar";
   field: string;
@@ -824,6 +840,11 @@ function resolveEntry(
 
   const fromDescriptor = optionsOf(entry);
   const picker = control === "select" || control === "multiselect";
+  const rawOptions = fromDescriptor.length > 0
+    ? fromDescriptor
+    : picker
+      ? optionsOf(rowVocabulary)
+      : [];
   return {
     state: "handled",
     field,
@@ -831,11 +852,7 @@ function resolveEntry(
       kind: "scalar",
       field,
       control,
-      options: fromDescriptor.length > 0
-        ? fromDescriptor
-        : picker
-          ? optionsOf(rowVocabulary)
-          : [],
+      options: withoutRetiredOutcomes(field, rawOptions),
       multiple: entry.multiple === true || control === "multiselect",
       joined: control === "multiselect" && entry.multiple !== true,
       invert: false,
