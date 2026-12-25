@@ -49,6 +49,7 @@ const OUTCOME_FIELDS = new Set([
 ]);
 const RETIRED_MRD_OUTCOMES = new Set([
   "MRD",
+  "Minimal Residual Disease Negativity",
   "Minimal Residual Disease (MRD) Negativity",
 ]);
 

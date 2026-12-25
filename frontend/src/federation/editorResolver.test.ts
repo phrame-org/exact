@@ -786,6 +786,7 @@ describe("retired MRD outcomes in the treatment-outcome editors", () => {
     { value: "CR", label: "Complete Response (CR)" },
     { value: "MR", label: "Minimal Response (MR)" },
     { value: "MRD", label: "Minimal Residual Disease (MRD) Negativity" },
+    { value: "Minimal Residual Disease Negativity", label: "Minimal Residual Disease Negativity" },
     { value: "Minimal Residual Disease (MRD) Negativity", label: "Legacy label" },
     { value: "SD", label: "Stable Disease (SD)" },
   ];
