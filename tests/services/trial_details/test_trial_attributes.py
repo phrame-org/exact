@@ -177,8 +177,8 @@ class TestMclTrialAttributes:
         4-value outcome options on firstLineOutcome / secondLineOutcome /
         laterOutcome. The patient disease drives _therapy_outcome_options_key.
         Without 'mantle cell lymphoma' in _DISEASE_TO_OUTCOME_KEY, MCL fell
-        through to the union 'therapyOutcome' (7-value IMWG enum), leaking
-        sCR / VGPR / MRD codes that don't apply clinically.
+        through to the union 'therapyOutcome' (six-value IMWG enum), leaking
+        sCR / VGPR codes that don't apply clinically.
         """
         patient_info = PatientInfo(disease='mantle cell lymphoma')
         trial = TrialFactory(disease='mantle cell lymphoma')
@@ -190,7 +190,7 @@ class TestMclTrialAttributes:
             assert attrs.all_options[canonical] is attrs.all_options['therapyOutcomeMcl'], \
                 f'{canonical} should point at therapyOutcomeMcl for an MCL patient'
             assert attrs.all_options[canonical] is not attrs.all_options['therapyOutcome'], \
-                f'{canonical} must not leak the union 7-value enum for MCL'
+                f'{canonical} must not leak the union six-value enum for MCL'
 
         # Sanity: the MCL outcome set is the 4-value Cheson/Lugano subset.
         codes = {opt['value'] for opt in attrs.all_options['firstLineOutcome']['options']}

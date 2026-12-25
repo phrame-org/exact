@@ -117,8 +117,8 @@ export function SubformDialog({ field, entries, editing, onClose }: SubformDialo
 
             // The detailed outcome text describes the IMWG categories, which
             // include the MM-only MR; leave it off diseases whose options do
-            // not offer MR (BC/MCL use RECIST/Cheson, FL/CLL keep the 7-value
-            // enum without MR).
+            // not offer MR (BC/MCL use RECIST/Cheson, FL/CLL keep the six-value
+            // enum without MR; MRD is a separate status field, cancerbot#6151).
             const hasMr = entry.options?.some((opt) => opt.value === "MR");
             const tooltip = OUTCOME_ENTRY_NAMES.has(entry.name) && hasMr
               ? FIELD_TOOLTIPS.outcome

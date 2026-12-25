@@ -213,7 +213,8 @@ class TrialAttributes:
 
     # Map a disease code → the per-disease therapy outcomes options key in
     # all_options. Unknown/empty diseases fall back to the back-compat
-    # `therapyOutcome` key (the seven-value IMWG enum without MM-only MR).
+    # `therapyOutcome` key (the six-value IMWG enum without MM-only MR; MRD is
+    # a separate per-line status, cancerbot#6151).
     _DISEASE_TO_OUTCOME_KEY = {
         'MM': 'therapyOutcomeMm',
         'FL': 'therapyOutcomeFl',

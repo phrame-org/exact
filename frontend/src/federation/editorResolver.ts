@@ -48,14 +48,16 @@ const OUTCOME_FIELDS = new Set([
   "later_outcome",
 ]);
 const RETIRED_MRD_OUTCOMES = new Set([
-  "MRD",
-  "Minimal Residual Disease Negativity",
-  "Minimal Residual Disease (MRD) Negativity",
+  "mrd",
+  "minimal residual disease negativity",
+  "minimal residual disease (mrd) negativity",
 ]);
 
 function withoutRetiredOutcomes(field: string, options: FieldOption[]): FieldOption[] {
   if (!OUTCOME_FIELDS.has(field)) return options;
-  return options.filter((option) => !RETIRED_MRD_OUTCOMES.has(option.value.trim()));
+  return options.filter(
+    (option) => !RETIRED_MRD_OUTCOMES.has(option.value.trim().toLowerCase()),
+  );
 }
 
 export interface ScalarEditor {
