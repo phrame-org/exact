@@ -35,6 +35,7 @@ RECOMPUTED_ATTRIBUTES = frozenset({
     'country',
     'estimated_glomerular_filtration_rate',
     'first_line_date',
+    'first_line_mrd_status',
     'first_line_outcome',
     'first_line_therapy',
     'flipi_score',
@@ -43,6 +44,7 @@ RECOMPUTED_ATTRIBUTES = frozenset({
     'hr_status',
     'last_treatment',
     'later_date',
+    'later_mrd_status',
     'later_outcome',
     'later_therapies',
     'later_therapy',
@@ -56,6 +58,7 @@ RECOMPUTED_ATTRIBUTES = frozenset({
     'progression',
     'renal_adequacy_status',
     'second_line_date',
+    'second_line_mrd_status',
     'second_line_outcome',
     'second_line_therapy',
     'stem_cell_transplant_history',
@@ -86,6 +89,7 @@ RECOMPUTED_WHEN = {
         'M or F, and the creatinine units are a unit EXACT converts'
     ),
     'first_line_date': "cleared when prior therapy is 'None' or blank",
+    'first_line_mrd_status': "cleared when prior therapy is 'None' or blank",
     'first_line_outcome': "cleared when prior therapy is 'None' or blank",
     'first_line_therapy': "cleared when prior therapy is 'None' or blank",
     'flipi_score': (
@@ -100,6 +104,7 @@ RECOMPUTED_WHEN = {
     ),
     'high_risk_mcl_criteria': 'for a mantle cell lymphoma patient',
     'later_date': "cleared when prior therapy is 'Two lines', 'One line', 'None' or blank",
+    'later_mrd_status': "cleared when prior therapy is 'Two lines', 'One line', 'None' or blank",
     'later_outcome': "cleared when prior therapy is 'Two lines', 'One line', 'None' or blank",
     'later_therapies': "cleared when prior therapy is 'Two lines', 'One line', 'None' or blank",
     'later_therapy': "cleared when prior therapy is 'Two lines', 'One line', 'None' or blank",
@@ -115,6 +120,7 @@ RECOMPUTED_WHEN = {
         'it alone'
     ),
     'second_line_date': "cleared when prior therapy is 'One line', 'None' or blank",
+    'second_line_mrd_status': "cleared when prior therapy is 'One line', 'None' or blank",
     'second_line_outcome': "cleared when prior therapy is 'One line', 'None' or blank",
     'second_line_therapy': "cleared when prior therapy is 'One line', 'None' or blank",
     'stem_cell_transplant_history': (
@@ -243,7 +249,7 @@ LINE_FIELDS_BY_PRIOR_THERAPY = {
 
 #: The parts of a line the trial-detail subform authors. The rest of a line's
 #: columns (concept ids, per-line lists, end dates) stay derivation's.
-AUTHORABLE_LINE_PARTS = frozenset({'therapy', 'date', 'outcome'})
+AUTHORABLE_LINE_PARTS = frozenset({'therapy', 'date', 'outcome', 'mrd_status'})
 
 
 def therapy_line_is_authorable(pi_field_name, prior_therapy) -> bool:
@@ -272,6 +278,7 @@ def _normalize_therapy_lines(pi) -> None:
         pi.later_therapy = None
         pi.later_date = None
         pi.later_outcome = None
+        pi.later_mrd_status = None
         return
 
     if pi.prior_therapy == 'One line':
@@ -279,9 +286,11 @@ def _normalize_therapy_lines(pi) -> None:
         pi.later_therapy = None
         pi.later_date = None
         pi.later_outcome = None
+        pi.later_mrd_status = None
         pi.second_line_therapy = None
         pi.second_line_date = None
         pi.second_line_outcome = None
+        pi.second_line_mrd_status = None
         return
 
     if pi.prior_therapy in ('None', '', None):
@@ -289,12 +298,15 @@ def _normalize_therapy_lines(pi) -> None:
         pi.later_therapy = None
         pi.later_date = None
         pi.later_outcome = None
+        pi.later_mrd_status = None
         pi.second_line_therapy = None
         pi.second_line_date = None
         pi.second_line_outcome = None
+        pi.second_line_mrd_status = None
         pi.first_line_therapy = None
         pi.first_line_date = None
         pi.first_line_outcome = None
+        pi.first_line_mrd_status = None
         pi.supportive_therapies = []
         pi.supportive_therapy_date = None
         if pi.prior_therapy == 'None':

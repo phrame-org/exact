@@ -237,7 +237,7 @@ class TestTherapyOutcomeOptionsFollowPatientDisease:
     the trial has a different supported disease (the historical CB mismatch
     bug)."""
 
-    BASE_OUTCOMES = {'CR', 'sCR', 'VGPR', 'PR', 'MRD', 'SD', 'PD'}
+    BASE_OUTCOMES = {'CR', 'sCR', 'VGPR', 'PR', 'SD', 'PD'}
     MM_OUTCOMES = BASE_OUTCOMES | {'MR'}
     BC_OUTCOMES = {'CR', 'PR', 'SD', 'PD'}
 
@@ -264,6 +264,9 @@ class TestTherapyOutcomeOptionsFollowPatientDisease:
         for key in ('firstLineOutcome', 'secondLineOutcome', 'laterOutcome'):
             values = {o['value'] for o in attrs.all_options[key]['options']}
             assert values == expected
+        for key in ('firstLineMrdStatus', 'secondLineMrdStatus', 'laterMrdStatus'):
+            values = {o['value'] for o in attrs.all_options[key]['options']}
+            assert values == {'', 'negative', 'positive'}
         assert ('MR' in {o['value'] for o in attrs.all_options['firstLineOutcome']['options']}) is (
             patient_disease == 'multiple myeloma'
         )

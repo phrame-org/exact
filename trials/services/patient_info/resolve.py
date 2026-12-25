@@ -405,6 +405,18 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
         # field: a NaN sent for a text column would otherwise turn into None
         # before it could be named (#479).
         _reject_malformed_text(filtered, PatientInfo)
+        # cancerbot#6151: MRD status is a closed domain (negative / positive,
+        # blank or NULL = Unknown). Refuse anything else at the inline boundary.
+        from trials.services.patient_info.field_domains import (
+            MRD_STATUS, MRD_STATUS_FIELDS,
+        )
+        for field in MRD_STATUS_FIELDS:
+            if field not in filtered:
+                continue
+            value = filtered[field]
+            if value in (None, '') or (isinstance(value, str) and value in MRD_STATUS):
+                continue
+            raise MalformedPatientValue(field, 'negative, positive, blank or null', value)
     # Coerce date strings from JSON into proper date objects
     _coerce_dates(filtered, PatientInfo, strict)
     # Coerce numeric strings into proper numeric types (CB API can send "10.20" etc.)

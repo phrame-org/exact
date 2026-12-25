@@ -6,6 +6,8 @@ to eliminate DB table requirements and migrations.
 """
 from functools import cached_property
 
+from trials.services.patient_info.field_domains import choices_for
+
 from django.db.models import (
     BooleanField,
     CharField,
@@ -98,9 +100,14 @@ _FIELDS = [
     _f(TextField, 'first_line_therapy'),
     _f(DateField, 'first_line_date'),
     _f(TextField, 'first_line_outcome'),
+    # #6151: MRD status is a separate per-line attribute, not a conventional
+    # treatment response; it must not independently determine refractory
+    # status. Closed domain: negative / positive, blank or NULL = Unknown.
+    _f(TextField, 'first_line_mrd_status', choices=choices_for('first_line_mrd_status')),
     _f(TextField, 'second_line_therapy'),
     _f(DateField, 'second_line_date'),
     _f(TextField, 'second_line_outcome'),
+    _f(TextField, 'second_line_mrd_status', choices=choices_for('second_line_mrd_status')),
     _f(TextField, 'later_therapy'),
     _f(JSONField, 'later_therapies', default=list),
     # Component concept_ids supplied directly by PROMOP (promop#189) under OMOP mode.
@@ -129,6 +136,7 @@ _FIELDS = [
     _f(TextField, 'therapy_release_id', default=None),
     _f(DateField, 'later_date'),
     _f(TextField, 'later_outcome'),
+    _f(TextField, 'later_mrd_status', choices=choices_for('later_mrd_status')),
     _f(TextField, 'old_supportive_therapies'),
     _f(JSONField, 'supportive_therapies', default=list),
     _f(DateField, 'supportive_therapy_date'),

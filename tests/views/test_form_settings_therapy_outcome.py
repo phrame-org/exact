@@ -5,10 +5,10 @@ Calling /form-settings/?disease=BC or ?disease=MCL downgrades the union
 therapyOutcome enum to the 4-value RECIST / Cheson-Lugano subset
 (CR / PR / SD / PD). MM sees the pre-existing IMWG enum plus the MM-only
 Minimal Response (MR, cancerbot#6150). FL / CLL and the back-compat union
-keep the seven-value IMWG enum without MR. Without this override, BC or MCL
+keep the six-value IMWG enum without MR. Without this override, BC or MCL
 patients on a frontend that reads /form-settings/ therapyOutcome see
-MM-specific IMWG categories (sCR / VGPR / MRD, and for MM MR) that don't
-apply clinically.
+MM-specific IMWG categories (sCR / VGPR, and for MM MR) that don't
+apply clinically. MRD moved out of outcomes into `mrdStatus` (cancerbot#6151).
 """
 import pytest
 from unittest.mock import MagicMock
@@ -18,7 +18,7 @@ from trials.services.value_options import ValueOptions
 
 
 BC_OUTCOMES = {'CR', 'PR', 'SD', 'PD'}
-BASE_OUTCOMES = {'CR', 'sCR', 'VGPR', 'PR', 'MRD', 'SD', 'PD'}
+BASE_OUTCOMES = {'CR', 'sCR', 'VGPR', 'PR', 'SD', 'PD'}
 MM_OUTCOMES = BASE_OUTCOMES | {'MR'}
 
 
@@ -127,6 +127,17 @@ class TestFormSettingsTherapyOutcomeOverride:
             assert set(codes) == MM_OUTCOMES
         else:
             assert set(codes) == BASE_OUTCOMES
+
+    @pytest.mark.django_db
+    def test_mrd_status_options_are_published(self):
+        data = _form_settings_response('')
+        assert data['mrdStatus'] == {
+            'options': [
+                {'value': '', 'label': 'Unknown'},
+                {'value': 'negative', 'label': 'Negative'},
+                {'value': 'positive', 'label': 'Positive'},
+            ]
+        }
 
     @pytest.mark.django_db
     def test_per_disease_outcome_keys_still_present(self):

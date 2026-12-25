@@ -17,9 +17,15 @@ from tests.factories import TrialFactory
 
 pytestmark = pytest.mark.django_db
 
-FIRST = {'first_line_therapy', 'first_line_date', 'first_line_outcome'}
-SECOND = {'second_line_therapy', 'second_line_date', 'second_line_outcome'}
-LATER = {'later_therapy', 'later_date', 'later_outcome'}
+FIRST = {
+    'first_line_therapy', 'first_line_date', 'first_line_outcome',
+    'first_line_mrd_status',
+}
+SECOND = {
+    'second_line_therapy', 'second_line_date', 'second_line_outcome',
+    'second_line_mrd_status',
+}
+LATER = {'later_therapy', 'later_date', 'later_outcome', 'later_mrd_status'}
 
 
 def _entries(patient_info, prior_therapy):
@@ -77,7 +83,9 @@ def test_only_the_authored_parts_are_released(patient_info):
 def test_the_rule_releases_only_the_claimed_line_and_its_authored_parts():
     assert set(LINE_FIELDS_BY_PRIOR_THERAPY) == {'first_line_', 'second_line_', 'later_'}
     assert therapy_line_is_authorable('later_therapy', 'More than two lines of therapy')
+    assert therapy_line_is_authorable('later_mrd_status', 'More than two lines of therapy')
     assert not therapy_line_is_authorable('later_therapy', 'Two lines')
+    assert not therapy_line_is_authorable('later_mrd_status', 'Two lines')
     assert not therapy_line_is_authorable('later_therapy_ids', 'More than two lines of therapy')
     assert not therapy_line_is_authorable('later_start_date', 'More than two lines of therapy')
     assert not therapy_line_is_authorable('first_line_component_ids', 'One line')

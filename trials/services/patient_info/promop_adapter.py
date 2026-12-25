@@ -409,7 +409,10 @@ REFRACTORY_MAP = {
 
 # PROMOP stores an outcome's name ("Stable Disease"); its label ("Stable
 # Disease (SD)") is mapped too. EXACT's _normalize_treatment_refractory_status
-# compares codes ('PD', 'SD', 'MRD', …).
+# compares codes ('PD', 'SD', 'MRD', …). cancerbot#6151 retired MRD as an
+# offered outcome; legacy values still map to the retired 'MRD' code so the
+# refractory formula reads them as an unknown conventional response, never as
+# refractory.
 OUTCOME_MAP = {
     'Complete Response': 'CR',
     'Complete Response (CR)': 'CR',

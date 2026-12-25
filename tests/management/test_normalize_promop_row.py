@@ -237,8 +237,12 @@ PROMOP_OUTCOMES = [
 def test_promop_outcome_codes_are_supported_by_exact():
     from trials.services.value_options import ValueOptions
     # EXACT also carries the MM-only Minimal Response (MR, cancerbot#6150)
-    # ahead of PROMOP's catalog; every PROMOP outcome must still be known.
-    assert {code for code, _, _ in PROMOP_OUTCOMES} <= set(ValueOptions().therapy_outcomes)
+    # ahead of PROMOP's catalog. MRD is no longer offered as a therapy outcome
+    # (#6151); legacy PROMOP values still map to the retired code so they read
+    # as an unknown conventional response.
+    codes = {code for code, _, _ in PROMOP_OUTCOMES}
+    assert codes - {'MRD'} <= set(ValueOptions().therapy_outcomes)
+    assert 'MRD' not in ValueOptions().therapy_outcomes
 
 
 @pytest.mark.parametrize('code, value, label', PROMOP_OUTCOMES)

@@ -10,6 +10,15 @@ needed before the overall classification can be determined (her example:
 1L SD, 2L MRD), and unknown must never be read as not refractory. So any line
 whose outcome is MRD makes the overall status unknown (None).
 
+cancerbot#6151 (SME 2026-12-03 point 2): MRD moves out of the treatment-response
+dropdown into a separate per-line attribute. Its polarity (negative/positive)
+does not participate in refractory classification; a recorded MRD status only
+counts as evidence that its line was received, so the line still needs a
+conventional response before the overall status is known. Legacy rows may still
+hold the retired MRD outcome code or its old display label until the data
+migration / cleanup runs; both keep reading as "no conventional response"
+(Unknown).
+
 cancerbot#5650 (SME, 2026-12-08, the "Proposed" column of
 https://github.com/cancerbot-org/cancerbot/issues/5650#issuecomment-7526674455):
 a line the patient received whose outcome is not entered also makes the overall
@@ -43,9 +52,17 @@ from exact_matching.patient_info.therapy_rows import normalize_therapy_rows
 
 REFRACTORY_OUTCOMES = frozenset({'SD', 'PD'})
 
+#: Retired MRD outcome spellings still found in legacy rows. They record no
+#: conventional response for the line; any of them leaves the overall status
+#: undetermined. New answers live in the per-line ``*_mrd_status`` fields.
+LEGACY_MRD_OUTCOMES = frozenset({
+    'MRD',
+    'Minimal Residual Disease (MRD) Negativity',
+})
+
 # Outcomes that record no conventional response for the line; any of them
 # leaves the overall status undetermined.
-NO_RESPONSE_OUTCOMES = frozenset({'MRD'})
+NO_RESPONSE_OUTCOMES = LEGACY_MRD_OUTCOMES
 
 REFRACTORY_STATUS_LEVELS = (
     'notRefractory',        # "Not Refractory (progression halted)"
@@ -125,14 +142,25 @@ def compute_treatment_refractory_status(prior_therapy, first_line_outcome, secon
 
 
 def lines_recorded_for(patient_info):
-    """Whether each line slot records a therapy or a date (outcomes aside)."""
+    """Whether each line slot records a therapy, a date or an MRD status.
+
+    Outcomes are still read separately by the formula. ``*_mrd_status`` is
+    only line-received evidence: it never decides refractory status by itself,
+    but clearing a legacy MRD outcome in the migration must not erase the fact
+    that the line existed.
+    """
     return (
-        not _is_blank(patient_info.first_line_therapy) or patient_info.first_line_date is not None,
-        not _is_blank(patient_info.second_line_therapy) or patient_info.second_line_date is not None,
+        not _is_blank(patient_info.first_line_therapy)
+        or patient_info.first_line_date is not None
+        or not _is_blank(getattr(patient_info, 'first_line_mrd_status', None)),
+        not _is_blank(patient_info.second_line_therapy)
+        or patient_info.second_line_date is not None
+        or not _is_blank(getattr(patient_info, 'second_line_mrd_status', None)),
         (
             not _is_blank(patient_info.later_therapy)
             or bool(normalize_therapy_rows(patient_info.later_therapies))
             or patient_info.later_date is not None
+            or not _is_blank(getattr(patient_info, 'later_mrd_status', None))
         ),
     )
 
