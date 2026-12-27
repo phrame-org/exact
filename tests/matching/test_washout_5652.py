@@ -804,7 +804,7 @@ def test_malformed_zero_line_date_stays_unresolved():
     assert not PatientInfoAttributes(surface).last_treatment_is_known()
 
 
-@pytest.mark.parametrize('bad_number', [3.5, '3.5'])
+@pytest.mark.parametrize('bad_number', [3.5, '3.5', '3.0000000000000001', '1e-9999999999999999999999', 'Infinity', 'NaN'])
 def test_fractional_episode_number_is_unresolved_on_legacy_selection(bad_number):
     dated = _days_ago(75)
     patient = PatientInfo(
@@ -820,6 +820,58 @@ def test_fractional_episode_number_is_unresolved_on_legacy_selection(bad_number)
         last_treatment=dated,
     )
     assert not PatientInfoAttributes(patient).last_treatment_is_known()
+
+
+def test_integral_decimal_string_uses_positional_fallback():
+    first_date = _days_ago(150)
+    patient = PatientInfo(
+        disease=DISEASE,
+        prior_therapy='More than two lines of therapy',
+        later_therapy='Pomalidomide',
+        later_date=first_date,
+        later_therapies=[
+            {'lineNumber': '3.0', 'therapy': 'VRd', 'date': first_date.isoformat()},
+            {'therapy': 'Carfilzomib'},
+        ],
+        last_treatment=first_date,
+    )
+    assert not PatientInfoAttributes(patient).last_treatment_is_known()
+
+    end = _days_ago(75)
+    surface = _Surface(_Record(
+        disease=DISEASE,
+        prior_therapy='Two lines',
+        therapy_lines_count=2,
+        later_therapies=[{
+            'lineNumber': 3,
+            'startDate': _days_ago(100).isoformat(),
+            'endDate': _days_ago(90).isoformat(),
+        }, {
+            'lineNumber': '3.0',
+            'startDate': _days_ago(85).isoformat(),
+            'endDate': end.isoformat(),
+        }],
+        last_treatment=end,
+    ))
+    assert surface.last_treatment == end
+    assert PatientInfoAttributes(surface).last_treatment_is_known()
+
+
+def test_nonstandard_numeric_string_uses_unnumbered_fallback():
+    dated = _days_ago(75)
+    patient = PatientInfo(
+        disease=DISEASE,
+        prior_therapy='More than two lines of therapy',
+        later_therapy='Pomalidomide',
+        later_date=dated,
+        later_therapies=[{
+            'lineNumber': '3_.5',
+            'therapy': 'Pomalidomide',
+            'date': dated.isoformat(),
+        }],
+        last_treatment=dated,
+    )
+    assert PatientInfoAttributes(patient).last_treatment_is_known()
 
 
 def test_legacy_zero_ordinal_preserves_cb_selection():
@@ -951,7 +1003,7 @@ def test_noncontiguous_episode_numbers_use_the_recorded_line_count(omop):
         assert _status(trial, patient) == 'matched'
 
 
-@pytest.mark.parametrize('bad_number', [3.5, '3.5'])
+@pytest.mark.parametrize('bad_number', [3.5, '3.5', '3.0000000000000001', '1e-9999999999999999999999', 'Infinity', 'NaN'])
 def test_fractional_episode_number_does_not_merge_into_completed_line(bad_number):
     end = _days_ago(75)
     surface = _Surface(_Record(
