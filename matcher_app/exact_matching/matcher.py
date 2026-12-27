@@ -13,6 +13,7 @@ from exact_matching.therapy_match_profile import THERAPY_MATCH_PROFILE
 from exact_matching.omop.languages_match_profile import (
     LANGUAGES_MATCH_PROFILE, LEGACY_LANGUAGES_MATCH_PROFILE, omop_languages_enabled,
 )
+from exact_matching.patient_info.last_treatment import parse_date
 from exact_matching.patient_info.therapy_rows import therapy_codes
 from exact_matching.patient_info.language_capability import (
     asked_languages as legacy_asked_languages,
@@ -930,12 +931,21 @@ class UserToTrialAttrMatcher:
         if ctx.has_no_prior_therapy:
             return 'matched'
 
-        if ctx.value is None:
+        if ctx.value is None or not self.patient_info_attr.last_treatment_is_known():
             return 'unknown'
 
-        current_washout_period_in_days = (dt.date.today() - ctx.value).days
+        last_treatment = parse_date(ctx.value)
+        if last_treatment is None:
+            return 'unknown'
+        current_washout_period_in_days = (dt.date.today() - last_treatment).days
 
-        return 'matched' if trial_attr_value < current_washout_period_in_days else 'not_matched'
+        if trial_attr_value < current_washout_period_in_days:
+            return 'matched'
+        # cb#5652: a not-yet-satisfied washout is neutral/potential, never a
+        # mismatch. The trial can become eligible later as the calculated
+        # duration grows; only the attribute itself must not exclude it (or
+        # show the red mismatch mark).
+        return 'unknown'
 
     def _match_treatment_refractory_status(self, ctx):
         trial_attr_not_refractory_required = getattr(self.trial, 'not_refractory_required')

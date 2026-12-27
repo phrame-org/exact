@@ -198,6 +198,12 @@ def normalize_patient_info(pi) -> None:
     from trials.services.patient_info.patient_info_attributes import PatientInfoAttributes
     from trials.services.patient_info.convertors.egfr_calculator import EgfrCalculator
 
+    from exact_matching.patient_info.last_treatment import is_promop_shaped
+    promop_shaped = is_promop_shaped(pi)
+    if promop_shaped:
+        # Validate the latest line before _normalize_therapy_lines clears the
+        # fields its reduced prior-therapy label would hide (cb#5652).
+        _normalize_last_treatment(pi)
     _normalize_therapy_lines(pi)
     _normalize_treatment_refractory_status(pi)
     _normalize_geo_point(pi)
@@ -206,7 +212,8 @@ def normalize_patient_info(pi) -> None:
     _normalize_hr_status(pi)
     _normalize_metastatic_status(pi)
     _normalize_measurable_disease_imwg(pi)
-    _normalize_last_treatment(pi)
+    if not promop_shaped:
+        _normalize_last_treatment(pi)
     _normalize_mcl_derivations(pi)
 
     attr = PatientInfoAttributes(pi)
@@ -464,6 +471,21 @@ def _normalize_measurable_disease_imwg(pi) -> None:
 
 
 def _normalize_last_treatment(pi) -> None:
+    from exact_matching.patient_info.last_treatment import (
+        is_promop_shaped,
+        parse_date,
+        promop_confirmed_last_treatment,
+    )
+    if is_promop_shaped(pi):
+        # PROMOP's line columns split start and end. Supply only the confirmed
+        # end of the latest completed line; never fall back to a start date or
+        # an earlier line (cb#5652).
+        evidence, confirmed = promop_confirmed_last_treatment(pi)
+        if evidence:
+            pi.last_treatment = confirmed
+        else:
+            pi.last_treatment = parse_date(getattr(pi, 'last_treatment', None))
+        return
     pi.last_treatment = pi.later_date or pi.second_line_date or pi.first_line_date
 
 

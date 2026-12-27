@@ -1284,6 +1284,13 @@ class TrialAttributes:
 
         def user_value_for_trial(user_attr):
             # #5986: qualitative answers; no per-trial threshold recomputation.
+            if (
+                user_attr == 'last_treatment'
+                and not self._patient_info_attr.last_treatment_is_known()
+            ):
+                # A legacy fallback date from an earlier line is not a
+                # confirmed washout date to display (cb#5652).
+                return None
             return self._patient_info_attr.get_value(user_attr)
 
         for user_attr in mapping.keys():

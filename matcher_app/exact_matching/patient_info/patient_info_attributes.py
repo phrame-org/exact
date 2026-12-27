@@ -31,6 +31,12 @@ from exact_matching.patient_info.renal_adequacy import (
     SCR_ULN,
     SCR_UNITS,
 )
+from exact_matching.patient_info.last_treatment import (
+    is_promop_shaped,
+    legacy_last_treatment_is_known,
+    parse_date,
+    promop_confirmed_last_treatment,
+)
 from exact_matching.patient_info.zero_readings import is_zero_reading
 from exact_matching.utils import disease_code_for
 from exact_matching.trial_details.configs import *
@@ -270,6 +276,28 @@ class PatientInfoAttributes:
     def __init__(self, patient_info):
         self.patient_info = patient_info
         self.mapping = USER_TO_TRIAL_ATTRS_MAPPING
+
+    def last_treatment_is_known(self):
+        """Whether ``last_treatment`` is a confirmed latest-line end date.
+
+        Legacy PatientInfo falls back to an earlier line when the newest line
+        has no date; that fallback is not a confirmed washout duration
+        (cb#5652). A PROMOP surface supplies its own confirmed latest end date
+        (never a start date or an earlier line's fallback).
+        """
+        surface_check = getattr(
+            type(self.patient_info), 'last_treatment_is_known', None)
+        if callable(surface_check):
+            return bool(surface_check(self.patient_info))
+        if is_promop_shaped(self.patient_info):
+            stored = parse_date(getattr(self.patient_info, 'last_treatment', None))
+            if stored is None:
+                return False
+            evidence, confirmed = promop_confirmed_last_treatment(self.patient_info)
+            if not evidence:
+                return True
+            return confirmed is not None and stored == confirmed
+        return legacy_last_treatment_is_known(self.patient_info)
 
     def is_attr_blank(self, attr_name):
         if attr_name == 'languages_skills' and omop_languages_enabled():

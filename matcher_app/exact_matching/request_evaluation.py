@@ -178,6 +178,9 @@ class RequestEvaluation:
         # (cb#5986) and any investigator-assessed attribute (cb#6155).
         settled = tuple(name for name, meta in USER_TO_TRIAL_ATTRS_MAPPING.items()
                         if meta.get('false_is_an_answer') or meta.get('investigator_assessed'))
+        # cb#5652: a known last_treatment stays potential on an unsatisfied
+        # washout but is not a fill-in question. The shared policy decides it.
+        settled = (*settled, 'last_treatment')
         self._not_actionable = frozenset(settled) - frozenset(
             answered_false_is_not_missing(settled, self.patient_info))
         self._batch_reader = batch_reader
