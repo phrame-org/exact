@@ -18,6 +18,7 @@ Extracted from `trials/management/commands/search_trials_for_patients.py`
 without depending on the management command. The management command
 re-exports the private aliases for backward compat with existing tests.
 """
+import ast
 import json
 import logging
 import re
@@ -1266,8 +1267,11 @@ def build_patient_info_from_promop_row(row: dict):
         if col in JSON_FIELDS and isinstance(val, str):
             try:
                 val = json.loads(val)
-            except (json.JSONDecodeError, TypeError):
-                val = [val] if val else []
+            except (json.JSONDecodeError, TypeError, RecursionError):
+                try:
+                    val = ast.literal_eval(val)
+                except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+                    val = [val] if val else []
         if not val and col in JSON_FIELDS:
             continue
         if isinstance(val, date):

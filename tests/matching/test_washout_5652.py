@@ -1009,6 +1009,64 @@ def test_malformed_later_rows_snapshot_is_preserved():
         assert not PatientInfoAttributes(patient).last_treatment_is_known()
 
 
+def test_inline_python_repr_later_rows_are_decoded_for_washout():
+    end = _days_ago(75)
+    row = {
+        'disease': DISEASE,
+        'therapy_lines_count': 2,
+        'first_line_start_date': _days_ago(120).isoformat(),
+        'first_line_end_date': _days_ago(100).isoformat(),
+        'last_treatment': end.isoformat(),
+        'later_therapies': str([{
+            'lineNumber': 3,
+            'therapy': 'Pomalidomide',
+            'startDate': _days_ago(100).isoformat(),
+            'endDate': end.isoformat(),
+        }]),
+    }
+    built = build_patient_info_from_promop_row(dict(row))
+    inline = _build_in_memory(dict(row), strict=True)
+    for patient in (built, inline):
+        assert patient.last_treatment == end
+        assert PatientInfoAttributes(patient).last_treatment_is_known()
+
+
+def test_inline_blank_later_rows_do_not_hide_confirmed_first_line():
+    end = _days_ago(75)
+    patient = _build_in_memory({
+        'disease': DISEASE,
+        'therapy_lines_count': 1,
+        'first_line_start_date': _days_ago(120).isoformat(),
+        'first_line_end_date': end.isoformat(),
+        'last_treatment': end.isoformat(),
+        'later_therapies': '   ',
+    }, strict=True)
+    assert patient.last_treatment == end
+    assert PatientInfoAttributes(patient).last_treatment_is_known()
+
+
+@pytest.mark.parametrize('deep_value', [
+    '[' * 2000 + ']' * 2000,
+    pytest.param(None, id='nested-list'),
+])
+def test_deeply_nested_concept_evidence_is_unresolved_not_a_500(deep_value):
+    if deep_value is None:
+        deep_value = 0
+        for _ in range(2000):
+            deep_value = [deep_value]
+    end = _days_ago(75)
+    patient = _build_in_memory({
+        'disease': DISEASE,
+        'therapy_lines_count': 1,
+        'first_line_start_date': _days_ago(120).isoformat(),
+        'first_line_end_date': end.isoformat(),
+        'last_treatment': end.isoformat(),
+        'later_therapy_ids': deep_value,
+    }, strict=True)
+    assert patient.last_treatment is None
+    assert not PatientInfoAttributes(patient).last_treatment_is_known()
+
+
 def test_nonempty_json_encoded_later_rows_are_decoded_for_washout():
     from trials.services.patient_info.promop_adapter import normalize_promop_row
     import json

@@ -93,19 +93,41 @@ def _empty_concept(value):
     return False
 
 
+_CONCEPT_EVIDENCE_MAX_DEPTH = 32
+
+
 def _has_concept_evidence(value):
-    if isinstance(value, str):
-        text = value.strip()
-        if text[:1] in ('[', '{'):
-            try:
-                return _has_concept_evidence(json.loads(text))
-            except (ValueError, TypeError):
+    """Whether a concept field holds a non-sentinel id; malformed/deep = yes.
+
+    Traversal is iterative and depth-bounded: source-only PROMOP concept fields
+    can carry arbitrary containers, and a deeply nested value must resolve to
+    Unknown, never escape as RecursionError.
+    """
+    stack = [(value, 0)]
+    while stack:
+        item, depth = stack.pop()
+        if depth > _CONCEPT_EVIDENCE_MAX_DEPTH:
+            return True
+        if isinstance(item, str):
+            text = item.strip()
+            if text[:1] in ('[', '{'):
+                try:
+                    decoded = json.loads(text)
+                except (ValueError, TypeError, RecursionError):
+                    return True
+                stack.append((decoded, depth + 1))
+            elif not _empty_concept(text):
                 return True
-    if isinstance(value, dict):
-        return any(_has_concept_evidence(item) for item in value.values())
-    if isinstance(value, (list, tuple, set, frozenset)):
-        return any(_has_concept_evidence(item) for item in value)
-    return not _empty_concept(value)
+            continue
+        if isinstance(item, dict):
+            stack.extend((child, depth + 1) for child in item.values())
+            continue
+        if isinstance(item, (list, tuple, set, frozenset)):
+            stack.extend((child, depth + 1) for child in item)
+            continue
+        if not _empty_concept(item):
+            return True
+    return False
 
 
 def _has_line_evidence(name, value):
