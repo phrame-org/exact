@@ -610,17 +610,15 @@ class TestTrialQuerySet:
 
         assert Trial.objects.count() == 3
 
-        last_treatment = None
-        assert list(Trial.objects.eligible_for_washout_period_duration(last_treatment).order_by('id')) == [t1, t2, t3]
-
-        last_treatment = dt.date.today() - dt.timedelta(days=25)
-        assert list(Trial.objects.eligible_for_washout_period_duration(last_treatment).order_by('id')) == [t1]
-
-        last_treatment = dt.date.today() - dt.timedelta(days=75)
-        assert list(Trial.objects.eligible_for_washout_period_duration(last_treatment).order_by('id')) == [t1, t2]
-
-        last_treatment = dt.date.today() - dt.timedelta(days=110)
-        assert list(Trial.objects.eligible_for_washout_period_duration(last_treatment).order_by('id')) == [t1, t2, t3]
+        # cb#5652: washout never excludes a trial by itself; unsatisfied and
+        # unknown cases stay in scope and are classified as Potential.
+        for last_treatment in (
+            None,
+            dt.date.today() - dt.timedelta(days=25),
+            dt.date.today() - dt.timedelta(days=75),
+            dt.date.today() - dt.timedelta(days=110),
+        ):
+            assert list(Trial.objects.eligible_for_washout_period_duration(last_treatment).order_by('id')) == [t1, t2, t3]
 
     @pytest.mark.django_db
     @pytest.mark.parametrize('flag', [False, True])

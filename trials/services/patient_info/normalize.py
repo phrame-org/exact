@@ -464,6 +464,21 @@ def _normalize_measurable_disease_imwg(pi) -> None:
 
 
 def _normalize_last_treatment(pi) -> None:
+    from exact_matching.patient_info.last_treatment import (
+        is_promop_shaped,
+        parse_date,
+        promop_confirmed_last_treatment,
+    )
+    if is_promop_shaped(pi):
+        # PROMOP's line columns split start and end. Supply only the confirmed
+        # end of the latest completed line; never fall back to a start date or
+        # an earlier line (cb#5652).
+        evidence, confirmed = promop_confirmed_last_treatment(pi)
+        if evidence:
+            pi.last_treatment = confirmed
+        else:
+            pi.last_treatment = parse_date(getattr(pi, 'last_treatment', None))
+        return
     pi.last_treatment = pi.later_date or pi.second_line_date or pi.first_line_date
 
 

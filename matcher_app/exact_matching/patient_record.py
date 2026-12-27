@@ -1143,6 +1143,28 @@ class PatientRecordSurface:
         return object.__getattribute__(self, '_geo_point')
 
     @property
+    def last_treatment(self):
+        """Confirmed end date of the latest completed therapy line (cb#5652).
+
+        PROMOP derives this on the record; the surface validates it against
+        the split line start/end dates when present, so a legacy fallback to a
+        start date or an earlier line reads as Unknown. A record with no
+        line-date evidence keeps its supplied value.
+        """
+        from exact_matching.patient_info.last_treatment import (
+            parse_date,
+            promop_confirmed_last_treatment,
+        )
+        record = object.__getattribute__(self, '_record')
+        evidence, confirmed = promop_confirmed_last_treatment(record)
+        if evidence:
+            return confirmed
+        return parse_date(getattr(record, 'last_treatment', None))
+
+    def last_treatment_is_known(self):
+        return self.last_treatment is not None
+
+    @property
     def albumin_corrected_or_ionized_calcium(self):
         from exact_matching.patient_info.calcium import combined_calcium_values
         return combined_calcium_values(self)

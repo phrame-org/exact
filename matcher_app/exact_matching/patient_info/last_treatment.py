@@ -1,0 +1,321 @@
+"""Confirmed latest-line end date for washout matching (cb#5652).
+
+`last_treatment` is the confirmed end date of the latest completed therapy
+line. A legacy fallback to an earlier line or to a line's start date is not a
+confirmed duration and must read as Unknown. The derivation itself belongs to
+the patient data surface (PROMOP `PatientRecord`); this module only validates a
+legacy native `PatientInfo` and extracts the confirmed date from a PROMOP-backed
+surface, so the matcher never derives it.
+"""
+from datetime import date, datetime
+
+
+#: PROMOP's split start/end line-date columns. They are not columns of EXACT's
+#: native `PatientInfo`, but a PROMOP row carries them and the surface must not
+#: substitute a start date for a missing end date.
+PROMOP_LINE_DATE_FIELDS = (
+    'first_line_start_date',
+    'first_line_end_date',
+    'second_line_start_date',
+    'second_line_end_date',
+    'later_start_date',
+    'later_end_date',
+)
+
+
+def parse_date(value):
+    """A date, a datetime narrowed to its date, or an ISO date string."""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            return date.fromisoformat(text[:10])
+        except ValueError:
+            return None
+    return None
+
+
+def _has_value(value):
+    if isinstance(value, str):
+        return bool(value.strip())
+    return value not in (None, [], {})
+
+
+def is_promop_shaped(patient_info):
+    """Whether the surface carries PROMOP's split line start/end dates."""
+    if getattr(patient_info, '_record', None) is not None:
+        return True
+    if getattr(patient_info, '_promop_backed', False):
+        return True
+    if isinstance(getattr(patient_info, '_promop_line_dates', None), dict):
+        return True
+    instance_dict = getattr(patient_info, '__dict__', {})
+    return any(name in instance_dict for name in PROMOP_LINE_DATE_FIELDS)
+
+
+def _source_get(source, name):
+    dates = getattr(source, '_promop_line_dates', None)
+    if isinstance(dates, dict) and name in dates:
+        return dates[name]
+    try:
+        return getattr(source, name)
+    except AttributeError:
+        return None
+
+
+def legacy_last_treatment_is_known(patient_info):
+    """cb#5652 legacy guard: stored date must be the latest line's date.
+
+    Legacy `PatientInfo` has one date per line slot and its normalizer/presave
+    falls back to an earlier line when the newest line has no date. That
+    fallback is not a confirmed duration for the newest line.
+    """
+    stored = parse_date(getattr(patient_info, 'last_treatment', None))
+    if stored is None:
+        return False
+
+    prior = getattr(patient_info, 'prior_therapy', None)
+    expected_line = {
+        'One line': 1,
+        'Two lines': 2,
+        'More than two lines of therapy': 3,
+    }.get(prior, 0)
+    detected_line = 0
+    if (getattr(patient_info, 'first_line_therapy', None)
+            or getattr(patient_info, 'first_line_date', None)):
+        detected_line = max(detected_line, 1)
+    if (getattr(patient_info, 'second_line_therapy', None)
+            or getattr(patient_info, 'second_line_date', None)):
+        detected_line = max(detected_line, 2)
+
+    later_rows = getattr(patient_info, 'later_therapies', None)
+    if not isinstance(later_rows, list):
+        later_rows = []
+    normalized_later_rows = []
+    for row in later_rows:
+        if isinstance(row, str):
+            if row.strip():
+                normalized_later_rows.append({'therapy': row, 'date': None})
+        elif isinstance(row, dict):
+            therapy = row.get('therapy')
+            has_therapy = (
+                (isinstance(therapy, str) and bool(therapy.strip()))
+                or (therapy not in (None, '', [], {})
+                    and not isinstance(therapy, str))
+            )
+
+            def has_value(value):
+                if isinstance(value, str):
+                    return bool(value.strip())
+                return value not in (None, [], {})
+
+            has_date = any(
+                has_value(row.get(key))
+                for key in ('date', 'endDate', 'end_date', 'startDate', 'start_date')
+            )
+            if has_therapy or has_date:
+                normalized_later_rows.append(row)
+    later_rows = normalized_later_rows
+    has_later = bool(
+        later_rows
+        or getattr(patient_info, 'later_therapy', None)
+        or getattr(patient_info, 'later_date', None)
+    )
+    if has_later:
+        detected_line = max(detected_line, 3)
+
+    latest_line = max(expected_line, detected_line)
+    confirmed = None
+    if latest_line >= 3:
+        scalar_later = parse_date(getattr(patient_info, 'later_date', None))
+        if later_rows:
+            latest_row = None
+            latest_number = None
+            for row in later_rows:
+                number = row.get('lineNumber', row.get('line_number'))
+                try:
+                    number = int(number)
+                except (TypeError, ValueError):
+                    number = None
+                if latest_number is None or (
+                    number is not None and number >= latest_number
+                ):
+                    latest_number = number
+                    latest_row = row
+            # `date` is the legacy CB row date; startDate is a start, not
+            # confirmed end evidence. A real newer row without an end is
+            # unresolved, never filled from the older scalar slot.
+            confirmed = parse_date(
+                latest_row.get('endDate')
+                or latest_row.get('end_date')
+                or latest_row.get('date')
+            )
+        elif scalar_later is not None:
+            confirmed = scalar_later
+    elif latest_line == 2:
+        confirmed = parse_date(getattr(patient_info, 'second_line_date', None))
+    elif latest_line == 1:
+        confirmed = parse_date(getattr(patient_info, 'first_line_date', None))
+    else:
+        return True
+    # A stored fallback date from an earlier line is not the confirmed
+    # latest-line date, and vice versa.
+    return confirmed is not None and stored == confirmed
+
+
+def promop_confirmed_last_treatment(source):
+    """Return ``(has_line_date_evidence, confirmed_end_date)`` for a PROMOP surface.
+
+    Confirmed means the end date of the latest therapy line, never a start
+    date or an earlier line's end. When the surface carries no line date
+    evidence at all, the caller keeps the supplied ``last_treatment`` value
+    unchanged (it came from PROMOP's own derivation).
+    """
+    def present(prefix):
+        names = (
+            f'{prefix}_therapy', f'{prefix}_date',
+            f'{prefix}_start_date', f'{prefix}_end_date',
+            f'{prefix}_outcome', f'{prefix}_mrd_status',
+        )
+        return any(_has_value(_source_get(source, name)) for name in names)
+
+    raw_lines = []
+    date_evidence = False
+
+    def add_line(number, start_raw, end_raw):
+        nonlocal date_evidence
+        if _has_value(start_raw) or _has_value(end_raw):
+            date_evidence = True
+        raw_lines.append((number, start_raw, end_raw))
+
+    first_present = present('first_line')
+    second_present = present('second_line')
+    if first_present:
+        add_line(
+            1,
+            _source_get(source, 'first_line_start_date')
+            or _source_get(source, 'first_line_date'),
+            _source_get(source, 'first_line_end_date'),
+        )
+    if second_present:
+        add_line(
+            2,
+            _source_get(source, 'second_line_start_date')
+            or _source_get(source, 'second_line_date'),
+            _source_get(source, 'second_line_end_date'),
+        )
+
+    later_entries = _source_get(source, 'later_therapies')
+    has_structured_later = False
+    if later_entries not in (None, '', []):
+        if not isinstance(later_entries, list):
+            return True, None
+        has_structured_later = True
+        for index, entry in enumerate(later_entries):
+            if not isinstance(entry, dict):
+                return True, None
+            number = entry.get('lineNumber', entry.get('line_number'))
+            try:
+                number = int(number)
+            except (TypeError, ValueError):
+                number = 3 + index
+            add_line(
+                number,
+                entry.get('startDate') or entry.get('start_date') or entry.get('date'),
+                entry.get('endDate') or entry.get('end_date') or entry.get('end'),
+            )
+
+    later_flat_present = (
+        _has_value(_source_get(source, 'later_therapy'))
+        or _has_value(_source_get(source, 'later_date'))
+        or _has_value(_source_get(source, 'later_start_date'))
+        or _has_value(_source_get(source, 'later_end_date'))
+    )
+    if not has_structured_later and later_flat_present:
+        add_line(
+            3,
+            _source_get(source, 'later_start_date')
+            or _source_get(source, 'later_date'),
+            _source_get(source, 'later_end_date'),
+        )
+
+    if has_structured_later:
+        # Structured 3L+ rows are authoritative (even an explicit null end),
+        # never replaced by the flat later_* projection.
+        date_evidence = True
+
+    if not date_evidence:
+        # No line-date fields to contradict the supplied value (e.g. a minimal
+        # record or an older PROMOP payload): leave it to the caller.
+        return False, None
+
+    prior = _source_get(source, 'prior_therapy')
+    expected_line = {
+        'One line': 1,
+        'Two lines': 2,
+        'More than two lines of therapy': 3,
+    }.get(prior, 0)
+
+    def parse_line_date(raw):
+        if not _has_value(raw):
+            return True, None
+        parsed = parse_date(raw)
+        return (parsed is not None), parsed
+
+    lines = {}
+    for number, start_raw, end_raw in raw_lines:
+        start_ok, start = parse_line_date(start_raw)
+        end_ok, end = parse_line_date(end_raw)
+        if not start_ok or not end_ok:
+            return True, None
+        if number in lines:
+            existing = lines[number]
+            for key, value in (('start', start), ('end', end)):
+                current = existing[key]
+                if current is not None and value is not None and current != value:
+                    return True, None
+                if current is None and value is not None:
+                    existing[key] = value
+        else:
+            lines[number] = {'start': start, 'end': end}
+
+    if not lines:
+        return True, None
+
+    latest_number = max(lines)
+    if expected_line and latest_number < expected_line:
+        # The patient's recorded history claims a later line that carries no
+        # date yet — not a confirmed latest-line duration.
+        return True, None
+    if lines[latest_number]['end'] is None:
+        return True, None
+
+    # Validate in LOT order like PROMOP's derivation: dates cannot go
+    # backwards across lines or end before their own start; overlaps are
+    # allowed and missing older dates are never invented.
+    previous_start = None
+    previous_end = None
+    end_dates = []
+    for _number, line in sorted(lines.items()):
+        start, end = line['start'], line['end']
+        if start is not None and end is not None and end < start:
+            return True, None
+        if start is not None:
+            if previous_start is not None and start < previous_start:
+                return True, None
+        if end is not None:
+            if previous_end is not None and end < previous_end:
+                return True, None
+            if previous_start is not None and end < previous_start:
+                return True, None
+        if start is not None:
+            previous_start = start
+        if end is not None:
+            previous_end = end
+            end_dates.append(end)
+    return True, (max(end_dates) if end_dates else None)

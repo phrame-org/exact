@@ -477,6 +477,14 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     pi._provided_fields = frozenset(filtered)
     pi._negated_sources = negated_sources
     pi._promop_backed = promop_backed
+    from exact_matching.patient_info.last_treatment import PROMOP_LINE_DATE_FIELDS
+    promop_line_dates = {
+        name: snake_data.get(name)
+        for name in PROMOP_LINE_DATE_FIELDS
+        if name in snake_data
+    }
+    if promop_backed or promop_line_dates:
+        pi._promop_line_dates = promop_line_dates
     pi._calcium_canonical_only = frozenset(calcium_canonical_only)
     # The canonical mg/dL measurement travels separately from the direct pair:
     # the pair may be a deliberate null (no eGFR derivation) while the scr_*

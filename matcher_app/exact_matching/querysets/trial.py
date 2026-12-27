@@ -1850,13 +1850,14 @@ class TrialQuerySet(models.QuerySet):
         return self.exclude(concomitant_medications_excluded__has_any_keys=concomitant_medications)
 
     def eligible_for_washout_period_duration(self, last_treatment) -> models.QuerySet:
-        if last_treatment is None:
-            return self
+        """Washout never excludes a trial by itself (cb#5652).
 
-        current_washout_period_in_days = (dt.date.today() - last_treatment).days
-        return self.filter(
-            Q(washout_period_duration__lt=current_washout_period_in_days) | Q(washout_period_duration__isnull=True)
-        )
+        A patient who does not yet satisfy a washout threshold may satisfy it
+        by the trial's treatment start, and the current threshold is a global
+        maximum unrelated to the therapy type. The criterion stays in the
+        Potential bucket (matcher returns ``unknown``), never filtered out.
+        """
+        return self
 
     def eligible_for_planned_therapies(self, planned_therapies: list[str]) -> models.QuerySet:
         return self.eligible_for_required_and_excluded_lists(

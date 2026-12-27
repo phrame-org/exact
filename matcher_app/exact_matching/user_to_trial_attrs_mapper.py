@@ -1,3 +1,4 @@
+import datetime as dt
 import re
 
 import inflection
@@ -24,6 +25,7 @@ from exact_matching.patient_info.configs import (
     TRIAL_ATTRS_JSON_AS_A_LIST,
     USER_TO_TRIAL_ATTRS_MAPPING,
 )
+from exact_matching.patient_info.last_treatment import parse_date
 from exact_matching.patient_info.patient_info_attributes import PatientInfoAttributes
 from exact_matching.utils import disease_attr_applies
 
@@ -124,6 +126,16 @@ class UserToTrialAttrsMapper:
             # stays POTENTIAL for matching; only the UI list drops the row.
             # Matching/counts keep reading it as blank via is_attr_blank.
             if _not_a_fill_in(service, user_attribute_name):
+                return
+
+            # cb#5652: washout can stay Potential even with a recorded
+            # last_treatment date, but that known date is not a missing-answer
+            # task for the UI to fill in.
+            if (
+                user_attribute_name == 'last_treatment'
+                and service is not None
+                and service.last_treatment_is_known()
+            ):
                 return
 
             if value_attribute_name in TRIAL_ATTRS_EMPTY_LIST_MEANS_UNCONSTRAINED:
@@ -500,7 +512,13 @@ class UserToTrialAttrsMapper:
                 is_blank = service.is_attr_blank(user_attr)
 
                 if not is_blank:
-                    is_filled_by_user = True
+                    # cb#5652: a legacy fallback date from an earlier line is
+                    # not a confirmed latest-line duration; treat it as
+                    # unknown for counts/tabs just like a blank date.
+                    is_filled_by_user = not (
+                        user_attr == 'last_treatment'
+                        and not service.last_treatment_is_known()
+                    )
 
                 if (user_attr == 'genetic_mutations' and not is_filled_by_user
                         and omop_genomics_enabled()):
@@ -688,6 +706,26 @@ class UserToTrialAttrsMapper:
                     then_value = f'0 ELSE {count_value}'
                 else:
                     then_value = '0 ELSE 1'
+
+            # Washout is a soft criterion (cb#5652): a known last_treatment
+            # that does not yet clear a trial's washout threshold is Potential,
+            # not a mismatch/exclusion; a satisfied one counts as filled.
+            # Missing last_treatment falls through to the generic potential
+            # SQL below so every trial with a washout constraint stays Potential.
+            if patient_info and user_attr == 'last_treatment' and is_filled_by_user:
+                last_treatment = parse_date(service.get_value('last_treatment'))
+                if last_treatment is not None:
+                    elapsed_days = int((dt.date.today() - last_treatment).days)
+                    weight = count_value if count_value > 0 else 1
+                    attrs2check[user_attr] = (
+                        '(CASE WHEN washout_period_duration IS NOT NULL '
+                        f'AND washout_period_duration >= {elapsed_days} THEN {weight} ELSE NULL END)'
+                    )
+                    eligible_attrs2check[user_attr] = (
+                        '(CASE WHEN washout_period_duration IS NOT NULL '
+                        f'AND washout_period_duration < {elapsed_days} THEN {weight} ELSE NULL END)'
+                    )
+                    continue
 
             # A contradictory marker code is potential, not answered: the
             # trial cannot decide whether it requires or excludes the marker
