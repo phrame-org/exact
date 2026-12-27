@@ -473,7 +473,9 @@ def test_promop_structured_later_dates_survive_omop_remap():
         'disease': DISEASE,
         'therapy_lines_count': 3,
         'first_line_start_date': _days_ago(120).isoformat(),
-        'first_line_end_date': _days_ago(100).isoformat(),
+        'first_line_end_date': _days_ago(110).isoformat(),
+        'second_line_start_date': _days_ago(105).isoformat(),
+        'second_line_end_date': _days_ago(100).isoformat(),
         'later_therapy_ids': [35806261],
         'later_therapies': [{
             'lineNumber': 3,
@@ -750,7 +752,9 @@ def test_json_encoded_empty_later_rows_do_not_mask_flat_later_end():
         'disease': DISEASE,
         'therapy_lines_count': 3,
         'first_line_start_date': _days_ago(120).isoformat(),
-        'first_line_end_date': _days_ago(100).isoformat(),
+        'first_line_end_date': _days_ago(110).isoformat(),
+        'second_line_start_date': _days_ago(105).isoformat(),
+        'second_line_end_date': _days_ago(100).isoformat(),
         'later_date': _days_ago(90).isoformat(),
         'later_end_date': end.isoformat(),
         'later_therapies': '[]',
@@ -780,3 +784,76 @@ def test_later_line_evidence_cleared_by_normalizer_stays_unresolved():
         assert not PatientInfoAttributes(patient).last_treatment_is_known()
         trial = TrialFactory(disease=DISEASE, washout_period_duration=50)
         assert _status(trial, patient) == 'unknown'
+
+
+def test_later_line_progression_date_keeps_washout_unknown():
+    end = _days_ago(75)
+    surface = _Surface(_Record(
+        disease=DISEASE,
+        prior_therapy='Two lines',
+        first_line_start_date=_days_ago(120),
+        first_line_end_date=end,
+        second_line_progression_date=_days_ago(20),
+        last_treatment=end,
+    ))
+    assert surface.last_treatment is None
+    assert not PatientInfoAttributes(surface).last_treatment_is_known()
+    trial = TrialFactory(disease=DISEASE, washout_period_duration=50)
+    assert _status(trial, surface) == 'unknown'
+
+    from_adapter = build_patient_info_from_promop_row({
+        'disease': DISEASE,
+        'prior_therapy': 'Two lines',
+        'first_line_start_date': _days_ago(120).isoformat(),
+        'first_line_end_date': end.isoformat(),
+        'second_line_progression_date': _days_ago(20).isoformat(),
+        'last_treatment': end.isoformat(),
+    })
+    assert from_adapter.last_treatment is None
+    assert not PatientInfoAttributes(from_adapter).last_treatment_is_known()
+
+
+def test_noncontiguous_episode_numbers_use_the_recorded_line_count():
+    end = _days_ago(75)
+    surface = _Surface(_Record(
+        disease=DISEASE,
+        prior_therapy='Two lines',
+        therapy_lines_count=2,
+        first_line_start_date=_days_ago(120),
+        first_line_end_date=_days_ago(100),
+        later_therapies=[{
+            'lineNumber': 3,
+            'therapy': 'Pomalidomide',
+            'startDate': _days_ago(100).isoformat(),
+            'endDate': end.isoformat(),
+        }],
+        last_treatment=end,
+    ))
+    assert surface.last_treatment == end
+    assert PatientInfoAttributes(surface).last_treatment_is_known()
+    trial = TrialFactory(disease=DISEASE, washout_period_duration=50)
+    assert _status(trial, surface) == 'matched'
+
+
+@pytest.mark.parametrize('evidence_field, evidence_value', [
+    ('second_line_outcome', 'PD'),
+    ('second_line_mrd_status', 'positive'),
+    ('later_outcome', 'PD'),
+    ('later_mrd_status', 'positive'),
+])
+def test_legacy_outcome_or_mrd_evidence_makes_latest_line_undated(
+    evidence_field, evidence_value,
+):
+    first_date = _days_ago(75)
+    patient = PatientInfo(
+        disease=DISEASE,
+        prior_therapy='',
+        first_line_therapy='VRd',
+        first_line_date=first_date,
+        last_treatment=first_date,
+        **{evidence_field: evidence_value},
+    )
+    assert not PatientInfoAttributes(patient).last_treatment_is_known()
+    trial = TrialFactory(disease=DISEASE, washout_period_duration=50)
+    assert _status(trial, patient) == 'unknown'
+    assert _trial_status(trial, patient) == 'potential'

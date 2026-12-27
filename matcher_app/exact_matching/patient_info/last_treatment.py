@@ -23,13 +23,20 @@ PROMOP_LINE_DATE_FIELDS = (
 )
 
 #: Line evidence preserved before EXACT's out-of-range cleanup clears fields
-#: for a reduced prior-therapy label.
+#: for a reduced prior-therapy label. Mirrors PROMOP's line columns (its
+#: `_derive_last_treatment` ignores only intent/discontinuation metadata).
 PROMOP_LINE_EVIDENCE_FIELDS = PROMOP_LINE_DATE_FIELDS + (
     'first_line_therapy', 'first_line_date',
     'first_line_outcome', 'first_line_mrd_status',
+    'first_line_therapy_id', 'first_line_component_ids',
+    'first_line_therapy_type_ids', 'first_line_progression_date',
     'second_line_therapy', 'second_line_date',
     'second_line_outcome', 'second_line_mrd_status',
+    'second_line_therapy_id', 'second_line_component_ids',
+    'second_line_therapy_type_ids', 'second_line_progression_date',
     'later_therapy', 'later_date', 'later_outcome', 'later_mrd_status',
+    'later_therapy_ids', 'later_component_ids',
+    'later_therapy_type_ids', 'later_progression_date',
 )
 
 
@@ -93,6 +100,15 @@ def legacy_last_treatment_is_known(patient_info):
     if stored is None:
         return False
 
+    def has_value(value):
+        if value is None:
+            return False
+        if isinstance(value, str):
+            return bool(value.strip())
+        if isinstance(value, (list, tuple, dict)):
+            return bool(value)
+        return True
+
     prior = getattr(patient_info, 'prior_therapy', None)
     expected_line = {
         'One line': 1,
@@ -100,11 +116,13 @@ def legacy_last_treatment_is_known(patient_info):
         'More than two lines of therapy': 3,
     }.get(prior, 0)
     detected_line = 0
-    if (getattr(patient_info, 'first_line_therapy', None)
-            or getattr(patient_info, 'first_line_date', None)):
+    if any(has_value(getattr(patient_info, name, None)) for name in (
+            'first_line_therapy', 'first_line_date', 'first_line_outcome',
+            'first_line_mrd_status')):
         detected_line = max(detected_line, 1)
-    if (getattr(patient_info, 'second_line_therapy', None)
-            or getattr(patient_info, 'second_line_date', None)):
+    if any(has_value(getattr(patient_info, name, None)) for name in (
+            'second_line_therapy', 'second_line_date', 'second_line_outcome',
+            'second_line_mrd_status')):
         detected_line = max(detected_line, 2)
 
     later_rows = getattr(patient_info, 'later_therapies', None)
@@ -123,22 +141,21 @@ def legacy_last_treatment_is_known(patient_info):
                     and not isinstance(therapy, str))
             )
 
-            def has_value(value):
+            def row_has_value(value):
                 if isinstance(value, str):
                     return bool(value.strip())
                 return value not in (None, [], {})
 
             has_date = any(
-                has_value(row.get(key))
+                row_has_value(row.get(key))
                 for key in ('date', 'endDate', 'end_date', 'startDate', 'start_date')
             )
             if has_therapy or has_date:
                 normalized_later_rows.append(row)
     later_rows = normalized_later_rows
-    has_later = bool(
-        later_rows
-        or getattr(patient_info, 'later_therapy', None)
-        or getattr(patient_info, 'later_date', None)
+    has_later = bool(later_rows) or any(
+        has_value(getattr(patient_info, name, None))
+        for name in ('later_therapy', 'later_date', 'later_outcome', 'later_mrd_status')
     )
     if has_later:
         detected_line = max(detected_line, 3)
@@ -188,13 +205,36 @@ def promop_confirmed_last_treatment(source):
     evidence at all, the caller keeps the supplied ``last_treatment`` value
     unchanged (it came from PROMOP's own derivation).
     """
-    def present(prefix):
-        names = (
+    def _line_field_names(prefix):
+        names = {
             f'{prefix}_therapy', f'{prefix}_date',
             f'{prefix}_start_date', f'{prefix}_end_date',
             f'{prefix}_outcome', f'{prefix}_mrd_status',
-        )
-        return any(_has_value(_source_get(source, name)) for name in names)
+        }
+        metadata = getattr(source, '_promop_line_dates', None)
+        if isinstance(metadata, dict):
+            names.update(metadata.keys())
+        instance_dict = getattr(source, '__dict__', None)
+        if isinstance(instance_dict, dict):
+            names.update(instance_dict.keys())
+        meta = getattr(source, '_meta', None)
+        get_fields = getattr(meta, 'get_fields', None)
+        if callable(get_fields):
+            try:
+                names.update(field.name for field in get_fields()
+                             if isinstance(getattr(field, 'name', None), str))
+            except Exception:
+                pass
+        return {
+            name for name in names
+            if isinstance(name, str) and name.startswith(f'{prefix}_')
+            and not name.endswith(('_intent', '_discontinuation_reason'))
+            and name != 'later_therapies'
+        }
+
+    def present(prefix):
+        return any(_has_value(_source_get(source, name))
+                   for name in _line_field_names(prefix))
 
     raw_lines = []
 
@@ -238,13 +278,9 @@ def promop_confirmed_last_treatment(source):
                 entry.get('endDate') or entry.get('end_date') or entry.get('end'),
             )
 
-    later_flat_present = (
-        _has_value(_source_get(source, 'later_therapy'))
-        or _has_value(_source_get(source, 'later_date'))
-        or _has_value(_source_get(source, 'later_start_date'))
-        or _has_value(_source_get(source, 'later_end_date'))
-        or _has_value(_source_get(source, 'later_outcome'))
-        or _has_value(_source_get(source, 'later_mrd_status'))
+    later_flat_present = any(
+        _has_value(_source_get(source, name))
+        for name in _line_field_names('later')
     )
     if not has_structured_later and later_flat_present:
         add_line(
@@ -276,7 +312,7 @@ def promop_confirmed_last_treatment(source):
     if (prior_exact is not None and count_exact is not None
             and prior_exact != count_exact):
         return True, None
-    exact_line = count_exact if count_exact is not None else prior_exact
+    exact_count = count_exact if count_exact is not None else prior_exact
 
     def parse_line_date(raw):
         if not _has_value(raw):
@@ -301,21 +337,21 @@ def promop_confirmed_last_treatment(source):
         else:
             lines[number] = {'start': start, 'end': end}
 
-    if exact_line is not None:
-        # A reduced prior-therapy claim clears higher line slots in EXACT's
-        # normalizer; stale evidence there is unresolved, not a confirmed end
-        # that overrides (or bypasses) the claimed history.
-        if any(number > exact_line for number in lines):
+    if exact_count is not None:
+        # The claim is a count of lines, not a maximum episode number:
+        # PROMOP counts distinct episodes and can keep non-contiguous line
+        # numbers (e.g. 1 and 3 for two lines). Extra or missing recorded
+        # lines are unresolved, never a confirmed latest-line duration.
+        if len(lines) != exact_count:
             return True, None
+    if prior_minimum and len(lines) < prior_minimum:
+        # The patient's recorded history claims more lines than the dated
+        # rows establish — not a confirmed latest-line duration.
+        return True, None
     if not lines:
         return True, None
 
     latest_number = max(lines)
-    expected_minimum = max(prior_minimum, exact_line or 0)
-    if expected_minimum and latest_number < expected_minimum:
-        # The patient's recorded history claims a later line that carries no
-        # date yet — not a confirmed latest-line duration.
-        return True, None
     if lines[latest_number]['end'] is None:
         return True, None
 
