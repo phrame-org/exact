@@ -1033,7 +1033,11 @@ def test_inline_python_repr_later_rows_are_decoded_for_washout(omop):
         inline_raw = _build_in_memory(dict(row), strict=True)
         normalized = normalize_promop_row(dict(row))
         inline_normalized = _build_in_memory(dict(normalized), strict=True)
-    for patient in (built, inline_raw, inline_normalized):
+        import json
+        from rest_framework.renderers import JSONRenderer
+        posted = json.loads(JSONRenderer().render(normalized))
+        inline_posted = _build_in_memory(posted, strict=True)
+    for patient in (built, inline_raw, inline_normalized, inline_posted):
         assert patient.last_treatment == end
         assert PatientInfoAttributes(patient).last_treatment_is_known()
 
@@ -1081,6 +1085,24 @@ def test_nonfinite_episode_number_keeps_washout_unknown():
     assert not PatientInfoAttributes(patient).last_treatment_is_known()
 
 
+@pytest.mark.parametrize('bad_number', [float('inf'), float('nan')])
+def test_legacy_nonfinite_episode_number_keeps_washout_unknown(bad_number):
+    dated = _days_ago(75)
+    patient = PatientInfo(
+        disease=DISEASE,
+        prior_therapy='More than two lines of therapy',
+        later_therapy='Pomalidomide',
+        later_date=dated,
+        later_therapies=[{
+            'lineNumber': bad_number,
+            'therapy': 'Pomalidomide',
+            'date': dated.isoformat(),
+        }],
+        last_treatment=dated,
+    )
+    assert not PatientInfoAttributes(patient).last_treatment_is_known()
+
+
 def test_python_repr_later_rows_with_container_therapy_do_not_crash():
     end = _days_ago(75)
     built = build_patient_info_from_promop_row({
@@ -1100,6 +1122,61 @@ def test_python_repr_later_rows_with_container_therapy_do_not_crash():
     })
     assert built.last_treatment == end
     assert PatientInfoAttributes(built).last_treatment_is_known()
+
+
+@pytest.mark.parametrize('literal', ['()', '1+2j', '[{"lineNumber": 1e309}]'])
+def test_malformed_later_evidence_survives_json_round_trip(literal):
+    import json
+    from rest_framework.renderers import JSONRenderer
+    from trials.services.patient_info.promop_adapter import normalize_promop_row
+
+    end = _days_ago(75)
+    row = {
+        'disease': DISEASE,
+        'therapy_lines_count': 1,
+        'first_line_start_date': _days_ago(120).isoformat(),
+        'first_line_end_date': end.isoformat(),
+        'last_treatment': end.isoformat(),
+        'later_therapies': literal,
+    }
+    normalized = normalize_promop_row(dict(row))
+    posted = json.loads(JSONRenderer().render(normalized))
+    patient = _build_in_memory(posted, strict=True)
+    assert patient.last_treatment is None
+    assert not PatientInfoAttributes(patient).last_treatment_is_known()
+
+
+def test_promop_adapter_decodes_python_repr_json_fields():
+    built = build_patient_info_from_promop_row({
+        'disease': DISEASE,
+        'therapy_lines_count': 1,
+        'first_line_start_date': _days_ago(120).isoformat(),
+        'first_line_end_date': _days_ago(75).isoformat(),
+        'last_treatment': _days_ago(75).isoformat(),
+        'supportive_therapies': str([{'therapy': 'denosumab'}]),
+        'genetic_mutations': str([{'gene': 'TP53'}]),
+    })
+    assert built.supportive_therapies
+    assert built.supportive_therapies[0].get('therapy') == 'denosumab'
+    assert built.genetic_mutations
+    assert built.genetic_mutations[0].get('gene')
+
+
+@pytest.mark.parametrize('field, expected_known', [
+    ('genetic_mutations', True),
+    ('later_therapies', False),
+])
+def test_promop_builder_handles_deeply_nested_json_string(field, expected_known):
+    end = _days_ago(75)
+    built = build_patient_info_from_promop_row({
+        'disease': DISEASE,
+        'therapy_lines_count': 1,
+        'first_line_start_date': _days_ago(120).isoformat(),
+        'first_line_end_date': end.isoformat(),
+        'last_treatment': end.isoformat(),
+        field: '[' * 16000 + ']' * 16000,
+    })
+    assert PatientInfoAttributes(built).last_treatment_is_known() is expected_known
 
 
 def test_promop_adapter_keeps_explicit_no_transplant_string():

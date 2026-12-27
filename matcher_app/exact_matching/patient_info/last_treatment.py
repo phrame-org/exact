@@ -49,24 +49,45 @@ PROMOP_LINE_EVIDENCE_FIELDS = PROMOP_LINE_DATE_FIELDS + (
 ) + PROMOP_ONLY_LINE_FIELDS
 
 
+def _is_json_value(value, depth=0):
+    """A JSON-safe value, rejecting tuples/complex/non-finite numbers."""
+    if depth > 32:
+        return False
+    if value is None or isinstance(value, (bool, str, int)):
+        return True
+    if isinstance(value, float):
+        return isfinite(value)
+    if isinstance(value, list):
+        return all(_is_json_value(item, depth + 1) for item in value)
+    if isinstance(value, dict):
+        return all(
+            isinstance(key, str) and _is_json_value(item, depth + 1)
+            for key, item in value.items()
+        )
+    return False
+
+
 def decode_later_therapies(value):
     """Decode a structured later_therapies value for the washout guard.
 
-    Accepts JSON and CB's Python-repr encoding, treats whitespace as absent, and
-    keeps an unreadable nonblank value as evidence (so it resolves to Unknown
-    rather than clearing washout).
+    Accepts JSON and CB's Python-repr encoding when the result is JSON-safe,
+    treats whitespace as absent, and keeps an unreadable/non-JSON-safe nonblank
+    value as evidence (so it resolves to Unknown and survives a JSON round trip).
     """
     if not isinstance(value, str):
         return value
     if not value.strip():
         return None
     try:
-        return json.loads(value)
+        decoded = json.loads(value)
     except (ValueError, TypeError, RecursionError):
         try:
-            return ast.literal_eval(value)
+            decoded = ast.literal_eval(value)
         except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
             return value
+    if not _is_json_value(decoded):
+        return value
+    return decoded
 
 
 def parse_date(value):

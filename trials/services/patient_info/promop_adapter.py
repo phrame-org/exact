@@ -18,6 +18,7 @@ Extracted from `trials/management/commands/search_trials_for_patients.py`
 without depending on the management command. The management command
 re-exports the private aliases for backward compat with existing tests.
 """
+import ast
 import json
 import logging
 import re
@@ -316,6 +317,24 @@ JSON_FIELDS = frozenset({
     'later_therapies', 'supportive_therapies',
     'genetic_mutations', 'stem_cell_transplant_history',
 })
+
+
+def _sanitize_later_therapy_rows(rows):
+    """Keep decoded later rows safe for consumers; chronology is snapshotted separately."""
+    sanitized = []
+    for row in rows:
+        if not isinstance(row, dict):
+            sanitized.append(row)
+            continue
+        row = dict(row)
+        therapy = row.get('therapy')
+        if therapy is not None and (
+            isinstance(therapy, bool)
+            or not isinstance(therapy, (str, int, float))
+        ):
+            row['therapy'] = None
+        sanitized.append(row)
+    return sanitized
 
 
 #: PROMOP / SNOMED disease surface names → the title the trial corpus stores.
@@ -1265,8 +1284,17 @@ def build_patient_info_from_promop_row(row: dict):
         if col in JSON_FIELDS and isinstance(val, str):
             try:
                 val = json.loads(val)
-            except (json.JSONDecodeError, TypeError):
-                val = [val] if val else []
+            except (json.JSONDecodeError, TypeError, RecursionError):
+                try:
+                    decoded = ast.literal_eval(val)
+                except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+                    val = [val] if val else []
+                else:
+                    val = decoded if isinstance(decoded, (list, dict)) else (
+                        [val] if val else []
+                    )
+        if col == 'later_therapies' and isinstance(val, list):
+            val = _sanitize_later_therapy_rows(val)
         if not val and col in JSON_FIELDS:
             continue
         if isinstance(val, date):
