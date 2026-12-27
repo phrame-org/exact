@@ -9,8 +9,19 @@ surface, so the matcher never derives it.
 """
 import ast
 import json
+import re
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from math import isfinite
+
+
+_NUMERIC_DECIMAL_STRING = re.compile(
+    r'^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$'
+)
+_NONFINITE_NUMBER_STRINGS = frozenset({
+    'inf', '+inf', '-inf', 'infinity', '+infinity', '-infinity',
+    'nan', '+nan', '-nan',
+})
 
 
 #: PROMOP's split start/end line-date columns. They are not columns of EXACT's
@@ -108,13 +119,20 @@ def _episode_number(raw_number, fallback):
         try:
             return True, int(text)
         except (ValueError, OverflowError):
-            try:
-                numeric = float(text)
-            except ValueError:
-                return True, fallback
-            if not isfinite(numeric) or not numeric.is_integer():
-                return False, None
-            return True, int(numeric)
+            pass
+        if text.lower() in _NONFINITE_NUMBER_STRINGS:
+            return False, None
+        if not _NUMERIC_DECIMAL_STRING.fullmatch(text):
+            return True, fallback
+        try:
+            decimal = Decimal(text)
+        except InvalidOperation:
+            return False, None
+        if not decimal.is_finite() or decimal != decimal.to_integral_value():
+            return False, None
+        # PROMOP's derivation uses int(number) and falls back to positional
+        # numbering for decimal strings such as '3.0'; preserve that fallback.
+        return True, fallback
     if isinstance(raw_number, float):
         if not isfinite(raw_number) or not raw_number.is_integer():
             return False, None
