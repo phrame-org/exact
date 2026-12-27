@@ -198,6 +198,12 @@ def normalize_patient_info(pi) -> None:
     from trials.services.patient_info.patient_info_attributes import PatientInfoAttributes
     from trials.services.patient_info.convertors.egfr_calculator import EgfrCalculator
 
+    from exact_matching.patient_info.last_treatment import is_promop_shaped
+    promop_shaped = is_promop_shaped(pi)
+    if promop_shaped:
+        # Validate the latest line before _normalize_therapy_lines clears the
+        # fields its reduced prior-therapy label would hide (cb#5652).
+        _normalize_last_treatment(pi)
     _normalize_therapy_lines(pi)
     _normalize_treatment_refractory_status(pi)
     _normalize_geo_point(pi)
@@ -206,7 +212,8 @@ def normalize_patient_info(pi) -> None:
     _normalize_hr_status(pi)
     _normalize_metastatic_status(pi)
     _normalize_measurable_disease_imwg(pi)
-    _normalize_last_treatment(pi)
+    if not promop_shaped:
+        _normalize_last_treatment(pi)
     _normalize_mcl_derivations(pi)
 
     attr = PatientInfoAttributes(pi)

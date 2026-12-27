@@ -22,6 +22,16 @@ PROMOP_LINE_DATE_FIELDS = (
     'later_end_date',
 )
 
+#: Line evidence preserved before EXACT's out-of-range cleanup clears fields
+#: for a reduced prior-therapy label.
+PROMOP_LINE_EVIDENCE_FIELDS = PROMOP_LINE_DATE_FIELDS + (
+    'first_line_therapy', 'first_line_date',
+    'first_line_outcome', 'first_line_mrd_status',
+    'second_line_therapy', 'second_line_date',
+    'second_line_outcome', 'second_line_mrd_status',
+    'later_therapy', 'later_date', 'later_outcome', 'later_mrd_status',
+)
+
 
 def parse_date(value):
     """A date, a datetime narrowed to its date, or a complete ISO date string."""
@@ -250,17 +260,23 @@ def promop_confirmed_last_treatment(source):
         return False, None
 
     prior = _source_get(source, 'prior_therapy')
-    expected_line = {
+    prior_exact = {
+        'None': 0,
         'One line': 1,
         'Two lines': 2,
-        'More than two lines of therapy': 3,
-    }.get(prior, 0)
+    }.get(prior)
+    prior_minimum = 3 if prior == 'More than two lines of therapy' else 0
     count_raw = _source_get(source, 'therapy_lines_count')
+    count_exact = None
     if not isinstance(count_raw, bool) and count_raw not in (None, ''):
         try:
-            expected_line = max(expected_line, int(count_raw))
+            count_exact = max(0, int(count_raw))
         except (TypeError, ValueError):
-            pass
+            count_exact = None
+    if (prior_exact is not None and count_exact is not None
+            and prior_exact != count_exact):
+        return True, None
+    exact_line = count_exact if count_exact is not None else prior_exact
 
     def parse_line_date(raw):
         if not _has_value(raw):
@@ -285,11 +301,18 @@ def promop_confirmed_last_treatment(source):
         else:
             lines[number] = {'start': start, 'end': end}
 
+    if exact_line is not None:
+        # A reduced prior-therapy claim clears higher line slots in EXACT's
+        # normalizer; stale evidence there is unresolved, not a confirmed end
+        # that overrides (or bypasses) the claimed history.
+        if any(number > exact_line for number in lines):
+            return True, None
     if not lines:
         return True, None
 
     latest_number = max(lines)
-    if expected_line and latest_number < expected_line:
+    expected_minimum = max(prior_minimum, exact_line or 0)
+    if expected_minimum and latest_number < expected_minimum:
         # The patient's recorded history claims a later line that carries no
         # date yet — not a confirmed latest-line duration.
         return True, None

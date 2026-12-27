@@ -1019,7 +1019,28 @@ def normalize_promop_row(row: dict) -> dict:
         # the concept-id remap below replaces the list with id-only rows. The
         # washout surface reads this private snapshot; it survives the
         # normalized-row -> federated inline round trip.
-        row.setdefault('_promop_later_therapies', row.get('later_therapies'))
+        original_later = row.get('later_therapies')
+        if isinstance(original_later, str):
+            text = original_later.strip()
+            if not text:
+                original_later = None
+            else:
+                try:
+                    decoded = json.loads(text)
+                except (ValueError, TypeError):
+                    decoded = original_later
+                if isinstance(decoded, list) or decoded in (None, '', {}):
+                    original_later = decoded
+        if original_later in (None, '', []):
+            # An OMOP row may carry only the later-line concept ids; they still
+            # prove a later line exists (just one without a confirmed end date).
+            later_ids = [
+                cid for cid in (row.get('later_therapy_ids') or [])
+                if cid not in _EMPTY_CID
+            ]
+            if later_ids:
+                original_later = [{'therapy': str(cid)} for cid in later_ids]
+        row.setdefault('_promop_later_therapies', original_later)
         # OMOP mode: the patient speaks OMOP concept_ids (EXACT does no crosswalk).
         # The therapy-LINE fields map to the trial omop_* columns, so source them
         # from PROMOP's resolved concept_ids: the scalar lines from *_therapy_id,

@@ -602,3 +602,181 @@ def test_shared_fill_in_policy_drops_known_last_treatment():
     assert answered_false_is_not_missing(['last_treatment'], unknown) == [
         'last_treatment'
     ]
+
+
+def test_blank_prior_therapy_does_not_confirm_a_start_date_fallback():
+    start = _days_ago(150)
+    patient = _build_in_memory({
+        '_promop_backed': True,
+        'disease': DISEASE,
+        'first_line_date': start.isoformat(),
+        'last_treatment': start.isoformat(),
+    }, strict=True)
+    assert patient.last_treatment is None
+    assert not PatientInfoAttributes(patient).last_treatment_is_known()
+    trial = TrialFactory(disease=DISEASE, washout_period_duration=50)
+    assert _status(trial, patient) == 'unknown'
+
+    built = build_patient_info_from_promop_row({
+        'disease': DISEASE,
+        'first_line_date': start.isoformat(),
+        'last_treatment': start.isoformat(),
+    })
+    assert built.last_treatment is None
+    assert not PatientInfoAttributes(built).last_treatment_is_known()
+
+
+def test_legacy_inline_payload_with_null_line_count_stays_legacy():
+    end = _days_ago(75)
+    patient = _build_in_memory({
+        'disease': DISEASE,
+        'prior_therapy': 'One line',
+        'first_line_therapy': 'VRd',
+        'first_line_date': end.isoformat(),
+        'therapy_lines_count': None,
+        'last_treatment': end.isoformat(),
+    }, strict=True)
+    assert patient.last_treatment == end
+    assert PatientInfoAttributes(patient).last_treatment_is_known()
+    trial = TrialFactory(disease=DISEASE, washout_period_duration=50)
+    assert _status(trial, patient) == 'matched'
+
+
+def test_promop_evidence_beyond_exact_line_count_is_unresolved():
+    first_end = _days_ago(100)
+    stale_later_end = _days_ago(25)
+    surface = _Surface(_Record(
+        disease=DISEASE,
+        prior_therapy='One line',
+        first_line_start_date=_days_ago(130),
+        first_line_end_date=first_end,
+        second_line_start_date=_days_ago(80),
+        second_line_end_date=_days_ago(60),
+        later_end_date=stale_later_end,
+        last_treatment=stale_later_end,
+    ))
+    assert surface.last_treatment is None
+    assert not PatientInfoAttributes(surface).last_treatment_is_known()
+
+
+def test_promop_conflicting_line_dates_are_unknown():
+    end = _days_ago(75)
+    cases = [
+        # end before start
+        _Record(
+            disease=DISEASE, prior_therapy='One line',
+            first_line_start_date=_days_ago(10),
+            first_line_end_date=_days_ago(20),
+        ),
+        # later line's end goes backwards
+        _Record(
+            disease=DISEASE, prior_therapy='Two lines',
+            first_line_start_date=_days_ago(120),
+            first_line_end_date=_days_ago(90),
+            second_line_start_date=_days_ago(80),
+            second_line_end_date=_days_ago(100),
+        ),
+        # duplicate structured line number conflicts
+        _Record(
+            disease=DISEASE, prior_therapy='More than two lines of therapy',
+            first_line_end_date=end,
+            later_therapies=[
+                {'lineNumber': 3, 'startDate': _days_ago(100).isoformat(), 'endDate': _days_ago(80).isoformat()},
+                {'lineNumber': 3, 'startDate': _days_ago(100).isoformat(), 'endDate': _days_ago(70).isoformat()},
+            ],
+        ),
+        # malformed later_therapies container
+        _Record(
+            disease=DISEASE, prior_therapy='More than two lines of therapy',
+            first_line_end_date=end,
+            later_therapies='not-a-list',
+        ),
+    ]
+    for record in cases:
+        surface = _Surface(record)
+        assert surface.last_treatment is None
+        assert not PatientInfoAttributes(surface).last_treatment_is_known()
+
+
+def test_promop_multi_line_chronology_uses_latest_confirmed_end():
+    first_end = _days_ago(120)
+    second_end = _days_ago(90)
+    later_end = _days_ago(30)
+    surface = _Surface(_Record(
+        disease=DISEASE,
+        prior_therapy='More than two lines of therapy',
+        first_line_start_date=_days_ago(150),
+        first_line_end_date=first_end,
+        second_line_start_date=_days_ago(130),
+        second_line_end_date=second_end,
+        later_therapies=[
+            {'lineNumber': 3, 'startDate': _days_ago(110).isoformat(), 'endDate': _days_ago(60).isoformat()},
+            {'lineNumber': 4, 'startDate': _days_ago(50).isoformat(), 'endDate': later_end.isoformat()},
+        ],
+    ))
+    assert surface.last_treatment == later_end
+    assert PatientInfoAttributes(surface).last_treatment_is_known()
+
+
+def test_omop_later_ids_without_dates_are_not_ignored():
+    from django.test import override_settings
+    from trials.services.patient_info.promop_adapter import normalize_promop_row
+
+    end = _days_ago(75)
+    row = {
+        'disease': DISEASE,
+        'first_line_start_date': _days_ago(120).isoformat(),
+        'first_line_end_date': end.isoformat(),
+        'later_therapy_ids': [35806261],
+        'later_therapies': [],
+    }
+    with override_settings(EXACT_OMOP_THERAPY=True):
+        normalized = normalize_promop_row(dict(row))
+        built = build_patient_info_from_promop_row(dict(normalized))
+        inline = _build_in_memory(normalized, strict=True)
+    for patient in (built, inline):
+        assert patient.last_treatment is None
+        assert not PatientInfoAttributes(patient).last_treatment_is_known()
+        trial = TrialFactory(disease=DISEASE, washout_period_duration=50)
+        assert _status(trial, patient) == 'unknown'
+
+
+def test_json_encoded_empty_later_rows_do_not_mask_flat_later_end():
+    from django.test import override_settings
+    from trials.services.patient_info.promop_adapter import normalize_promop_row
+
+    end = _days_ago(75)
+    row = {
+        'disease': DISEASE,
+        'therapy_lines_count': 3,
+        'first_line_start_date': _days_ago(120).isoformat(),
+        'first_line_end_date': _days_ago(100).isoformat(),
+        'later_date': _days_ago(90).isoformat(),
+        'later_end_date': end.isoformat(),
+        'later_therapies': '[]',
+    }
+    with override_settings(EXACT_OMOP_THERAPY=True):
+        normalized = normalize_promop_row(dict(row))
+        built = build_patient_info_from_promop_row(dict(normalized))
+    assert built.last_treatment == end
+    assert PatientInfoAttributes(built).last_treatment_is_known()
+
+
+def test_later_line_evidence_cleared_by_normalizer_stays_unresolved():
+    end = _days_ago(75)
+    row = {
+        'disease': DISEASE,
+        'prior_therapy': 'Two lines',
+        'second_line_start_date': _days_ago(120).isoformat(),
+        'second_line_end_date': end.isoformat(),
+        'later_mrd_status': 'positive',
+        'last_treatment': end.isoformat(),
+    }
+    built = build_patient_info_from_promop_row(dict(row))
+    from_normalize = normalize_promop_row(dict(row))
+    inline = _build_in_memory(from_normalize, strict=True)
+    for patient in (built, inline):
+        assert patient.last_treatment is None
+        assert not PatientInfoAttributes(patient).last_treatment_is_known()
+        trial = TrialFactory(disease=DISEASE, washout_period_duration=50)
+        assert _status(trial, patient) == 'unknown'
