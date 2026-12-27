@@ -326,3 +326,28 @@ def test_system_gap_not_silently_hidden_by_eligible_filter():
     assert finalized.count() == 1
     assert evaluation.result_for(row.pk).status == 'unavailable'
     assert row.match_score is None
+
+
+def test_known_last_treatment_is_not_a_typed_fill_in():
+    import datetime as dt
+
+    from trials.services.user_to_trial_attr_matcher import UserToTrialAttrMatcher
+
+    last = dt.date.today() - dt.timedelta(days=25)
+    patient = PatientInfo(
+        disease='multiple myeloma',
+        prior_therapy='One line',
+        first_line_therapy='VRd',
+        first_line_date=last,
+        last_treatment=last,
+    )
+    row = TrialFactory(
+        disease='multiple myeloma', washout_period_duration=50,
+    )
+    evaluation, _ = session(patient=patient)
+    result, = evaluation.evaluate([row])
+
+    assert result.status == 'potential'
+    assert UserToTrialAttrMatcher(
+        row, patient).attr_match_status('last_treatment') == 'unknown'
+    assert 'last_treatment' not in result.missing_attributes

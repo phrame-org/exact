@@ -90,6 +90,9 @@ def _not_a_fill_in(service, name):
     meta = USER_TO_TRIAL_ATTRS_MAPPING.get(name, {})
     if meta.get('investigator_assessed'):
         return True
+    if (name == 'last_treatment' and service is not None
+            and service.last_treatment_is_known()):
+        return True
     return (service is not None and bool(meta.get('false_is_an_answer'))
             and not service.is_answer_missing(name))
 
@@ -125,17 +128,10 @@ class UserToTrialAttrsMapper:
             # an investigator-assessed attribute is never asked. The trial still
             # stays POTENTIAL for matching; only the UI list drops the row.
             # Matching/counts keep reading it as blank via is_attr_blank.
-            if _not_a_fill_in(service, user_attribute_name):
-                return
-
             # cb#5652: washout can stay Potential even with a recorded
             # last_treatment date, but that known date is not a missing-answer
-            # task for the UI to fill in.
-            if (
-                user_attribute_name == 'last_treatment'
-                and service is not None
-                and service.last_treatment_is_known()
-            ):
+            # task for the UI to fill in (shared _not_a_fill_in policy).
+            if _not_a_fill_in(service, user_attribute_name):
                 return
 
             if value_attribute_name in TRIAL_ATTRS_EMPTY_LIST_MEANS_UNCONSTRAINED:

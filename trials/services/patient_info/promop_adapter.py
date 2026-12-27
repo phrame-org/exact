@@ -1015,6 +1015,11 @@ def normalize_promop_row(row: dict) -> dict:
     # ── Therapy fields ─────────────────────────────────────────────────────────
     _EMPTY_CID = (None, '', 0, '0')
     if omop_therapy_enabled():
+        # cb#5652: keep the structured later-line chronology (its dates) before
+        # the concept-id remap below replaces the list with id-only rows. The
+        # washout surface reads this private snapshot; it survives the
+        # normalized-row -> federated inline round trip.
+        row.setdefault('_promop_later_therapies', row.get('later_therapies'))
         # OMOP mode: the patient speaks OMOP concept_ids (EXACT does no crosswalk).
         # The therapy-LINE fields map to the trial omop_* columns, so source them
         # from PROMOP's resolved concept_ids: the scalar lines from *_therapy_id,
@@ -1082,6 +1087,10 @@ def normalize_promop_row(row: dict) -> dict:
     # PROMOP prior_therapy is binary Yes/No; therapy_lines_count has the detail.
     lines = row.get('therapy_lines_count')
     if lines is not None:
+        # cb#5652: the "More than two lines" label loses the exact count; keep
+        # it so washout cannot accept an earlier line while a later recorded
+        # line has no confirmed end date.
+        row.setdefault('_promop_therapy_lines_count', lines)
         _lines_map = {0: 'None', 1: 'One line', 2: 'Two lines'}
         row['prior_therapy'] = _lines_map.get(lines, 'More than two lines of therapy')
 

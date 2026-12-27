@@ -24,7 +24,7 @@ PROMOP_LINE_DATE_FIELDS = (
 
 
 def parse_date(value):
-    """A date, a datetime narrowed to its date, or an ISO date string."""
+    """A date, a datetime narrowed to its date, or a complete ISO date string."""
     if isinstance(value, datetime):
         return value.date()
     if isinstance(value, date):
@@ -34,7 +34,11 @@ def parse_date(value):
         if not text:
             return None
         try:
-            return date.fromisoformat(text[:10])
+            return datetime.fromisoformat(text).date()
+        except ValueError:
+            pass
+        try:
+            return date.fromisoformat(text)
         except ValueError:
             return None
     return None
@@ -136,15 +140,13 @@ def legacy_last_treatment_is_known(patient_info):
         if later_rows:
             latest_row = None
             latest_number = None
-            for row in later_rows:
+            for index, row in enumerate(later_rows):
                 number = row.get('lineNumber', row.get('line_number'))
                 try:
                     number = int(number)
                 except (TypeError, ValueError):
-                    number = None
-                if latest_number is None or (
-                    number is not None and number >= latest_number
-                ):
+                    number = 3 + index
+                if latest_number is None or number >= latest_number:
                     latest_number = number
                     latest_row = row
             # `date` is the legacy CB row date; startDate is a start, not
@@ -185,12 +187,8 @@ def promop_confirmed_last_treatment(source):
         return any(_has_value(_source_get(source, name)) for name in names)
 
     raw_lines = []
-    date_evidence = False
 
     def add_line(number, start_raw, end_raw):
-        nonlocal date_evidence
-        if _has_value(start_raw) or _has_value(end_raw):
-            date_evidence = True
         raw_lines.append((number, start_raw, end_raw))
 
     first_present = present('first_line')
@@ -235,6 +233,8 @@ def promop_confirmed_last_treatment(source):
         or _has_value(_source_get(source, 'later_date'))
         or _has_value(_source_get(source, 'later_start_date'))
         or _has_value(_source_get(source, 'later_end_date'))
+        or _has_value(_source_get(source, 'later_outcome'))
+        or _has_value(_source_get(source, 'later_mrd_status'))
     )
     if not has_structured_later and later_flat_present:
         add_line(
@@ -244,13 +244,8 @@ def promop_confirmed_last_treatment(source):
             _source_get(source, 'later_end_date'),
         )
 
-    if has_structured_later:
-        # Structured 3L+ rows are authoritative (even an explicit null end),
-        # never replaced by the flat later_* projection.
-        date_evidence = True
-
-    if not date_evidence:
-        # No line-date fields to contradict the supplied value (e.g. a minimal
+    if not (raw_lines or has_structured_later or later_flat_present):
+        # No line fields to contradict the supplied value (e.g. a minimal
         # record or an older PROMOP payload): leave it to the caller.
         return False, None
 
@@ -260,6 +255,12 @@ def promop_confirmed_last_treatment(source):
         'Two lines': 2,
         'More than two lines of therapy': 3,
     }.get(prior, 0)
+    count_raw = _source_get(source, 'therapy_lines_count')
+    if not isinstance(count_raw, bool) and count_raw not in (None, ''):
+        try:
+            expected_line = max(expected_line, int(count_raw))
+        except (TypeError, ValueError):
+            pass
 
     def parse_line_date(raw):
         if not _has_value(raw):

@@ -483,6 +483,12 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
         for name in PROMOP_LINE_DATE_FIELDS
         if name in snake_data
     }
+    if '_promop_therapy_lines_count' in snake_data:
+        promop_line_dates['therapy_lines_count'] = snake_data['_promop_therapy_lines_count']
+    elif 'therapy_lines_count' in snake_data:
+        promop_line_dates['therapy_lines_count'] = snake_data['therapy_lines_count']
+    if '_promop_later_therapies' in snake_data:
+        promop_line_dates['later_therapies'] = snake_data['_promop_later_therapies']
     if promop_backed or promop_line_dates:
         pi._promop_line_dates = promop_line_dates
     pi._calcium_canonical_only = frozenset(calcium_canonical_only)
