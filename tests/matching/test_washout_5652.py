@@ -766,6 +766,57 @@ def test_json_encoded_empty_later_rows_do_not_mask_flat_later_end():
     assert PatientInfoAttributes(built).last_treatment_is_known()
 
 
+def test_inline_json_encoded_empty_later_rows_keep_flat_end():
+    from trials.services.patient_info.promop_adapter import normalize_promop_row
+
+    end = _days_ago(75)
+    row = {
+        'disease': DISEASE,
+        'therapy_lines_count': 3,
+        'first_line_start_date': _days_ago(120).isoformat(),
+        'first_line_end_date': _days_ago(110).isoformat(),
+        'second_line_start_date': _days_ago(105).isoformat(),
+        'second_line_end_date': _days_ago(100).isoformat(),
+        'later_date': _days_ago(90).isoformat(),
+        'later_end_date': end.isoformat(),
+        'later_therapies': '[]',
+    }
+    built = build_patient_info_from_promop_row(dict(row))
+    inline = _build_in_memory(normalize_promop_row(dict(row)), strict=True)
+    for patient in (built, inline):
+        assert patient.last_treatment == end
+        assert PatientInfoAttributes(patient).last_treatment_is_known()
+
+
+def test_malformed_zero_line_date_stays_unresolved():
+    surface = _Surface(_Record(
+        disease=DISEASE,
+        therapy_lines_count=1,
+        first_line_start_date=_days_ago(120),
+        first_line_end_date=_days_ago(75),
+        second_line_start_date='0',
+        last_treatment=_days_ago(75),
+    ))
+    assert surface.last_treatment is None
+    assert not PatientInfoAttributes(surface).last_treatment_is_known()
+
+
+def test_legacy_zero_ordinal_preserves_cb_selection():
+    dated = _days_ago(75)
+    patient = PatientInfo(
+        disease=DISEASE,
+        prior_therapy='More than two lines of therapy',
+        later_therapy='Pomalidomide',
+        later_date=dated,
+        later_therapies=[
+            {'lineNumber': 0, 'therapy': 'VRd', 'date': _days_ago(150).isoformat()},
+            {'lineNumber': 3, 'therapy': 'Pomalidomide', 'date': dated.isoformat()},
+        ],
+        last_treatment=dated,
+    )
+    assert PatientInfoAttributes(patient).last_treatment_is_known()
+
+
 def test_later_line_evidence_cleared_by_normalizer_stays_unresolved():
     end = _days_ago(75)
     row = {

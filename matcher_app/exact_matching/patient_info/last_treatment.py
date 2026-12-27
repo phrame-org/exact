@@ -62,21 +62,40 @@ def parse_date(value):
 
 
 def _has_value(value):
-    """Whether a line field carries evidence; OMOP concept 0/'0' is empty."""
-    if value is None:
-        return False
-    if isinstance(value, bool):
-        return True
-    if isinstance(value, (int, float)):
-        return value != 0
     if isinstance(value, str):
-        text = value.strip()
-        return bool(text) and text != '0'
+        return bool(value.strip())
+    return value not in (None, [], {})
+
+
+_CONCEPT_FIELD_SUFFIXES = (
+    '_therapy_id', '_therapy_ids', '_component_ids', '_therapy_type_ids',
+)
+
+
+def _is_concept_field(name):
+    return name.endswith(_CONCEPT_FIELD_SUFFIXES)
+
+
+def _empty_concept(value):
+    if value is None or isinstance(value, bool):
+        return True
+    if isinstance(value, str):
+        return value.strip() in ('', '0')
+    if isinstance(value, (int, float)):
+        return value == 0
+    return False
+
+
+def _has_concept_evidence(value):
     if isinstance(value, (list, tuple, set, frozenset)):
-        return any(_has_value(item) for item in value)
-    if isinstance(value, dict):
-        return any(_has_value(item) for item in value.values())
-    return True
+        return any(not _empty_concept(item) for item in value)
+    return not _empty_concept(value)
+
+
+def _has_line_evidence(name, value):
+    if _is_concept_field(name):
+        return _has_concept_evidence(value)
+    return _has_value(value)
 
 
 def is_promop_shaped(patient_info):
@@ -180,15 +199,10 @@ def legacy_last_treatment_is_known(patient_info):
             latest_row = None
             latest_number = None
             for index, row in enumerate(later_rows):
-                raw_number = row.get('lineNumber', row.get('line_number'))
-                if raw_number not in (None, ''):
-                    try:
-                        number = int(raw_number)
-                    except (TypeError, ValueError):
-                        number = 3 + index
-                    if number <= 0:
-                        return False
-                else:
+                number = row.get('lineNumber', row.get('line_number'))
+                try:
+                    number = int(number)
+                except (TypeError, ValueError):
                     number = 3 + index
                 if latest_number is None or number >= latest_number:
                     latest_number = number
@@ -250,8 +264,10 @@ def promop_confirmed_last_treatment(source):
         }
 
     def present(prefix):
-        return any(_has_value(_source_get(source, name))
-                   for name in _line_field_names(prefix))
+        return any(
+            _has_line_evidence(name, _source_get(source, name))
+            for name in _line_field_names(prefix)
+        )
 
     raw_lines = []
 
@@ -301,7 +317,7 @@ def promop_confirmed_last_treatment(source):
             )
 
     later_flat_present = any(
-        _has_value(_source_get(source, name))
+        _has_line_evidence(name, _source_get(source, name))
         for name in _line_field_names('later')
     )
     if not has_structured_later and later_flat_present:
