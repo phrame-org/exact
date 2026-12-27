@@ -504,13 +504,15 @@ def test_promop_structured_ongoing_line_beats_flat_later_end_under_omop_remap():
         'disease': DISEASE,
         'therapy_lines_count': 3,
         'first_line_start_date': _days_ago(120).isoformat(),
-        'first_line_end_date': _days_ago(100).isoformat(),
+        'first_line_end_date': _days_ago(110).isoformat(),
+        'second_line_start_date': _days_ago(105).isoformat(),
+        'second_line_end_date': _days_ago(100).isoformat(),
         'later_end_date': _days_ago(75).isoformat(),
         'later_therapy_ids': [],
         'later_therapies': [{
             'lineNumber': 3,
             'therapy': 'Pomalidomide',
-            'startDate': _days_ago(90).isoformat(),
+            'startDate': _days_ago(95).isoformat(),
             'endDate': None,
         }],
     }
@@ -560,21 +562,22 @@ def test_later_outcome_or_mrd_marks_a_later_line_without_end_unknown():
     assert not PatientInfoAttributes(surface).last_treatment_is_known()
 
 
-def test_mixed_numbered_and_unnumbered_later_rows_are_unresolved():
+def test_legacy_mixed_numbered_rows_keep_cb_highest_row_selection():
+    dated = _days_ago(75)
     patient = PatientInfo(
         disease=DISEASE,
         prior_therapy='More than two lines of therapy',
         first_line_therapy='VRd',
         first_line_date=_days_ago(100),
         later_therapy='Pomalidomide',
-        later_date=_days_ago(75),
+        later_date=dated,
         later_therapies=[
-            {'lineNumber': 3, 'therapy': 'Pomalidomide', 'date': _days_ago(75).isoformat()},
-            {'therapy': 'Carfilzomib'},
+            {'lineNumber': 0, 'therapy': 'VRd', 'date': _days_ago(150).isoformat()},
+            {'lineNumber': 3, 'therapy': 'Pomalidomide'},
+            {'therapy': 'Carfilzomib', 'date': dated.isoformat()},
         ],
-        last_treatment=_days_ago(75),
+        last_treatment=dated,
     )
-    normalize_patient_info(patient)
     assert not PatientInfoAttributes(patient).last_treatment_is_known()
 
 
@@ -841,8 +844,12 @@ def test_later_line_evidence_cleared_by_normalizer_stays_unresolved():
     ('second_line_progression_date', _days_ago(20)),
     ('second_line_outcome', 'PD'),
     ('second_line_mrd_status', 'positive'),
+    ('second_line_component_ids', [123]),
+    ('second_line_therapy_type_ids', [456]),
     ('later_outcome', 'PD'),
     ('later_mrd_status', 'positive'),
+    ('later_progression_date', _days_ago(20)),
+    ('later_therapy_type_ids', [456]),
 ])
 def test_later_line_evidence_keeps_washout_unknown(evidence_field, evidence_value):
     end = _days_ago(75)
@@ -944,8 +951,12 @@ def test_invalid_episode_numbers_are_unresolved(bad_number):
 @pytest.mark.parametrize('id_field, empty', [
     ('second_line_therapy_id', 0),
     ('second_line_therapy_id', '0'),
+    ('second_line_component_ids', {}),
     ('later_therapy_ids', [0]),
     ('later_therapy_ids', ['0']),
+    ('later_therapy_ids', '[]'),
+    ('later_therapy_ids', '[0]'),
+    ('later_therapy_ids', {}),
     ('later_component_ids', [0]),
 ])
 def test_empty_omop_concept_sentinels_are_not_line_evidence(id_field, empty):
@@ -960,6 +971,67 @@ def test_empty_omop_concept_sentinels_are_not_line_evidence(id_field, empty):
     ))
     assert surface.last_treatment == end
     assert PatientInfoAttributes(surface).last_treatment_is_known()
+
+
+def test_inline_promop_only_evidence_triggers_promop_guard():
+    first_date = _days_ago(75)
+    patient = _build_in_memory({
+        'disease': DISEASE,
+        'first_line_therapy': 'VRd',
+        'first_line_date': first_date.isoformat(),
+        'second_line_progression_date': _days_ago(20).isoformat(),
+        'last_treatment': first_date.isoformat(),
+    }, strict=True)
+    assert patient.last_treatment is None
+    assert not PatientInfoAttributes(patient).last_treatment_is_known()
+
+
+def test_malformed_later_rows_snapshot_is_preserved():
+    end = _days_ago(75)
+    base = {
+        'disease': DISEASE,
+        'therapy_lines_count': 1,
+        'first_line_start_date': _days_ago(120).isoformat(),
+        'first_line_end_date': end.isoformat(),
+        'last_treatment': end.isoformat(),
+    }
+    baseline = build_patient_info_from_promop_row(dict(base))
+    assert baseline.last_treatment == end
+    assert PatientInfoAttributes(baseline).last_treatment_is_known()
+
+    malformed = {**base, 'later_therapies': {
+        'lineNumber': 4, 'startDate': _days_ago(10).isoformat(),
+    }}
+    built = build_patient_info_from_promop_row(dict(malformed))
+    inline = _build_in_memory(normalize_promop_row(dict(malformed)), strict=True)
+    for patient in (built, inline):
+        assert patient.last_treatment is None
+        assert not PatientInfoAttributes(patient).last_treatment_is_known()
+
+
+def test_nonempty_json_encoded_later_rows_are_decoded_for_washout():
+    from trials.services.patient_info.promop_adapter import normalize_promop_row
+    import json
+
+    end = _days_ago(75)
+    row = {
+        'disease': DISEASE,
+        'therapy_lines_count': 2,
+        'first_line_start_date': _days_ago(120).isoformat(),
+        'first_line_end_date': _days_ago(100).isoformat(),
+        'last_treatment': end.isoformat(),
+        'later_therapies': json.dumps([{
+            'lineNumber': 3,
+            'therapy': 'Pomalidomide',
+            'startDate': _days_ago(100).isoformat(),
+            'endDate': end.isoformat(),
+        }]),
+    }
+    built = build_patient_info_from_promop_row(dict(row))
+    inline = _build_in_memory(normalize_promop_row(dict(row)), strict=True)
+    for patient in (built, inline):
+        assert patient.last_treatment == end
+        assert PatientInfoAttributes(patient).last_treatment_is_known()
 
 
 @pytest.mark.parametrize('evidence_field, evidence_value', [

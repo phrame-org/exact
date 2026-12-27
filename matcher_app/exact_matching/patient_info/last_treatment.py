@@ -7,6 +7,7 @@ the patient data surface (PROMOP `PatientRecord`); this module only validates a
 legacy native `PatientInfo` and extracts the confirmed date from a PROMOP-backed
 surface, so the matcher never derives it.
 """
+import json
 from datetime import date, datetime
 
 
@@ -22,22 +23,28 @@ PROMOP_LINE_DATE_FIELDS = (
     'later_end_date',
 )
 
+#: PROMOP-only line columns (not on EXACT's native PatientInfo) that still
+#: prove the line exists. Their presence marks an inline payload as
+#: PROMOP-shaped so the confirmed-end guard runs.
+PROMOP_ONLY_LINE_FIELDS = (
+    'first_line_therapy_id', 'first_line_component_ids',
+    'first_line_therapy_type_ids', 'first_line_progression_date',
+    'second_line_therapy_id', 'second_line_component_ids',
+    'second_line_therapy_type_ids', 'second_line_progression_date',
+    'later_therapy_ids', 'later_component_ids',
+    'later_therapy_type_ids', 'later_progression_date',
+)
+
 #: Line evidence preserved before EXACT's out-of-range cleanup clears fields
 #: for a reduced prior-therapy label. Mirrors PROMOP's line columns (its
 #: `_derive_last_treatment` ignores only intent/discontinuation metadata).
 PROMOP_LINE_EVIDENCE_FIELDS = PROMOP_LINE_DATE_FIELDS + (
     'first_line_therapy', 'first_line_date',
     'first_line_outcome', 'first_line_mrd_status',
-    'first_line_therapy_id', 'first_line_component_ids',
-    'first_line_therapy_type_ids', 'first_line_progression_date',
     'second_line_therapy', 'second_line_date',
     'second_line_outcome', 'second_line_mrd_status',
-    'second_line_therapy_id', 'second_line_component_ids',
-    'second_line_therapy_type_ids', 'second_line_progression_date',
     'later_therapy', 'later_date', 'later_outcome', 'later_mrd_status',
-    'later_therapy_ids', 'later_component_ids',
-    'later_therapy_type_ids', 'later_progression_date',
-)
+) + PROMOP_ONLY_LINE_FIELDS
 
 
 def parse_date(value):
@@ -87,8 +94,17 @@ def _empty_concept(value):
 
 
 def _has_concept_evidence(value):
+    if isinstance(value, str):
+        text = value.strip()
+        if text[:1] in ('[', '{'):
+            try:
+                return _has_concept_evidence(json.loads(text))
+            except (ValueError, TypeError):
+                return True
+    if isinstance(value, dict):
+        return any(_has_concept_evidence(item) for item in value.values())
     if isinstance(value, (list, tuple, set, frozenset)):
-        return any(not _empty_concept(item) for item in value)
+        return any(_has_concept_evidence(item) for item in value)
     return not _empty_concept(value)
 
 
@@ -107,7 +123,10 @@ def is_promop_shaped(patient_info):
     if isinstance(getattr(patient_info, '_promop_line_dates', None), dict):
         return True
     instance_dict = getattr(patient_info, '__dict__', {})
-    return any(name in instance_dict for name in PROMOP_LINE_DATE_FIELDS)
+    return any(
+        name in instance_dict
+        for name in PROMOP_LINE_DATE_FIELDS + PROMOP_ONLY_LINE_FIELDS
+    )
 
 
 def _source_get(source, name):
@@ -198,13 +217,15 @@ def legacy_last_treatment_is_known(patient_info):
         if later_rows:
             latest_row = None
             latest_number = None
-            for index, row in enumerate(later_rows):
+            for row in later_rows:
                 number = row.get('lineNumber', row.get('line_number'))
                 try:
                     number = int(number)
                 except (TypeError, ValueError):
-                    number = 3 + index
-                if latest_number is None or number >= latest_number:
+                    number = None
+                if latest_number is None or (
+                    number is not None and number >= latest_number
+                ):
                     latest_number = number
                     latest_row = row
             # `date` is the legacy CB row date; startDate is a start, not
