@@ -499,6 +499,8 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
             promop_line_dates['therapy_lines_count'] = snake_data['therapy_lines_count']
         if '_promop_later_therapies' in snake_data:
             promop_line_dates['later_therapies'] = snake_data['_promop_later_therapies']
+        elif 'later_therapies' in snake_data:
+            promop_line_dates['later_therapies'] = snake_data['later_therapies']
         pi._promop_line_dates = promop_line_dates
     pi._calcium_canonical_only = frozenset(calcium_canonical_only)
     # The canonical mg/dL measurement travels separately from the direct pair:

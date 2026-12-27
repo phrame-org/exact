@@ -786,53 +786,129 @@ def test_later_line_evidence_cleared_by_normalizer_stays_unresolved():
         assert _status(trial, patient) == 'unknown'
 
 
-def test_later_line_progression_date_keeps_washout_unknown():
+@pytest.mark.parametrize('evidence_field, evidence_value', [
+    ('second_line_progression_date', _days_ago(20)),
+    ('second_line_outcome', 'PD'),
+    ('second_line_mrd_status', 'positive'),
+    ('later_outcome', 'PD'),
+    ('later_mrd_status', 'positive'),
+])
+def test_later_line_evidence_keeps_washout_unknown(evidence_field, evidence_value):
     end = _days_ago(75)
-    surface = _Surface(_Record(
-        disease=DISEASE,
-        prior_therapy='Two lines',
-        first_line_start_date=_days_ago(120),
-        first_line_end_date=end,
-        second_line_progression_date=_days_ago(20),
-        last_treatment=end,
-    ))
+    base = {
+        'disease': DISEASE,
+        'prior_therapy': 'One line',
+        'first_line_start_date': _days_ago(120),
+        'first_line_end_date': end,
+        'last_treatment': end,
+    }
+    baseline = _Surface(_Record(**base))
+    assert baseline.last_treatment == end
+    assert PatientInfoAttributes(baseline).last_treatment_is_known()
+
+    surface = _Surface(_Record(**base, **{evidence_field: evidence_value}))
     assert surface.last_treatment is None
     assert not PatientInfoAttributes(surface).last_treatment_is_known()
     trial = TrialFactory(disease=DISEASE, washout_period_duration=50)
     assert _status(trial, surface) == 'unknown'
 
-    from_adapter = build_patient_info_from_promop_row({
-        'disease': DISEASE,
-        'prior_therapy': 'Two lines',
-        'first_line_start_date': _days_ago(120).isoformat(),
+    row = {
+        **base,
+        'first_line_start_date': base['first_line_start_date'].isoformat(),
         'first_line_end_date': end.isoformat(),
-        'second_line_progression_date': _days_ago(20).isoformat(),
         'last_treatment': end.isoformat(),
+        evidence_field: (
+            evidence_value.isoformat()
+            if hasattr(evidence_value, 'isoformat') else evidence_value
+        ),
+    }
+    baseline_adapter = build_patient_info_from_promop_row({
+        k: v for k, v in row.items() if k != evidence_field
     })
+    assert baseline_adapter.last_treatment == end
+    assert PatientInfoAttributes(baseline_adapter).last_treatment_is_known()
+    from_adapter = build_patient_info_from_promop_row(row)
     assert from_adapter.last_treatment is None
     assert not PatientInfoAttributes(from_adapter).last_treatment_is_known()
 
 
-def test_noncontiguous_episode_numbers_use_the_recorded_line_count():
+@pytest.mark.parametrize('omop', [False, True], ids=['legacy', 'omop'])
+def test_noncontiguous_episode_numbers_use_the_recorded_line_count(omop):
+    from django.test import override_settings
+    from trials.services.patient_info.promop_adapter import normalize_promop_row
+
     end = _days_ago(75)
-    surface = _Surface(_Record(
-        disease=DISEASE,
-        prior_therapy='Two lines',
-        therapy_lines_count=2,
-        first_line_start_date=_days_ago(120),
-        first_line_end_date=_days_ago(100),
-        later_therapies=[{
+    fields = {
+        'disease': DISEASE,
+        'prior_therapy': 'Two lines',
+        'therapy_lines_count': 2,
+        'first_line_start_date': _days_ago(120),
+        'first_line_end_date': _days_ago(100),
+        'later_therapies': [{
             'lineNumber': 3,
             'therapy': 'Pomalidomide',
             'startDate': _days_ago(100).isoformat(),
             'endDate': end.isoformat(),
         }],
-        last_treatment=end,
-    ))
+        'last_treatment': end,
+    }
+    surface = _Surface(_Record(**fields))
     assert surface.last_treatment == end
     assert PatientInfoAttributes(surface).last_treatment_is_known()
     trial = TrialFactory(disease=DISEASE, washout_period_duration=50)
     assert _status(trial, surface) == 'matched'
+
+    with override_settings(EXACT_OMOP_THERAPY=omop):
+        row = {
+            **fields,
+            'first_line_start_date': fields['first_line_start_date'].isoformat(),
+            'first_line_end_date': fields['first_line_end_date'].isoformat(),
+            'last_treatment': end.isoformat(),
+            'later_therapy_ids': [35806261],
+        }
+        normalized = normalize_promop_row(dict(row))
+        built = build_patient_info_from_promop_row(dict(normalized))
+        inline = _build_in_memory(normalized, strict=True)
+    for patient in (built, inline):
+        assert patient.last_treatment == end
+        assert PatientInfoAttributes(patient).last_treatment_is_known()
+        assert _status(trial, patient) == 'matched'
+
+
+@pytest.mark.parametrize('bad_number', [0, -1])
+def test_invalid_episode_numbers_are_unresolved(bad_number):
+    end = _days_ago(75)
+    surface = _Surface(_Record(
+        disease=DISEASE,
+        therapy_lines_count=2,
+        first_line_start_date=_days_ago(120),
+        first_line_end_date=end,
+        later_therapies=[{'lineNumber': bad_number, 'therapy': 'Pomalidomide'}],
+        last_treatment=end,
+    ))
+    assert surface.last_treatment is None
+    assert not PatientInfoAttributes(surface).last_treatment_is_known()
+
+
+@pytest.mark.parametrize('id_field, empty', [
+    ('second_line_therapy_id', 0),
+    ('second_line_therapy_id', '0'),
+    ('later_therapy_ids', [0]),
+    ('later_therapy_ids', ['0']),
+    ('later_component_ids', [0]),
+])
+def test_empty_omop_concept_sentinels_are_not_line_evidence(id_field, empty):
+    end = _days_ago(75)
+    surface = _Surface(_Record(
+        disease=DISEASE,
+        therapy_lines_count=1,
+        first_line_start_date=_days_ago(120),
+        first_line_end_date=end,
+        last_treatment=end,
+        **{id_field: empty},
+    ))
+    assert surface.last_treatment == end
+    assert PatientInfoAttributes(surface).last_treatment_is_known()
 
 
 @pytest.mark.parametrize('evidence_field, evidence_value', [

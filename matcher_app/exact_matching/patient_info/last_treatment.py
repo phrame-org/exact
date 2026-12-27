@@ -62,9 +62,21 @@ def parse_date(value):
 
 
 def _has_value(value):
+    """Whether a line field carries evidence; OMOP concept 0/'0' is empty."""
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return True
+    if isinstance(value, (int, float)):
+        return value != 0
     if isinstance(value, str):
-        return bool(value.strip())
-    return value not in (None, [], {})
+        text = value.strip()
+        return bool(text) and text != '0'
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return any(_has_value(item) for item in value)
+    if isinstance(value, dict):
+        return any(_has_value(item) for item in value.values())
+    return True
 
 
 def is_promop_shaped(patient_info):
@@ -168,10 +180,15 @@ def legacy_last_treatment_is_known(patient_info):
             latest_row = None
             latest_number = None
             for index, row in enumerate(later_rows):
-                number = row.get('lineNumber', row.get('line_number'))
-                try:
-                    number = int(number)
-                except (TypeError, ValueError):
+                raw_number = row.get('lineNumber', row.get('line_number'))
+                if raw_number not in (None, ''):
+                    try:
+                        number = int(raw_number)
+                    except (TypeError, ValueError):
+                        number = 3 + index
+                    if number <= 0:
+                        return False
+                else:
                     number = 3 + index
                 if latest_number is None or number >= latest_number:
                     latest_number = number
@@ -267,10 +284,15 @@ def promop_confirmed_last_treatment(source):
         for index, entry in enumerate(later_entries):
             if not isinstance(entry, dict):
                 return True, None
-            number = entry.get('lineNumber', entry.get('line_number'))
-            try:
-                number = int(number)
-            except (TypeError, ValueError):
+            raw_number = entry.get('lineNumber', entry.get('line_number'))
+            if raw_number not in (None, ''):
+                try:
+                    number = int(raw_number)
+                except (TypeError, ValueError):
+                    number = 3 + index
+                if number <= 0:
+                    return True, None
+            else:
                 number = 3 + index
             add_line(
                 number,
