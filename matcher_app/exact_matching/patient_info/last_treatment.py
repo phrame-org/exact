@@ -90,6 +90,44 @@ def decode_later_therapies(value):
     return decoded
 
 
+def _episode_number(raw_number, fallback):
+    """Parse a therapy-line episode number; malformed/non-integral is invalid.
+
+    Returns `(ok, number)`. Missing/blank and purely non-numeric strings keep
+    the caller's unnumbered fallback; fractional, non-finite and boolean numbers
+    are rejected so they cannot merge into or displace a real line.
+    """
+    if raw_number in (None, ''):
+        return True, fallback
+    if isinstance(raw_number, bool):
+        return False, None
+    if isinstance(raw_number, str):
+        text = raw_number.strip()
+        if not text:
+            return True, fallback
+        try:
+            return True, int(text)
+        except (ValueError, OverflowError):
+            try:
+                numeric = float(text)
+            except ValueError:
+                return True, fallback
+            if not isfinite(numeric) or not numeric.is_integer():
+                return False, None
+            return True, int(numeric)
+    if isinstance(raw_number, float):
+        if not isfinite(raw_number) or not raw_number.is_integer():
+            return False, None
+        return True, int(raw_number)
+    try:
+        number = int(raw_number)
+    except (TypeError, ValueError, OverflowError):
+        return False, None
+    if number != raw_number:
+        return False, None
+    return True, number
+
+
 def parse_date(value):
     """A date, a datetime narrowed to its date, or a complete ISO date string."""
     if isinstance(value, datetime):
@@ -283,15 +321,10 @@ def legacy_last_treatment_is_known(patient_info):
             latest_row = None
             latest_number = None
             for row in later_rows:
-                number = row.get('lineNumber', row.get('line_number'))
-                try:
-                    number = int(number)
-                except OverflowError:
+                ok, number = _episode_number(
+                    row.get('lineNumber', row.get('line_number')), None)
+                if not ok:
                     return False
-                except (TypeError, ValueError):
-                    if isinstance(number, float) and not isfinite(number):
-                        return False
-                    number = None
                 if latest_number is None or (
                     number is not None and number >= latest_number
                 ):
@@ -390,20 +423,10 @@ def promop_confirmed_last_treatment(source):
         for index, entry in enumerate(later_entries):
             if not isinstance(entry, dict):
                 return True, None
-            raw_number = entry.get('lineNumber', entry.get('line_number'))
-            if raw_number not in (None, ''):
-                try:
-                    number = int(raw_number)
-                except OverflowError:
-                    return True, None
-                except (TypeError, ValueError):
-                    if isinstance(raw_number, float) and not isfinite(raw_number):
-                        return True, None
-                    number = 3 + index
-                if number <= 0:
-                    return True, None
-            else:
-                number = 3 + index
+            ok, number = _episode_number(
+                entry.get('lineNumber', entry.get('line_number')), 3 + index)
+            if not ok or number <= 0:
+                return True, None
             add_line(
                 number,
                 entry.get('startDate') or entry.get('start_date') or entry.get('date'),

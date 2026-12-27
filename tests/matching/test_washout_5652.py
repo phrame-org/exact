@@ -804,6 +804,24 @@ def test_malformed_zero_line_date_stays_unresolved():
     assert not PatientInfoAttributes(surface).last_treatment_is_known()
 
 
+@pytest.mark.parametrize('bad_number', [3.5, '3.5'])
+def test_fractional_episode_number_is_unresolved_on_legacy_selection(bad_number):
+    dated = _days_ago(75)
+    patient = PatientInfo(
+        disease=DISEASE,
+        prior_therapy='More than two lines of therapy',
+        later_therapy='Pomalidomide',
+        later_date=dated,
+        later_therapies=[{
+            'lineNumber': bad_number,
+            'therapy': 'Pomalidomide',
+            'date': dated.isoformat(),
+        }],
+        last_treatment=dated,
+    )
+    assert not PatientInfoAttributes(patient).last_treatment_is_known()
+
+
 def test_legacy_zero_ordinal_preserves_cb_selection():
     dated = _days_ago(75)
     patient = PatientInfo(
@@ -931,6 +949,37 @@ def test_noncontiguous_episode_numbers_use_the_recorded_line_count(omop):
         assert patient.last_treatment == end
         assert PatientInfoAttributes(patient).last_treatment_is_known()
         assert _status(trial, patient) == 'matched'
+
+
+@pytest.mark.parametrize('bad_number', [3.5, '3.5'])
+def test_fractional_episode_number_does_not_merge_into_completed_line(bad_number):
+    end = _days_ago(75)
+    surface = _Surface(_Record(
+        disease=DISEASE,
+        prior_therapy='More than two lines of therapy',
+        first_line_start_date=_days_ago(140),
+        first_line_end_date=_days_ago(130),
+        second_line_start_date=_days_ago(125),
+        second_line_end_date=_days_ago(115),
+        later_therapies=[
+            {
+                'lineNumber': 3,
+                'therapy': 'Pomalidomide',
+                'startDate': _days_ago(110).isoformat(),
+                'endDate': end.isoformat(),
+            },
+            {
+                'lineNumber': bad_number,
+                'therapy': 'Carfilzomib',
+                'endDate': None,
+            },
+        ],
+        last_treatment=end,
+    ))
+    assert surface.last_treatment is None
+    assert not PatientInfoAttributes(surface).last_treatment_is_known()
+    trial = TrialFactory(disease=DISEASE, washout_period_duration=50)
+    assert _status(trial, surface) == 'unknown'
 
 
 @pytest.mark.parametrize('bad_number', [0, -1])
