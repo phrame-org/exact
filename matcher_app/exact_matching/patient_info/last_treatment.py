@@ -7,8 +7,10 @@ the patient data surface (PROMOP `PatientRecord`); this module only validates a
 legacy native `PatientInfo` and extracts the confirmed date from a PROMOP-backed
 surface, so the matcher never derives it.
 """
+import ast
 import json
 from datetime import date, datetime
+from math import isfinite
 
 
 #: PROMOP's split start/end line-date columns. They are not columns of EXACT's
@@ -45,6 +47,26 @@ PROMOP_LINE_EVIDENCE_FIELDS = PROMOP_LINE_DATE_FIELDS + (
     'second_line_outcome', 'second_line_mrd_status',
     'later_therapy', 'later_date', 'later_outcome', 'later_mrd_status',
 ) + PROMOP_ONLY_LINE_FIELDS
+
+
+def decode_later_therapies(value):
+    """Decode a structured later_therapies value for the washout guard.
+
+    Accepts JSON and CB's Python-repr encoding, treats whitespace as absent, and
+    keeps an unreadable nonblank value as evidence (so it resolves to Unknown
+    rather than clearing washout).
+    """
+    if not isinstance(value, str):
+        return value
+    if not value.strip():
+        return None
+    try:
+        return json.loads(value)
+    except (ValueError, TypeError, RecursionError):
+        try:
+            return ast.literal_eval(value)
+        except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+            return value
 
 
 def parse_date(value):
@@ -243,7 +265,11 @@ def legacy_last_treatment_is_known(patient_info):
                 number = row.get('lineNumber', row.get('line_number'))
                 try:
                     number = int(number)
+                except OverflowError:
+                    return False
                 except (TypeError, ValueError):
+                    if isinstance(number, float) and not isfinite(number):
+                        return False
                     number = None
                 if latest_number is None or (
                     number is not None and number >= latest_number
@@ -347,7 +373,11 @@ def promop_confirmed_last_treatment(source):
             if raw_number not in (None, ''):
                 try:
                     number = int(raw_number)
+                except OverflowError:
+                    return True, None
                 except (TypeError, ValueError):
+                    if isinstance(raw_number, float) and not isfinite(raw_number):
+                        return True, None
                     number = 3 + index
                 if number <= 0:
                     return True, None
@@ -388,7 +418,7 @@ def promop_confirmed_last_treatment(source):
     if not isinstance(count_raw, bool) and count_raw not in (None, ''):
         try:
             count_exact = max(0, int(count_raw))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             count_exact = None
     if (prior_exact is not None and count_exact is not None
             and prior_exact != count_exact):

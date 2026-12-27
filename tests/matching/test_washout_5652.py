@@ -1009,7 +1009,11 @@ def test_malformed_later_rows_snapshot_is_preserved():
         assert not PatientInfoAttributes(patient).last_treatment_is_known()
 
 
-def test_inline_python_repr_later_rows_are_decoded_for_washout():
+@pytest.mark.parametrize('omop', [False, True], ids=['legacy', 'omop'])
+def test_inline_python_repr_later_rows_are_decoded_for_washout(omop):
+    from django.test import override_settings
+    from trials.services.patient_info.promop_adapter import normalize_promop_row
+
     end = _days_ago(75)
     row = {
         'disease': DISEASE,
@@ -1024,11 +1028,92 @@ def test_inline_python_repr_later_rows_are_decoded_for_washout():
             'endDate': end.isoformat(),
         }]),
     }
-    built = build_patient_info_from_promop_row(dict(row))
-    inline = _build_in_memory(dict(row), strict=True)
-    for patient in (built, inline):
+    with override_settings(EXACT_OMOP_THERAPY=omop):
+        built = build_patient_info_from_promop_row(dict(row))
+        inline_raw = _build_in_memory(dict(row), strict=True)
+        normalized = normalize_promop_row(dict(row))
+        inline_normalized = _build_in_memory(dict(normalized), strict=True)
+    for patient in (built, inline_raw, inline_normalized):
         assert patient.last_treatment == end
         assert PatientInfoAttributes(patient).last_treatment_is_known()
+
+
+def test_unreadable_later_rows_keep_washout_unknown():
+    end = _days_ago(75)
+    base = {
+        'disease': DISEASE,
+        'therapy_lines_count': 1,
+        'first_line_start_date': _days_ago(120).isoformat(),
+        'first_line_end_date': end.isoformat(),
+        'last_treatment': end.isoformat(),
+    }
+    baseline = build_patient_info_from_promop_row(dict(base))
+    assert baseline.last_treatment == end
+    assert PatientInfoAttributes(baseline).last_treatment_is_known()
+
+    for row in (
+        {**base, 'later_therapies': '[unreadable'},
+        {**base, 'laterTherapies': '[unreadable'},
+    ):
+        built = build_patient_info_from_promop_row(dict(row))
+        inline = _build_in_memory(dict(row), strict=False)
+        for patient in (built, inline):
+            assert patient.last_treatment is None
+            assert not PatientInfoAttributes(patient).last_treatment_is_known()
+
+
+def test_nonfinite_episode_number_keeps_washout_unknown():
+    end = _days_ago(75)
+    patient = _build_in_memory({
+        'disease': DISEASE,
+        'therapy_lines_count': 2,
+        'first_line_start_date': _days_ago(120).isoformat(),
+        'first_line_end_date': _days_ago(100).isoformat(),
+        'last_treatment': end.isoformat(),
+        'later_therapies': [{
+            'lineNumber': float('inf'),
+            'therapy': 'Pomalidomide',
+            'startDate': _days_ago(100).isoformat(),
+            'endDate': end.isoformat(),
+        }],
+    }, strict=True)
+    assert patient.last_treatment is None
+    assert not PatientInfoAttributes(patient).last_treatment_is_known()
+
+
+def test_python_repr_later_rows_with_container_therapy_do_not_crash():
+    end = _days_ago(75)
+    built = build_patient_info_from_promop_row({
+        'disease': DISEASE,
+        'therapy_lines_count': 3,
+        'first_line_start_date': _days_ago(120).isoformat(),
+        'first_line_end_date': _days_ago(110).isoformat(),
+        'second_line_start_date': _days_ago(105).isoformat(),
+        'second_line_end_date': _days_ago(100).isoformat(),
+        'last_treatment': end.isoformat(),
+        'later_therapies': str([{
+            'lineNumber': 3,
+            'therapy': ['bad'],
+            'startDate': _days_ago(95).isoformat(),
+            'endDate': end.isoformat(),
+        }]),
+    })
+    assert built.last_treatment == end
+    assert PatientInfoAttributes(built).last_treatment_is_known()
+
+
+def test_promop_adapter_keeps_explicit_no_transplant_string():
+    from exact_matching.patient_info.configs import sct_value_is_none
+
+    built = build_patient_info_from_promop_row({
+        'disease': DISEASE,
+        'therapy_lines_count': 1,
+        'first_line_start_date': _days_ago(120).isoformat(),
+        'first_line_end_date': _days_ago(75).isoformat(),
+        'last_treatment': _days_ago(75).isoformat(),
+        'stem_cell_transplant_history': 'None',
+    })
+    assert sct_value_is_none(built.stem_cell_transplant_history)
 
 
 def test_inline_blank_later_rows_do_not_hide_confirmed_first_line():

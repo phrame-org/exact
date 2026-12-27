@@ -18,7 +18,6 @@ Extracted from `trials/management/commands/search_trials_for_patients.py`
 without depending on the management command. The management command
 re-exports the private aliases for backward compat with existing tests.
 """
-import ast
 import json
 import logging
 import re
@@ -1015,23 +1014,13 @@ def normalize_promop_row(row: dict) -> dict:
 
     # ── Therapy fields ─────────────────────────────────────────────────────────
     _EMPTY_CID = (None, '', 0, '0')
+    from exact_matching.patient_info.last_treatment import decode_later_therapies
     if omop_therapy_enabled():
         # cb#5652: keep the structured later-line chronology (its dates) before
         # the concept-id remap below replaces the list with id-only rows. The
         # washout surface reads this private snapshot; it survives the
         # normalized-row -> federated inline round trip.
-        original_later = row.get('later_therapies')
-        if isinstance(original_later, str):
-            text = original_later.strip()
-            if not text:
-                original_later = None
-            else:
-                try:
-                    decoded = json.loads(text)
-                except (ValueError, TypeError):
-                    decoded = original_later
-                if isinstance(decoded, list) or decoded in (None, '', {}):
-                    original_later = decoded
+        original_later = decode_later_therapies(row.get('later_therapies'))
         if original_later in (None, '', []):
             # An OMOP row may carry only the later-line concept ids; they still
             # prove a later line exists (just one without a confirmed end date).
@@ -1061,6 +1050,15 @@ def normalize_promop_row(row: dict) -> dict:
             {'therapy': str(c)} for c in later_ids if c not in _EMPTY_CID
         ]
     else:
+        # cb#5652: preserve the structured later-line chronology before
+        # `_normalize_therapy_lines` clears it for a reduced prior-therapy
+        # label. Only the washout snapshot decodes CB's Python-repr encoding;
+        # the PatientInfo field keeps its existing normalization.
+        if 'later_therapies' in row:
+            row.setdefault(
+                '_promop_later_therapies',
+                decode_later_therapies(row.get('later_therapies')),
+            )
         # Legacy mode: resolve PROMOP display strings (e.g. "Anastrozole (Arimidex)")
         # to EXACT normalized codes (e.g. "anastrozole") via the LRU-cached
         # Therapy/TherapyComponent title→code map. Unresolvable values → None so the
@@ -1267,11 +1265,8 @@ def build_patient_info_from_promop_row(row: dict):
         if col in JSON_FIELDS and isinstance(val, str):
             try:
                 val = json.loads(val)
-            except (json.JSONDecodeError, TypeError, RecursionError):
-                try:
-                    val = ast.literal_eval(val)
-                except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
-                    val = [val] if val else []
+            except (json.JSONDecodeError, TypeError):
+                val = [val] if val else []
         if not val and col in JSON_FIELDS:
             continue
         if isinstance(val, date):
