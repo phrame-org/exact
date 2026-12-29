@@ -1,7 +1,7 @@
 // Trial card — mirrors CancerBot UI v2's `TrialCard` so the federated list
 // reads as native inside CB. Layout/structure live in `exact.css`
 // (`.exact-card*`); shared bits (score pills, fields) come from `bits.tsx`.
-// Both the card body and the "View Trial" button select the trial, which the
+// Both the card body and the "View Trial" action select the trial, which the
 // host-agnostic `TrialMatches` turns into the in-remote detail page (CB shows
 // its own `/t/:id`; the remote owns the detail view itself).
 import {
@@ -14,11 +14,13 @@ import {
   asText,
 } from "./bits";
 import { ACTION_TOOLTIPS } from "./tooltips";
+import { handleTrialLinkClick } from "./trialLinks";
 import type { TrialMatch } from "./types";
 
 interface Props {
   trial: TrialMatch;
   onSelect?: (trial: TrialMatch) => void;
+  href?: string;
   isSelected?: boolean;
   /** Whether this trial is bookmarked. `undefined` means not known yet —
    *  the ids are still loading — and renders nothing rather than an
@@ -35,6 +37,7 @@ interface Props {
 export function TrialCard({
   trial,
   onSelect,
+  href,
   isSelected,
   isFavorite,
   onToggleFavorite,
@@ -56,10 +59,10 @@ export function TrialCard({
   const handleSelect = () => onSelect?.(trial);
 
   // Not a `role="button"`: the card holds its own controls (the bookmark,
-  // the "View Trial" button, score links), and a button role around them is
-  // a nested-interactive tree — axe fails it and screen readers announce a
-  // button that contains buttons. The keyboard path is the "View Trial"
-  // button, which is a real control and keeps the whole flow reachable; the
+  // the "View Trial" link or button, score links), and a button role around
+  // them is a nested-interactive tree — axe fails it and screen readers
+  // announce a button that contains buttons. The keyboard path is the "View Trial"
+  // action, which is a real control and keeps the whole flow reachable; the
   // click handler on the card stays for the pointer affordance only.
   return (
     <div
@@ -151,18 +154,30 @@ export function TrialCard({
           {onSelect ? (
             <ActionTooltip text={ACTION_TOOLTIPS.viewTrial} className="exact-card__view-tip">
               {(tipId) => (
-                <button
-                  type="button"
-                  className="exact-btn-view"
-                  aria-describedby={tipId}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleSelect();
-                  }}
-                >
-                  <EyeIcon />
-                  <span>View Trial</span>
-                </button>
+                href ? (
+                  <a
+                    href={href}
+                    className="exact-btn-view"
+                    aria-describedby={tipId}
+                    onClick={(event) => handleTrialLinkClick(event, handleSelect)}
+                  >
+                    <EyeIcon />
+                    <span>View Trial</span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    className="exact-btn-view"
+                    aria-describedby={tipId}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      handleSelect();
+                    }}
+                  >
+                    <EyeIcon />
+                    <span>View Trial</span>
+                  </button>
+                )
               )}
             </ActionTooltip>
           ) : null}

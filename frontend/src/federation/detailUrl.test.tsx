@@ -9,7 +9,7 @@
 // have to stay apart: if both push, the back button starts needing two
 // presses, and if neither does, back leaves the page.
 
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -39,9 +39,113 @@ describe("when the host has no route for a trial", () => {
     expect(await screen.findByText("Back to all trials")).toBeInTheDocument();
     expect(pushed).toHaveBeenCalledWith({ exactTrialDetail: 1 }, "");
   });
+
+  it("keeps the button when a URL builder is not paired with host navigation", async () => {
+    const api = listOf(1);
+    renderTrialMatches(api, {
+      trialHrefForId: (id) => `/curehub/trials/${id}`,
+    });
+
+    expect(await screen.findByRole("button", { name: "View Trial" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "View Trial" })).toBeNull();
+  });
+
+  it("keeps the button when a host id has no change handler, even with a URL builder", async () => {
+    const api = listOf(1);
+    renderTrialMatches(api, {
+      trialId: null,
+      trialHrefForId: (id) => `/curehub/trials/${id}`,
+    });
+
+    expect(await screen.findByRole("button", { name: "View Trial" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "View Trial" })).toBeNull();
+  });
 });
 
 describe("when the host owns the URL", () => {
+  it("renders a shareable link and intercepts its ordinary click", async () => {
+    const api = listOf(1);
+    const onTrialIdChange = vi.fn();
+    const onTrialSelect = vi.fn();
+    renderTrialMatches(api, {
+      trialId: null,
+      onTrialIdChange,
+      onTrialSelect,
+      trialHrefForId: (id) => `/curehub/trials/${id}?searchTreatment=Dexamethasone`,
+    });
+
+    const link = await screen.findByRole("link", { name: "View Trial" });
+    expect(link).toHaveAttribute(
+      "href",
+      "/curehub/trials/1?searchTreatment=Dexamethasone",
+    );
+
+    await userEvent.click(link);
+
+    expect(onTrialIdChange).toHaveBeenCalledWith(1);
+    expect(onTrialIdChange).toHaveBeenCalledTimes(1);
+    expect(onTrialSelect).toHaveBeenCalledWith(expect.objectContaining({ trialId: 1 }));
+  });
+
+  it("uses in-app trial navigation when the shareable link is activated with Enter", async () => {
+    const api = listOf(1);
+    const onTrialIdChange = vi.fn();
+    const onTrialSelect = vi.fn();
+    renderTrialMatches(api, {
+      trialId: null,
+      onTrialIdChange,
+      onTrialSelect,
+      trialHrefForId: (id) => `#/curehub/trials/${id}`,
+    });
+    const link = await screen.findByRole("link", { name: "View Trial" });
+    link.focus();
+
+    await userEvent.keyboard("{Enter}");
+
+    expect(onTrialIdChange).toHaveBeenCalledTimes(1);
+    expect(onTrialIdChange).toHaveBeenCalledWith(1);
+    expect(onTrialSelect).toHaveBeenCalledTimes(1);
+    expect(onTrialSelect).toHaveBeenCalledWith(expect.objectContaining({ trialId: 1 }));
+  });
+
+  it("cancels a plain click but leaves modified clicks to the browser", async () => {
+    const api = listOf(1);
+    const onTrialIdChange = vi.fn();
+    renderTrialMatches(api, {
+      trialId: null,
+      onTrialIdChange,
+      // A fragment, not the real `/curehub/trials/:id` path: jsdom performs
+      // same-document hash navigation quietly, but prints "Not implemented:
+      // navigation to another Document" for an href it cannot follow. The
+      // guard under test does not read the href, so the fragment proves the
+      // same thing without the noise.
+      trialHrefForId: (id) => `#/curehub/trials/${id}`,
+    });
+    const link = await screen.findByRole("link", { name: "View Trial" });
+
+    // A plain click is the in-app path: the browser default is cancelled so
+    // the SPA route owns it, and the host is asked exactly once. `fireEvent`
+    // returns `dispatchEvent`'s result — `false` when a handler cancelled the
+    // event — which is the assertion a dropped `preventDefault` would break.
+    expect(fireEvent.click(link)).toBe(false);
+    expect(onTrialIdChange).toHaveBeenCalledTimes(1);
+
+    // A modified click or a middle-click belongs to the browser (new tab,
+    // window, or link menu): not cancelled, and no in-app selection.
+    expect(fireEvent.click(link, { metaKey: true })).toBe(true);
+    expect(fireEvent.click(link, { ctrlKey: true })).toBe(true);
+    expect(fireEvent.click(link, { shiftKey: true })).toBe(true);
+    expect(fireEvent.click(link, { altKey: true })).toBe(true);
+    expect(fireEvent.click(link, { button: 1 })).toBe(true);
+    expect(
+      fireEvent(
+        link,
+        new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }),
+      ),
+    ).toBe(true);
+    expect(onTrialIdChange).toHaveBeenCalledTimes(1);
+  });
+
   it("opens the trial it was mounted with, without the list first", async () => {
     // The reload path. `/curehub/trials/2` mounts this with nothing loaded
     // and the detail page has to stand on its own — it asks for everything

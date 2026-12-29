@@ -591,6 +591,7 @@ export interface TrialMatchesProps {
   onTrialIdChange?: (trialId: number | null) => void;
   page?: number;
   onPageChange?: (page: number) => void;
+  trialHrefForId?: (trialId: number) => string;
 }
 
 export function renderTrialMatches(
@@ -658,6 +659,7 @@ export function renderTrialMatches(
         onTrialIdChange={next.onTrialIdChange}
         page={next.page}
         onPageChange={next.onPageChange}
+        trialHrefForId={next.trialHrefForId}
       />
     </QueryClientProvider>
   );

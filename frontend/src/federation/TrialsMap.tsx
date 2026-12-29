@@ -22,6 +22,7 @@ import {
   type MapBounds,
   type MapMarker,
 } from "./mapMarkers";
+import { handleTrialLinkClick } from "./trialLinks";
 import type { TrialMatch } from "./types";
 
 export interface MapRenderProps {
@@ -39,11 +40,13 @@ const distanceOf = (trial: TrialMatch): string =>
 
 export function TrialsMap({
   trials,
+  trialHrefForId,
   renderMap,
   onSelectTrial,
   onClose,
 }: {
   trials: TrialMatch[];
+  trialHrefForId?: (trialId: number) => string;
   renderMap?: MapRenderer;
   onSelectTrial: (trial: TrialMatch) => void;
   onClose: () => void;
@@ -127,16 +130,30 @@ export function TrialsMap({
                   </button>
                   {isOpen ? (
                     <ul className="exact-map__place-trials">
-                      {marker.trials.map((trial) => (
-                        <li key={trial.trialId}>
-                          <button type="button" onClick={() => onSelectTrial(trial)}>
-                            {trial.briefTitle || trial.studyId}
-                          </button>
-                          {distanceOf(trial) ? (
-                            <span className="exact-map__distance">{distanceOf(trial)}</span>
-                          ) : null}
-                        </li>
-                      ))}
+                      {marker.trials.map((trial) => {
+                        const href = trialHrefForId?.(trial.trialId);
+                        return (
+                          <li key={trial.trialId}>
+                            {href ? (
+                              <a
+                                href={href}
+                                onClick={(event) =>
+                                  handleTrialLinkClick(event, () => onSelectTrial(trial))
+                                }
+                              >
+                                {trial.briefTitle || trial.studyId}
+                              </a>
+                            ) : (
+                              <button type="button" onClick={() => onSelectTrial(trial)}>
+                                {trial.briefTitle || trial.studyId}
+                              </button>
+                            )}
+                            {distanceOf(trial) ? (
+                              <span className="exact-map__distance">{distanceOf(trial)}</span>
+                            ) : null}
+                          </li>
+                        );
+                      })}
                     </ul>
                   ) : null}
                 </li>
