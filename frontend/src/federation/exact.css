@@ -277,7 +277,7 @@
   padding: 0 1.25rem 1.25rem;
 }
 /* The View Trial action spans the card on a phone; its tooltip wrap has to
-   as well, or the link shrinks to its label. */
+   as well, or it shrinks to its label. */
 .exact-root .exact-action-tip.exact-card__view-tip {
   display: flex;
 }

@@ -22,7 +22,7 @@ import {
   type MapBounds,
   type MapMarker,
 } from "./mapMarkers";
-import { isUnmodifiedPrimaryClick } from "./trialLinks";
+import { handleTrialLinkClick } from "./trialLinks";
 import type { TrialMatch } from "./types";
 
 export interface MapRenderProps {
@@ -130,31 +130,30 @@ export function TrialsMap({
                   </button>
                   {isOpen ? (
                     <ul className="exact-map__place-trials">
-                      {marker.trials.map((trial) => (
-                        <li key={trial.trialId}>
-                          {trialHrefForId ? (
-                            <a
-                              href={trialHrefForId(trial.trialId)}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                if (!isUnmodifiedPrimaryClick(event)) return;
-                                event.preventDefault();
-                                onSelectTrial(trial);
-                              }}
-                              onAuxClick={(event) => event.stopPropagation()}
-                            >
-                              {trial.briefTitle || trial.studyId}
-                            </a>
-                          ) : (
-                            <button type="button" onClick={() => onSelectTrial(trial)}>
-                              {trial.briefTitle || trial.studyId}
-                            </button>
-                          )}
-                          {distanceOf(trial) ? (
-                            <span className="exact-map__distance">{distanceOf(trial)}</span>
-                          ) : null}
-                        </li>
-                      ))}
+                      {marker.trials.map((trial) => {
+                        const href = trialHrefForId?.(trial.trialId);
+                        return (
+                          <li key={trial.trialId}>
+                            {href ? (
+                              <a
+                                href={href}
+                                onClick={(event) =>
+                                  handleTrialLinkClick(event, () => onSelectTrial(trial))
+                                }
+                              >
+                                {trial.briefTitle || trial.studyId}
+                              </a>
+                            ) : (
+                              <button type="button" onClick={() => onSelectTrial(trial)}>
+                                {trial.briefTitle || trial.studyId}
+                              </button>
+                            )}
+                            {distanceOf(trial) ? (
+                              <span className="exact-map__distance">{distanceOf(trial)}</span>
+                            ) : null}
+                          </li>
+                        );
+                      })}
                     </ul>
                   ) : null}
                 </li>

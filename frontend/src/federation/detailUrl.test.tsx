@@ -8,8 +8,6 @@
 // A host with a route for a trial can take it over now. The two arrangements
 // have to stay apart: if both push, the back button starts needing two
 // presses, and if neither does, back leaves the page.
-// Value: protects=half-wired host route builder stays button-only; fails_when=link gating ignores missing onTrialIdChange; why_new=existing builder case omits trialId; seam=none
-// Value: protects=TrialCard middle auxclick stays native; fails_when=auxclick is cancelled or selects trial; why_new=button:1 click does not dispatch auxclick; seam=none
 
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -89,7 +87,6 @@ describe("when the host owns the URL", () => {
     expect(onTrialSelect).toHaveBeenCalledWith(expect.objectContaining({ trialId: 1 }));
   });
 
-  // Value: protects=Enter activates the shareable trial link in-app; fails_when=keyboard activation skips onTrialIdChange; why_new=pointer-click tests do not exercise anchor keyboard activation; seam=none
   it("uses in-app trial navigation when the shareable link is activated with Enter", async () => {
     const api = listOf(1);
     const onTrialIdChange = vi.fn();

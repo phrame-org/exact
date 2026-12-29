@@ -75,16 +75,18 @@ Optionally:
   passes it as `state`: passed as `preferences` it type-checks — every
   adapter is a preference store — and the tabs and bookmark it could have
   answered for silently do not render.
-- `trialId` and `onTrialIdChange` — hand the detail URL to the host. Add
-  `trialHrefForId` alongside them to render trial actions as native links:
-  ordinary clicks stay in-app, while Cmd/Ctrl-click, middle-click and copying
-  the link use the host's URL. The builder should preserve the current query
-  string. Without it, the action remains a button for older hosts.
 
 With neither, the settings go to this browser's `localStorage` and survive a
 reload. A store supplied here REPLACES that fallback rather than joining it,
 so one that persists part of the set (CB round-trips the four suitability
 weights and nothing else) means the rest stops being remembered.
+
+- `trialId` and `onTrialIdChange` — hand the detail URL to the host. Add
+  `trialHrefForId` alongside them to render the card and map trial actions as
+  native links: ordinary clicks stay in-app, while Cmd/Ctrl-click,
+  middle-click and copying the link use the host's URL. The builder should
+  preserve the current query string. Without it, the action remains a button
+  for older hosts.
 
 - `page` and `onPageChange` — controlled pagination, for a host that keeps
   the page in its address bar (`?page=`). Pass both or neither: one without

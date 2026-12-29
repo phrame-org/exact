@@ -3,7 +3,6 @@
  *  What matters here is what the reader is told when the map cannot show
  *  everything, and that the toggle costs no request.
  */
-// Value: protects=map trial links leave modified clicks native; fails_when=map handler selects or cancels modified clicks; why_new=card tests miss map link handlers; seam=none
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
