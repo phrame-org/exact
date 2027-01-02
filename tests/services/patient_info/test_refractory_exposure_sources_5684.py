@@ -5,20 +5,22 @@ and each path drops or clears something. One rule holds for all of them: what wa
 never reads as "this drug was never given", because that would match a trial which needs
 the disease not to be refractory to it.
 """
+import csv
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from django.db import connection
 
 from exact_matching.patient_info.refractory_exposure import (
-    EXPOSED, NEVER_EXPOSED, UNKNOWN, refractory_target_exposure,
+    DRUG_BY_INGREDIENT_ID, EXPOSED, NEVER_EXPOSED, UNKNOWN, refractory_target_exposure,
 )
 from exact_matching.patient_info.refractory_target_criteria import (
     TARGET_LISTS, _exposure, target_list_missing_sources,
 )
 from exact_matching.patient_info.refractory_targets import (
-    REFRACTORY_TARGET_CODES, REFRACTORY_TARGET_FIELDS, REFRACTORY_TARGETS,
+    REFRACTORY_DRUGS, REFRACTORY_TARGET_CODES, REFRACTORY_TARGET_FIELDS, REFRACTORY_TARGETS,
 )
 from exact_matching.patient_record import PatientRecordSurface
 from exact_matching.request_evaluation import AttributeResult, TrialResult
@@ -142,10 +144,13 @@ class TestPromopRowUnderOmop:
     def test_a_later_line_lost_with_its_concept_keeps_the_history_open(self, build):
         row = {
             **CONFIRMED, 'therapy_lines_count': 3, 'first_line_therapy_id': 568401,
-            'second_line_therapy_id': 568401, 'later_therapy_ids': [568401]}
+            'second_line_therapy_id': 568401, 'later_therapy_ids': [568401],
+            # PROMOP repeats the name of the first later line here, without a concept_id.
+            'later_therapy': 'Rd'}
         one = [{'therapy': 'Rd', 'concept_id': 568401}]
         for rows, expected in (
                 (one, NEVER_EXPOSED), ('Rd', NEVER_EXPOSED),
+                ([*one, {'therapy': '', 'date': None}], NEVER_EXPOSED),
                 ([*one, {'therapy': 'Something new'}], UNKNOWN)):
             exposure = refractory_target_exposure(build({**row, 'later_therapies': rows}))
             assert exposure['bortezomib'] == expected
@@ -261,8 +266,6 @@ class TestEveryPathReadsTheRecordTheSameWay:
     def therapy_mode(self, settings, omop, monkeypatch, build):
         settings.EXACT_OMOP_THERAPY = omop
         monkeypatch.setattr(promop_adapter, 'resolve_therapy_code', {'rd_5684': 'rd_5684'}.get)
-        for concept_id, code in enumerate(('lenalidomide', 'daratumumab'), 777001):
-            TherapyComponent.objects.filter(code=code).update(omop_concept_id=concept_id)
 
     def history(self, lines):
         """A confirmed history of that many lines in the spelling of both modes."""
@@ -275,7 +278,7 @@ class TestEveryPathReadsTheRecordTheSameWay:
                 'later_therapy_ids': [568401]})
         if lines:
             # The ingredient with other levels of the same drug, as PROMOP lists them.
-            row['therapy_component_ids'] = [777001, 35803149, 19122473]
+            row['therapy_component_ids'] = [19026972, 35803149, 19122473]
         return row
 
     def test_a_confirmed_history_is_closed(self, build, omop):
@@ -293,14 +296,14 @@ class TestEveryPathReadsTheRecordTheSameWay:
             assert NEVER_EXPOSED not in verdicts(build(row)), lines
 
     def test_a_listed_drug_was_given_whatever_the_regimen_says(self, build, omop):
-        row = {**self.history(1), 'therapy_component_ids': [777001, 777002]}
+        row = {**self.history(1), 'therapy_component_ids': [19026972, 35605744]}
         exposure = refractory_target_exposure(build(row))
         assert exposure['daratumumab'] == exposure['anti_cd38'] == EXPOSED
         assert exposure['bortezomib'] == NEVER_EXPOSED
 
     def test_a_listed_drug_contradicts_no_prior_therapy(self, build, omop):
         exposure = refractory_target_exposure(
-            build({**self.history(0), 'therapy_component_ids': [777002]}))
+            build({**self.history(0), 'therapy_component_ids': [35605744]}))
         assert (exposure['daratumumab'], exposure['bortezomib']) == (EXPOSED, UNKNOWN)
 
 
@@ -326,9 +329,8 @@ def test_a_lone_null_confirmation_marks_an_inline_history_as_unconfirmed():
 
 
 @pytest.mark.parametrize('change', [
-    {'therapy_component_ids': [777001]}, {'therapy_history_complete': None}], ids=str)
+    {'therapy_component_ids': [19026972]}, {'therapy_history_complete': None}], ids=str)
 def test_a_changed_record_is_read_again(change):
-    TherapyComponent.objects.filter(code='lenalidomide').update(omop_concept_id=777001)
     record = _record()
     surface = _Surface(record)
     assert set(_exposure(surface).values()) == {NEVER_EXPOSED}
@@ -336,14 +338,36 @@ def test_a_changed_record_is_read_again(change):
     assert NEVER_EXPOSED not in _exposure(surface).values()
 
 
-@pytest.mark.parametrize('ids', [5, 'x', {'a': 1}, [None, 0, True, [1]], ['a\x00b'], ['9' * 5000]],
-                         ids=ascii)
-def test_an_unreadable_component_list_names_no_drug(ids):
+@pytest.mark.parametrize(
+    'ids', [5, 'x', {'a': 1}, [None], [True], [[1]], [1.5], ['a\x00b'], ['9' * 5000]], ids=ascii)
+def test_an_unreadable_component_list_keeps_the_history_open(ids):
     patient = PatientInfo(disease=MM, prior_therapy='None', therapy_component_ids=ids)
+    assert verdicts(patient) == {UNKNOWN}
+    patient.therapy_component_ids = []
     assert verdicts(patient) == {NEVER_EXPOSED}
 
 
-@pytest.mark.parametrize('therapy', ['a\x00b', '\ud800', 123456], ids=ascii)
+def test_every_drug_has_the_ingredient_of_the_crosswalk():
+    path = Path(__file__).parents[3] / 'docs/omop/mapping/therapy_omop_mapping.csv'
+    with path.open(newline='') as file:
+        crosswalk = {
+            row['cb_code']: int(row['omop_concept_id']) for row in csv.DictReader(file)
+            if row['level'] == 'component' and row['omop_concept_id']}
+    assert {code: concept_id for concept_id, code in DRUG_BY_INGREDIENT_ID.items()} == {
+        drug.code: crosswalk[drug.code] for drug in REFRACTORY_DRUGS}
+
+
+@pytest.mark.parametrize('prior_therapy', ['None', 'One line'])
+def test_a_cancerbot_patient_needs_no_confirmation(prior_therapy):
+    """CancerBot sends these three line dates too and has no `therapy_history_complete`."""
+    lines = {'first_line_therapy': 'rd_5684'} if prior_therapy == 'One line' else {}
+    patient = _build_in_memory({
+        'disease': MM, 'prior_therapy': prior_therapy, **lines, 'first_line_start_date': None,
+        'first_line_progression_date': None, 'later_start_date': None})
+    assert refractory_target_exposure(patient)['bortezomib'] == NEVER_EXPOSED
+
+
+@pytest.mark.parametrize('therapy', ['a\x00b', '\ud800', 123456, '9' * 5000], ids=ascii)
 def test_a_therapy_the_database_refuses_rules_nothing_out(therapy):
     patient = _build_in_memory(
         {'disease': MM, 'prior_therapy': 'One line', 'first_line_therapy': therapy})

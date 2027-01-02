@@ -1090,6 +1090,9 @@ def normalize_promop_row(row: dict) -> dict:
         ]
         if _loses_later_lines(recorded_later, row['later_therapies']):
             unread_columns.add('later_therapies')
+        elif row['later_therapies']:
+            # The scalar repeats the first of these lines, and PROMOP has no id column for it.
+            unread_columns.discard('later_therapy')
     else:
         # cb#5652: preserve the structured later-line chronology before
         # `_normalize_therapy_lines` clears it for a reduced prior-therapy

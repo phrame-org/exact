@@ -81,6 +81,18 @@ _DRUG_BY_VOCABULARY_CODE = {
     for drug in REFRACTORY_DRUGS
     for vocabulary_code in drug.vocabulary_codes
 }
+#: The RxNorm ingredient of each drug. Kept here and not read from
+#: ``TherapyComponent.omop_concept_id``, which is empty until a manual command fills it.
+DRUG_BY_INGREDIENT_ID = {
+    19026972: 'lenalidomide',
+    43014237: 'pomalidomide',
+    19137042: 'thalidomide',
+    1336825: 'bortezomib',
+    42873638: 'carfilzomib',
+    35606214: 'ixazomib',
+    35605744: 'daratumumab',
+    37498969: 'isatuximab',
+}
 _CLASS_BY_VOCABULARY_CODE = {
     vocabulary_code: target.code
     for target in REFRACTORY_CLASSES
@@ -218,6 +230,12 @@ def _resolve_regimen(code, therapy):
     return _Regimen(frozenset(drug_codes), resolved, frozenset(open_classes), unclassified)
 
 
+def _concept_id(value):
+    """The concept_id an identifier spells; None for a code or a number no column can hold."""
+    text = str(value)
+    return int(text) if text.isdecimal() and len(text) <= 18 else None
+
+
 def _vocabulary_codes(identifiers):
     """``{recorded identifier: vocabulary code}``.
 
@@ -225,7 +243,7 @@ def _vocabulary_codes(identifiers):
     one has stays as it is: no therapy has such a code, so it rules nothing out.
     """
     codes = {identifier: identifier for identifier in identifiers}
-    concept_ids = [int(value) for value in codes if str(value).isdecimal()]
+    concept_ids = [_concept_id(value) for value in codes if _concept_id(value) is not None]
     if not concept_ids or not omop_therapy_enabled():
         return codes
     from trials.models import Therapy
@@ -235,7 +253,7 @@ def _vocabulary_codes(identifiers):
             omop_concept_id__in=concept_ids).values_list('code', 'omop_concept_id'):
         found.setdefault(concept_id, []).append(code)
     for identifier in codes:
-        matches = found.get(int(identifier), ()) if str(identifier).isdecimal() else ()
+        matches = found.get(_concept_id(identifier), ())
         if len(matches) == 1:
             codes[identifier] = matches[0]
     return codes
@@ -256,20 +274,14 @@ def _resolve_regimens(codes):
 
 
 def _listed_drugs(patient_info):
-    """The target drugs in ``therapy_component_ids``, which PROMOP expands to ingredients."""
+    """``(drugs, understood)`` of ``therapy_component_ids``, which PROMOP expands to ingredients."""
     listed = getattr(patient_info, 'therapy_component_ids', None)
-    concept_ids = [
-        int(value) for value in (listed if isinstance(listed, (list, tuple)) else ())
-        if str(value).isdecimal() and len(str(value)) <= 18]
-    if not concept_ids:
-        return set()
-    from trials.models import TherapyComponent
-
-    return {
-        _DRUG_BY_VOCABULARY_CODE[code].code
-        for code in TherapyComponent.objects.filter(
-            omop_concept_id__in=concept_ids, code__in=_DRUG_BY_VOCABULARY_CODE,
-        ).values_list('code', flat=True)}
+    if listed is None:
+        return set(), True
+    concept_ids = [_concept_id(item) for item in listed] if isinstance(listed, list) else [None]
+    return (
+        {DRUG_BY_INGREDIENT_ID[item] for item in concept_ids if item in DRUG_BY_INGREDIENT_ID},
+        None not in concept_ids)
 
 
 def _line_total(patient_info):
@@ -374,11 +386,13 @@ def refractory_target_exposure(patient_info) -> dict[str, str]:
     regimens = _resolve_regimens({*line_codes, *supportive_codes})
 
     drug_codes = {code for regimen in regimens.values() for code in regimen.drugs}
-    drug_codes |= _listed_drugs(patient_info)
+    listed_drugs, list_understood = _listed_drugs(patient_info)
+    drug_codes |= listed_drugs
     exposed = drug_codes | {
         drug.drug_class for drug in REFRACTORY_DRUGS if drug.code in drug_codes}
     closed = (
         lines_complete
+        and list_understood
         and all(regimens[code].resolved for code in line_codes)
         and supportive_understood
         and all(
