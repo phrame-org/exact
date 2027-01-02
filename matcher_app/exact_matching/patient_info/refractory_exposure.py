@@ -6,9 +6,13 @@ is how the record reaches the code; the rules below are CB's:
 - under OMOP therapy a recorded therapy is a concept_id and is translated to its
   vocabulary code first (``_vocabulary_codes``);
 - a host that could not read a therapy column in full names it in
-  ``_unread_therapy_columns``, and a host that clears a history answered with "no prior
-  therapy" keeps what contradicted that answer in ``_no_prior_therapy_conflicts``. Both
-  keep the history open.
+  ``_unread_therapy_columns``; ``prior_therapy`` there means that the declared count is not
+  the whole history. A host that clears a history answered with "no prior therapy" keeps
+  what contradicted that answer in ``_no_prior_therapy_conflicts``. Both keep the history
+  open;
+- PROMOP is the source of truth about the patient. Its lines are complete only once
+  ``therapy_history_complete`` says so, and every drug in ``therapy_component_ids`` was
+  received. What PROMOP sends is not checked for gaps here: a wrong list is fixed there.
 
 "Not refractory to X" criteria treat a patient who never received X differently
 from one whose exposure is not known. One invariant holds everywhere:
@@ -18,8 +22,8 @@ from one whose exposure is not known. One invariant holds everywhere:
 - ``EXPOSED``: a target drug is named by, or is a component of, any recorded
   therapy, supportive therapies included. Positive evidence always counts.
 - ``NEVER_EXPOSED``: no such evidence, and the history is closed. It is closed when
-  (a) the recorded lines match the declared count and no slot beyond it records
-  anything; (b) every line regimen is a vocabulary
+  (a) the recorded lines match the declared count, no slot beyond it records
+  anything and the list is not unconfirmed; (b) every line regimen is a vocabulary
   therapy whose components are all known, and is not an unspecific option;
   (c) every supportive therapy is myeloma maintenance without an unclassified
   component, or on the explicit harmless list, and a supportive date has a
@@ -49,10 +53,12 @@ from exact_matching.patient_info.refractory_targets import (
     REFRACTORY_CLASSES, REFRACTORY_DRUGS, REFRACTORY_TARGETS,
 )
 from exact_matching.patient_info.sct_history import sct_history_answers
+from exact_matching.patient_info.therapy_line_fields import THERAPY_LINES
 from exact_matching.patient_info.therapy_rows import normalize_therapy_row, normalize_therapy_rows
 from exact_matching.patient_info.treatment_refractory_status import (
-    DECLARED_LINE_COUNTS, lines_recorded_for,
+    DECLARED_LINE_COUNTS, lines_in_use,
 )
+from exact_matching.therapy_history import history_is_complete
 from exact_matching.therapy_match_profile import omop_therapy_enabled
 
 EXPOSED = 'exposed'
@@ -64,7 +70,8 @@ NO_PRIOR_THERAPY = 'None'
 #: The columns that name one therapy of a line.
 LINE_NAME_FIELDS = ('first_line_therapy', 'second_line_therapy', 'later_therapy')
 
-#: Set by a host: therapy columns whose stored value it could not hand over in full.
+#: Set by a host: therapy columns whose stored value it could not hand over in full, and
+#: ``prior_therapy`` when the declared count is not the whole history.
 UNREAD_COLUMNS_MARKER = '_unread_therapy_columns'
 #: Set by a host: see ``no_prior_therapy_conflicts``.
 CONFLICTS_MARKER = '_no_prior_therapy_conflicts'
@@ -241,9 +248,28 @@ def _resolve_regimens(codes):
     therapies = {
         therapy.code: therapy
         for therapy in Therapy.objects.filter(
-            code__in=codes).prefetch_related('components__categories')
+            # The database refuses NUL and lone surrogates; no code has them.
+            code__in=[code for code in codes if str(code).isprintable()],
+        ).prefetch_related('components__categories')
     } if codes else {}
     return {code: _resolve_regimen(code, therapies.get(code)) for code in codes}
+
+
+def _listed_drugs(patient_info):
+    """The target drugs in ``therapy_component_ids``, which PROMOP expands to ingredients."""
+    listed = getattr(patient_info, 'therapy_component_ids', None)
+    concept_ids = [
+        int(value) for value in (listed if isinstance(listed, (list, tuple)) else ())
+        if str(value).isdecimal() and len(str(value)) <= 18]
+    if not concept_ids:
+        return set()
+    from trials.models import TherapyComponent
+
+    return {
+        _DRUG_BY_VOCABULARY_CODE[code].code
+        for code in TherapyComponent.objects.filter(
+            omop_concept_id__in=concept_ids, code__in=_DRUG_BY_VOCABULARY_CODE,
+        ).values_list('code', flat=True)}
 
 
 def _line_total(patient_info):
@@ -252,6 +278,24 @@ def _line_total(patient_info):
     if total is None:
         total = (getattr(patient_info, '_promop_line_dates', None) or {}).get('therapy_lines_count')
     return total if isinstance(total, int) else 0
+
+
+def records_undeclared_lines(patient_info) -> bool:
+    """Whether a slot beyond the declared count records anything.
+
+    A host whose normalization clears those slots must ask this first and keep the answer
+    as ``prior_therapy`` in ``_unread_therapy_columns``.
+    """
+    declared = _declared_lines(patient_info)
+    return declared is not None and not set(THERAPY_LINES[declared:]).isdisjoint(
+        lines_in_use(patient_info))
+
+
+def _declared_lines(patient_info):
+    """How many lines the patient says they had: 3 is "three or more", None is no answer."""
+    if patient_info.prior_therapy == NO_PRIOR_THERAPY:
+        return 0
+    return DECLARED_LINE_COUNTS.get(patient_info.prior_therapy)
 
 
 def _line_history(patient_info):
@@ -263,28 +307,16 @@ def _line_history(patient_info):
         later.append(patient_info.later_therapy)
     codes = [code for code in (first, second, *later) if not _is_blank(code)]
 
-    if patient_info.prior_therapy == NO_PRIOR_THERAPY:
-        declared = 0
-    else:
-        declared = DECLARED_LINE_COUNTS.get(patient_info.prior_therapy)
+    declared = _declared_lines(patient_info)
     unread = getattr(patient_info, UNREAD_COLUMNS_MARKER, None) or ()
-    if declared is None or not later_understood or {*LINE_NAME_FIELDS} & {*unread}:
+    if declared is None or not later_understood or {'prior_therapy', *LINE_NAME_FIELDS} & {*unread}:
         return codes, False
-
-    outcomes = (
-        patient_info.first_line_outcome, patient_info.second_line_outcome,
-        patient_info.later_outcome,
-    )
-    used = [
-        recorded or not _is_blank(outcome)
-        for recorded, outcome in zip(lines_recorded_for(patient_info), outcomes, strict=True)
-    ]
-    if any(used[declared:]):
+    if not history_is_complete(patient_info) or records_undeclared_lines(patient_info):
         return codes, False
     if (declared >= 1 and _is_blank(first)) or (declared >= 2 and _is_blank(second)):
         return codes, False
     if declared == 3:
-        # Three or more: see the note on the line count above.
+        # Three or more: see the note on the line count in the module docstring.
         declared = _line_total(patient_info)
         if declared < 3:
             return codes, False
@@ -342,6 +374,7 @@ def refractory_target_exposure(patient_info) -> dict[str, str]:
     regimens = _resolve_regimens({*line_codes, *supportive_codes})
 
     drug_codes = {code for regimen in regimens.values() for code in regimen.drugs}
+    drug_codes |= _listed_drugs(patient_info)
     exposed = drug_codes | {
         drug.drug_class for drug in REFRACTORY_DRUGS if drug.code in drug_codes}
     closed = (

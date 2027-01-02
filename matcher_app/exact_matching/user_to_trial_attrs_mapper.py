@@ -394,7 +394,7 @@ class UserToTrialAttrsMapper:
         min_count_attr = trial_attr_meta.get('criteria_min_count_attr')
 
         def length(attr):
-            return f"jsonb_array_length(COALESCE({attr}, '[]'::jsonb))" if attr else '0'
+            return self._jsonb_length(attr) if attr else '0'
 
         required_len = length(required_attr)
         sufficient_len = length(sufficient_attr)

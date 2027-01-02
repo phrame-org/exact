@@ -602,11 +602,18 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     # still counts as evidence that the treatment history is not fully known.
     from exact_matching.patient_info.refractory_exposure import (
         CONFLICTS_MARKER, NO_PRIOR_THERAPY, UNREAD_COLUMNS_MARKER, no_prior_therapy_conflicts,
+        records_undeclared_lines,
     )
     supplied_unread = snake_data.get(UNREAD_COLUMNS_MARKER)
     if isinstance(supplied_unread, (list, tuple)):
         unread_therapy_columns.update(
             name for name in supplied_unread if isinstance(name, str))
+    # PROMOP's lines are a lower bound until the patient confirms them. A row without the
+    # column counts as unconfirmed: callers strip the null ones.
+    confirmable = promop_context or 'therapy_history_complete' in snake_data
+    if (records_undeclared_lines(pi)
+            or confirmable and snake_data.get('therapy_history_complete') is not True):
+        unread_therapy_columns.add('prior_therapy')
     setattr(pi, UNREAD_COLUMNS_MARKER, tuple(sorted(unread_therapy_columns)))
     if pi.prior_therapy == NO_PRIOR_THERAPY:
         setattr(pi, CONFLICTS_MARKER, tuple(no_prior_therapy_conflicts(pi)))

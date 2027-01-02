@@ -319,6 +319,14 @@ JSON_FIELDS = frozenset({
 })
 
 
+def _loses_later_lines(recorded, kept) -> bool:
+    """Whether the id-only rows ``kept`` miss a later line that ``recorded`` has (cb#5684)."""
+    if not isinstance(recorded, list):
+        return not kept and recorded not in (None, '', {})
+    lines = [row for row in recorded if (any(row.values()) if isinstance(row, dict) else row)]
+    return len(lines) > len(kept)
+
+
 def _sanitize_later_therapy_rows(rows):
     """Keep decoded later rows safe for consumers; chronology is snapshotted separately."""
     sanitized = []
@@ -1037,7 +1045,11 @@ def normalize_promop_row(row: dict) -> dict:
     from exact_matching.patient_info.refractory_exposure import UNREAD_COLUMNS_MARKER
     # cb#5684: a therapy the patient had and EXACT cannot name must not read as "never
     # given", so the columns whose content is dropped below are named in the row.
-    unread_columns = set(row.get(UNREAD_COLUMNS_MARKER) or ())
+    supplied_unread = row.pop(UNREAD_COLUMNS_MARKER, None)
+    unread_columns = {
+        name for name in (supplied_unread if isinstance(supplied_unread, (list, tuple)) else ())
+        if isinstance(name, str)
+    }
     if omop_therapy_enabled():
         # cb#5652: keep the structured later-line chronology (its dates) before
         # the concept-id remap below replaces the list with id-only rows. The
@@ -1071,12 +1083,12 @@ def normalize_promop_row(row: dict) -> dict:
             row[_tf] = str(cid) if cid not in _EMPTY_CID else None
             if row[_tf] is None and recorded_line:
                 unread_columns.add(_tf)
-        recorded_later = row.get('later_therapies')
+        recorded_later = decode_later_therapies(row.get('later_therapies'))
         later_ids = row.get('later_therapy_ids') or []
         row['later_therapies'] = [
             {'therapy': str(c)} for c in later_ids if c not in _EMPTY_CID
         ]
-        if recorded_later and not row['later_therapies']:
+        if _loses_later_lines(recorded_later, row['later_therapies']):
             unread_columns.add('later_therapies')
     else:
         # cb#5652: preserve the structured later-line chronology before

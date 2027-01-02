@@ -247,6 +247,12 @@ Maintain an up-to-date inventory of these so agents can tell *intended* divergen
   adapter, `_build_in_memory`, `PatientRecordSurface`) and `_no_prior_therapy_conflicts`
   (`_build_in_memory`, before normalization). Both make the answer Unknown, never "never
   received". CB keeps the whole record and sets neither.
+  PROMOP is the source of truth about the patient, and EXACT does not second-guess it. Its count
+  of lines, zero included, is a lower bound until `therapy_history_complete` is true, so an
+  unconfirmed history rules no drug out. Every drug in `therapy_component_ids` was received. A
+  drug missing from a confirmed record is a PROMOP defect and is fixed there (promop#3494).
+  For an unconfirmed "no prior therapy" the fill-in list names `prior_therapy`: EXACT has no
+  attribute for the confirmation, so a PROMOP host should ask for that instead.
   Under OMOP therapy a line is a concept_id; the helper reads it as the one `Therapy` that has
   this concept_id, and as unknown when none or several do.
   The regimen name of a `PatientRecordSurface` is not a code, so such a record rules no drug

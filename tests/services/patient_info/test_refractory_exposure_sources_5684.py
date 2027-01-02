@@ -9,12 +9,13 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from django.db import connection
 
 from exact_matching.patient_info.refractory_exposure import (
     EXPOSED, NEVER_EXPOSED, UNKNOWN, refractory_target_exposure,
 )
 from exact_matching.patient_info.refractory_target_criteria import (
-    TARGET_LISTS, target_list_missing_sources,
+    TARGET_LISTS, _exposure, target_list_missing_sources,
 )
 from exact_matching.patient_info.refractory_targets import (
     REFRACTORY_TARGET_CODES, REFRACTORY_TARGET_FIELDS, REFRACTORY_TARGETS,
@@ -36,6 +37,7 @@ from trials.services.user_to_trial_attr_matcher import UserToTrialAttrMatcher
 pytestmark = pytest.mark.django_db
 
 MM = 'multiple myeloma'
+CONFIRMED = {'disease': MM, 'therapy_history_complete': True}
 ANY = next(item for item in TARGET_LISTS if item.trial_field == 'not_refractory_to_any')
 REQUIRED = next(item for item in TARGET_LISTS if item.trial_field == 'refractory_to_required_all')
 
@@ -72,14 +74,14 @@ class TestPromopRow:
 
     def test_a_readable_history_is_closed(self, build):
         patient = build({
-            'disease': MM, 'therapy_lines_count': 1, 'first_line_therapy': 'Rd 5684'})
+            **CONFIRMED, 'therapy_lines_count': 1, 'first_line_therapy': 'Rd 5684'})
         exposure = refractory_target_exposure(patient)
         assert (exposure['lenalidomide'], exposure['bortezomib']) == (EXPOSED, NEVER_EXPOSED)
 
     @pytest.mark.parametrize('lines', [0, 1])
     def test_supportive_text_keeps_the_history_open(self, build, lines):
         row = {
-            'disease': MM, 'therapy_lines_count': lines,
+            **CONFIRMED, 'therapy_lines_count': lines,
             'supportive_therapies': 'Bortezomib maintenance'}
         if lines:
             row['first_line_therapy'] = 'Rd 5684'
@@ -87,17 +89,17 @@ class TestPromopRow:
 
     @pytest.mark.parametrize('blank', [None, '', '  ', []])
     def test_no_supportive_therapy_does_not(self, build, blank):
-        patient = build({'disease': MM, 'therapy_lines_count': 0, 'supportive_therapies': blank})
+        patient = build({**CONFIRMED, 'therapy_lines_count': 0, 'supportive_therapies': blank})
         assert verdicts(patient) == {NEVER_EXPOSED}
 
     def test_a_line_exact_cannot_name_keeps_the_history_open(self, build):
         # The count says "no lines" and the record names one.
         patient = build({
-            'disease': MM, 'therapy_lines_count': 0, 'first_line_therapy': 'Something new'})
+            **CONFIRMED, 'therapy_lines_count': 0, 'first_line_therapy': 'Something new'})
         assert verdicts(patient) == {UNKNOWN}
 
     def test_three_lines_need_the_count_of_the_record(self, build):
-        row = {'disease': MM, 'first_line_therapy': 'Rd 5684', 'second_line_therapy': 'Rd 5684',
+        row = {**CONFIRMED, 'first_line_therapy': 'Rd 5684', 'second_line_therapy': 'Rd 5684',
                'later_therapies': [{'therapy': 'rd_5684'}]}
         assert refractory_target_exposure(
             build({**row, 'therapy_lines_count': 3}))['bortezomib'] == NEVER_EXPOSED
@@ -113,7 +115,7 @@ class TestPromopRowUnderOmop:
 
     def test_a_concept_id_is_read_as_its_therapy(self, build):
         patient = build({
-            'disease': MM, 'therapy_lines_count': 1, 'first_line_therapy': 'Anything',
+            **CONFIRMED, 'therapy_lines_count': 1, 'first_line_therapy': 'Anything',
             'first_line_therapy_id': 568401})
         exposure = refractory_target_exposure(patient)
         assert patient.first_line_therapy == '568401'
@@ -122,20 +124,38 @@ class TestPromopRowUnderOmop:
     def test_a_concept_id_of_two_therapies_rules_nothing_out(self, build):
         TherapyFactory(code='rd_5684_twin', title='Rd twin', omop_concept_id=568401)
         patient = build({
-            'disease': MM, 'therapy_lines_count': 1, 'first_line_therapy_id': 568401})
+            **CONFIRMED, 'therapy_lines_count': 1, 'first_line_therapy_id': 568401})
         assert verdicts(patient) == {UNKNOWN}
 
     def test_a_concept_id_nobody_has_rules_nothing_out(self, build):
         assert not Therapy.objects.filter(omop_concept_id=999999901).exists()
         patient = build({
-            'disease': MM, 'therapy_lines_count': 1, 'first_line_therapy_id': 999999901})
+            **CONFIRMED, 'therapy_lines_count': 1, 'first_line_therapy_id': 999999901})
         assert verdicts(patient) == {UNKNOWN}
 
     @pytest.mark.parametrize('recorded', [
         {'first_line_therapy': 'Rd'}, {'later_therapies': [{'therapy': 'Rd'}]}])
     def test_a_line_without_a_concept_keeps_the_history_open(self, build, recorded):
-        patient = build({'disease': MM, 'therapy_lines_count': 0, **recorded})
+        patient = build({**CONFIRMED, 'therapy_lines_count': 0, **recorded})
         assert verdicts(patient) == {UNKNOWN}
+
+    def test_a_later_line_lost_with_its_concept_keeps_the_history_open(self, build):
+        row = {
+            **CONFIRMED, 'therapy_lines_count': 3, 'first_line_therapy_id': 568401,
+            'second_line_therapy_id': 568401, 'later_therapy_ids': [568401]}
+        one = [{'therapy': 'Rd', 'concept_id': 568401}]
+        for rows, expected in (
+                (one, NEVER_EXPOSED), ('Rd', NEVER_EXPOSED),
+                ([*one, {'therapy': 'Something new'}], UNKNOWN)):
+            exposure = refractory_target_exposure(build({**row, 'later_therapies': rows}))
+            assert exposure['bortezomib'] == expected
+
+    @pytest.mark.parametrize('recorded, closed', [
+        ([], True), ('[]', True), (None, True), ('', True),
+        ('false', False), ('0', False), ('Rd', False)])
+    def test_only_an_empty_later_list_loses_nothing(self, build, recorded, closed):
+        patient = build({**CONFIRMED, 'therapy_lines_count': 0, 'later_therapies': recorded})
+        assert verdicts(patient) == ({NEVER_EXPOSED} if closed else {UNKNOWN})
 
 
 class TestInlinePayload:
@@ -206,7 +226,7 @@ class _Record:
 
 
 def _record(**fields):
-    return _Record(**{'disease': MM, 'prior_therapy': 'None', **fields})
+    return _Record(**{**CONFIRMED, 'prior_therapy': 'None', **fields})
 
 
 class TestPatientRecordSurface:
@@ -224,6 +244,128 @@ class TestPatientRecordSurface:
             assert set(target_list.answers(surface).values()) == {None}
         trial = TrialFactory(disease=MM, refractory_to_required_all=['pi'])
         assert trial in Trial.objects.filter_by_patient_info(surface)[0]
+
+
+def _surface(row):
+    lines = {0: 'None', 1: 'One line', 2: 'Two lines'}.get(
+        row['therapy_lines_count'], 'More than two lines of therapy')
+    return _Surface(_Record(**{**row, 'prior_therapy': lines}))
+
+
+@pytest.mark.parametrize(
+    'build', [build_patient_info_from_promop_row, round_trip, _surface],
+    ids=['person', 'federated', 'surface'])
+@pytest.mark.parametrize('omop', [False, True], ids=['legacy', 'omop'])
+class TestEveryPathReadsTheRecordTheSameWay:
+    @pytest.fixture(autouse=True)
+    def therapy_mode(self, settings, omop, monkeypatch, build):
+        settings.EXACT_OMOP_THERAPY = omop
+        monkeypatch.setattr(promop_adapter, 'resolve_therapy_code', {'rd_5684': 'rd_5684'}.get)
+        for concept_id, code in enumerate(('lenalidomide', 'daratumumab'), 777001):
+            TherapyComponent.objects.filter(code=code).update(omop_concept_id=concept_id)
+
+    def history(self, lines):
+        """A confirmed history of that many lines in the spelling of both modes."""
+        row = {**CONFIRMED, 'therapy_lines_count': lines}
+        for line in ('first_line', 'second_line')[:lines]:
+            row.update({f'{line}_therapy': 'rd_5684', f'{line}_therapy_id': 568401})
+        if lines == 3:
+            row.update({
+                'later_therapies': [{'therapy': 'rd_5684', 'concept_id': 568401}],
+                'later_therapy_ids': [568401]})
+        if lines:
+            # The ingredient with other levels of the same drug, as PROMOP lists them.
+            row['therapy_component_ids'] = [777001, 35803149, 19122473]
+        return row
+
+    def test_a_confirmed_history_is_closed(self, build, omop):
+        for lines in range(4):
+            exposure = refractory_target_exposure(build(self.history(lines)))
+            assert exposure['daratumumab'] == NEVER_EXPOSED, lines
+            assert exposure['lenalidomide'] == (EXPOSED if lines else NEVER_EXPOSED)
+
+    @pytest.mark.parametrize('flag', [None, False, 'absent'])
+    def test_an_unconfirmed_history_is_not(self, build, omop, flag):
+        for lines in range(4):
+            row = {**self.history(lines), 'therapy_history_complete': flag}
+            if flag == 'absent':
+                del row['therapy_history_complete']
+            assert NEVER_EXPOSED not in verdicts(build(row)), lines
+
+    def test_a_listed_drug_was_given_whatever_the_regimen_says(self, build, omop):
+        row = {**self.history(1), 'therapy_component_ids': [777001, 777002]}
+        exposure = refractory_target_exposure(build(row))
+        assert exposure['daratumumab'] == exposure['anti_cd38'] == EXPOSED
+        assert exposure['bortezomib'] == NEVER_EXPOSED
+
+    def test_a_listed_drug_contradicts_no_prior_therapy(self, build, omop):
+        exposure = refractory_target_exposure(
+            build({**self.history(0), 'therapy_component_ids': [777002]}))
+        assert (exposure['daratumumab'], exposure['bortezomib']) == (EXPOSED, UNKNOWN)
+
+
+@pytest.mark.parametrize('extra', [
+    {'second_line_therapy': 'rd_5684'}, {'second_line_outcome': 'PD'},
+    {'second_line_mrd_status': 'negative'}, {'later_date': '2026-01-05'},
+    {'later_therapies': [{'therapy': 'rd_5684'}]}], ids=str)
+def test_an_inline_line_beyond_the_count_keeps_the_history_open(extra):
+    """Normalization clears such a line, so it must be seen before that."""
+    history = {'disease': MM, 'prior_therapy': 'One line', 'first_line_therapy': 'rd_5684'}
+    assert refractory_target_exposure(_build_in_memory(history))['bortezomib'] == NEVER_EXPOSED
+    empty_rows = {'later_therapies': [{'therapy': '', 'date': None}]}
+    assert refractory_target_exposure(
+        _build_in_memory({**history, **empty_rows}))['bortezomib'] == NEVER_EXPOSED
+    assert refractory_target_exposure(
+        _build_in_memory({**history, **extra}))['bortezomib'] == UNKNOWN
+
+
+def test_a_lone_null_confirmation_marks_an_inline_history_as_unconfirmed():
+    patient = _build_in_memory(
+        {'disease': MM, 'prior_therapy': 'None', 'therapy_history_complete': None})
+    assert verdicts(patient) == {UNKNOWN}
+
+
+@pytest.mark.parametrize('change', [
+    {'therapy_component_ids': [777001]}, {'therapy_history_complete': None}], ids=str)
+def test_a_changed_record_is_read_again(change):
+    TherapyComponent.objects.filter(code='lenalidomide').update(omop_concept_id=777001)
+    record = _record()
+    surface = _Surface(record)
+    assert set(_exposure(surface).values()) == {NEVER_EXPOSED}
+    record.__dict__.update(change)
+    assert NEVER_EXPOSED not in _exposure(surface).values()
+
+
+@pytest.mark.parametrize('ids', [5, 'x', {'a': 1}, [None, 0, True, [1]], ['a\x00b'], ['9' * 5000]],
+                         ids=ascii)
+def test_an_unreadable_component_list_names_no_drug(ids):
+    patient = PatientInfo(disease=MM, prior_therapy='None', therapy_component_ids=ids)
+    assert verdicts(patient) == {NEVER_EXPOSED}
+
+
+@pytest.mark.parametrize('therapy', ['a\x00b', '\ud800', 123456], ids=ascii)
+def test_a_therapy_the_database_refuses_rules_nothing_out(therapy):
+    patient = _build_in_memory(
+        {'disease': MM, 'prior_therapy': 'One line', 'first_line_therapy': therapy})
+    assert verdicts(patient) == {UNKNOWN}
+
+
+@pytest.mark.parametrize('marker, kept', [
+    (5, None), ('later_therapies', None), ({'a': 1}, None), ([['x']], None), ([1, 'a'], ['a'])])
+def test_a_malformed_marker_does_not_break_the_row(marker, kept):
+    row = normalize_promop_row({**CONFIRMED, '_unread_therapy_columns': marker})
+    assert row.get('_unread_therapy_columns') == kept
+
+
+@pytest.mark.parametrize('value', ['null', '"lenalidomide"', '5', '{}'])
+def test_one_malformed_trial_list_does_not_break_the_counts(value):
+    trial = TrialFactory(disease=MM)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f'UPDATE trials_trial SET {ANY.trial_field} = %s::jsonb WHERE id = %s',
+            [value, trial.pk])
+    patient = PatientInfo(disease=MM, prior_therapy='One line')
+    assert trial.pk in {item.pk for item in Trial.objects.with_potential_attrs_count(patient)}
 
 
 def test_typed_runtime_asks_for_the_answers_the_trial_needs():

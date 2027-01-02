@@ -40,11 +40,11 @@ NO_TARGET = 'none'
 #: Every answer ``refractory_target_exposure`` reads: the key of its memo.
 EXPOSURE_SOURCES = (
     'prior_therapy', 'therapy_lines_count', 'stem_cell_transplant_history',
-    'supportive_therapies', 'supportive_therapy_date',
+    'supportive_therapies', 'supportive_therapy_date', 'therapy_component_ids',
     *(field for fields in LINE_THERAPY_FIELDS.values() for field in fields),
     *(f'{line}_{name}' for line in THERAPY_LINES for name in ('date', 'outcome', 'mrd_status')),
     # What the host says about the record: see ``refractory_exposure``.
-    UNREAD_COLUMNS_MARKER, CONFLICTS_MARKER, '_promop_line_dates',
+    UNREAD_COLUMNS_MARKER, CONFLICTS_MARKER, '_promop_line_dates', 'therapy_history_complete',
 )
 
 _TARGETS = {target.code: target for target in REFRACTORY_TARGETS}
