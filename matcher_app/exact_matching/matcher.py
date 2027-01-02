@@ -1218,6 +1218,12 @@ class UserToTrialAttrMatcher:
         computed matcher precedence — not_matched wins, then unknown, else
         matched.
         """
+        list_attrs = [trial_attr_meta.get(key) for key in (
+            "criteria_required_attr", "criteria_sufficient_any_attr", "criteria_excluded_attr")]
+        if not any(getattr(self.trial, attr, None) for attr in list_attrs if attr):
+            # Most trials: nothing is required, so the patient's answers are not read.
+            return 'matched'
+
         derived_csv = trial_attr_meta["criteria_derived"](self.patient_info)
         derived = {c.strip() for c in (derived_csv or '').split(',') if c.strip()}
 
@@ -1225,6 +1231,10 @@ class UserToTrialAttrMatcher:
             """Three-valued status for "patient meets >= threshold of codes"."""
             if not codes:
                 return None
+            # The columns are free JSON. An object in the list is read like any other
+            # code outside the vocabulary: Unknown for the refractory lists (cb#5684),
+            # not met for the older ones, as in their search.
+            codes = [code if isinstance(code, str) else str(code) for code in codes]
             unknown_codes = trial_attr_meta["criteria_unknown_codes"](self.patient_info_attr, codes)
             matched = sum(1 for c in codes if c in derived)
             unknown = sum(1 for c in codes if c not in derived and c in unknown_codes)
@@ -1247,6 +1257,8 @@ class UserToTrialAttrMatcher:
         # treats required as optional, could run (#5521).
         required_attr = trial_attr_meta.get("criteria_required_attr")
         required = (getattr(self.trial, required_attr, None) or []) if required_attr else []
+        if trial_attr_meta.get("criteria_require_every"):
+            min_count = len(required)
 
         sufficient_attr = trial_attr_meta.get("criteria_sufficient_any_attr")
         sufficient_any = getattr(self.trial, sufficient_attr, None) or [] if sufficient_attr else []

@@ -6,6 +6,7 @@ to eliminate DB table requirements and migrations.
 """
 from functools import cached_property
 
+from exact_matching.patient_info.refractory_targets import REFRACTORY_TARGET_FIELDS
 from trials.services.patient_info.field_domains import choices_for
 
 from django.db.models import (
@@ -134,6 +135,9 @@ _FIELDS = [
     # is enforced (ADR 0002 §Gate 1). TextField (not Decimal) to keep the exact
     # decimal string — resolve._coerce_numerics would coerce a DecimalField.
     _f(TextField, 'therapy_release_id', default=None),
+    # cb#5684: whether the myeloma is refractory to each class and drug. True = refractory,
+    # False = confirmed not refractory, None = Unknown.
+    *(_f(BooleanField, name) for name in REFRACTORY_TARGET_FIELDS),
     _f(DateField, 'later_date'),
     _f(TextField, 'later_outcome'),
     _f(TextField, 'later_mrd_status', choices=choices_for('later_mrd_status')),
@@ -397,6 +401,28 @@ class PatientInfo:
     @property
     def myeloma_related_disorders(self):
         return self.attributes_service.myeloma_related_disorders
+
+    # The patient's side of the trial's drug and class lists (cb#5684). Which codes apply
+    # depends on the trial (`uvalue_for_trial`), so without one there is nothing to show.
+    @property
+    def refractory_targets_all(self):
+        return ''
+
+    @property
+    def refractory_targets_any(self):
+        return ''
+
+    @property
+    def refractory_targets_excluded(self):
+        return ''
+
+    @property
+    def non_refractory_targets_any(self):
+        return ''
+
+    @property
+    def demonstrated_non_refractory_targets(self):
+        return ''
 
     @property
     def renal_adequacy_criteria(self):

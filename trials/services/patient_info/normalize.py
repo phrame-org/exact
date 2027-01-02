@@ -5,6 +5,7 @@ Called from resolve_patient_info() when constructing an in-memory instance.
 """
 from django.contrib.gis.geos import Point
 
+from exact_matching.patient_info.refractory_targets import REFRACTORY_TARGET_FIELDS
 from trials.services.patient_info.patient_info_flipi_score import PatientInfoFlipyScore
 from trials.services.patient_info.patient_info_geo_point import PatientInfoGeoPoint
 
@@ -56,6 +57,7 @@ RECOMPUTED_ATTRIBUTES = frozenset({
     'mipi_risk',
     'postal_code',
     'progression',
+    *REFRACTORY_TARGET_FIELDS,
     'renal_adequacy_status',
     'second_line_date',
     'second_line_mrd_status',
@@ -119,6 +121,7 @@ RECOMPUTED_WHEN = {
         'both are known and unmet and nothing was supplied — an unknown leaves '
         'it alone'
     ),
+    **{field: "cleared when prior therapy is 'None'" for field in REFRACTORY_TARGET_FIELDS},
     'second_line_date': "cleared when prior therapy is 'One line', 'None' or blank",
     'second_line_mrd_status': "cleared when prior therapy is 'One line', 'None' or blank",
     'second_line_outcome': "cleared when prior therapy is 'One line', 'None' or blank",
@@ -275,6 +278,11 @@ def therapy_line_is_authorable(pi_field_name, prior_therapy) -> bool:
     return False
 
 
+def refractory_target_is_authorable(pi_field_name, prior_therapy) -> bool:
+    """Whether normalization keeps this "refractory to" answer for this patient (cb#5684)."""
+    return pi_field_name in REFRACTORY_TARGET_FIELDS and prior_therapy != 'None'
+
+
 def _normalize_therapy_lines(pi) -> None:
     """Clear downstream therapy fields when prior_therapy is reduced."""
     if pi.prior_therapy == 'More than two lines of therapy':
@@ -319,6 +327,18 @@ def _normalize_therapy_lines(pi) -> None:
         if pi.prior_therapy == 'None':
             pi.stem_cell_transplant_history = 'None'
             pi.stem_cell_transplant_date = None
+            # cb#5684: nothing was given, so there is nothing to be refractory to.
+            pi.refractory_to_pi = None
+            pi.refractory_to_imid = None
+            pi.refractory_to_anti_cd38 = None
+            pi.refractory_to_lenalidomide = None
+            pi.refractory_to_pomalidomide = None
+            pi.refractory_to_thalidomide = None
+            pi.refractory_to_bortezomib = None
+            pi.refractory_to_carfilzomib = None
+            pi.refractory_to_ixazomib = None
+            pi.refractory_to_daratumumab = None
+            pi.refractory_to_isatuximab = None
 
 
 def _normalize_treatment_refractory_status(pi) -> None:

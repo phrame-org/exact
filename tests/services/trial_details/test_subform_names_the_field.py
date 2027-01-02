@@ -12,8 +12,11 @@ so the entry carries the canonical name outright — taken from
 """
 import pytest
 
-from trials.services.patient_info.normalize import RECOMPUTED_ATTRIBUTES, recompute_note, normalize_patient_info, therapy_line_is_authorable
-from trials.services.trial_details.configs import SUBFORM_ATTRS_MAPPING
+from trials.services.patient_info.normalize import (
+    RECOMPUTED_ATTRIBUTES, normalize_patient_info, recompute_note,
+    refractory_target_is_authorable, therapy_line_is_authorable,
+)
+from trials.services.trial_details.configs import SUBFORM_ATTRS_FOR_TRIAL, SUBFORM_ATTRS_MAPPING
 from trials.services.trial_details.trial_attributes import TrialAttributes
 from tests.factories import *
 
@@ -62,6 +65,10 @@ class TestSubformEntriesNameTheirField:
         record_inputs = {'ethnicity': 'race'}
         groups = _groups(patient_info)
         for group, entries in groups.items():
+            if group in SUBFORM_ATTRS_FOR_TRIAL:
+                # Asked for by the trial's own list, empty in this fixture (cb#5684).
+                assert entries == []
+                continue
             wanted = SUBFORM_ATTRS_MAPPING[group]
             if callable(wanted):
                 wanted = wanted(patient_info)
@@ -92,7 +99,10 @@ class TestSubformEntriesNameTheirField:
                 # recomputed behind the reader (`therapy_line_is_authorable`).
                 if therapy_line_is_authorable(
                         entry['upatientField'],
-                        getattr(patient_info, 'prior_therapy', None)):
+                        getattr(patient_info, 'prior_therapy', None)) or (
+                        refractory_target_is_authorable(
+                            entry['upatientField'],
+                            getattr(patient_info, 'prior_therapy', None))):
                     note = None
                 assert entry['upatientRecomputed'] == (note is not None)
                 assert entry['upatientRecomputedWhen'] == note

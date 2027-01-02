@@ -169,7 +169,11 @@ class UserToTrialAttrsMapper:
                     return []
             out = []
             if "attrs_to_compute" in trial_attr_meta:
-                for val in trial_attr_meta["attrs_to_compute"]:
+                sources = trial_attr_meta["attrs_to_compute"]
+                if callable(sources):
+                    # What this trial still needs from this patient (cb#5684).
+                    sources = sources(patient_info, trial_obj) if patient_info is not None else ()
+                for val in sources:
                     out.append(item(trial_attribute_name, val, trial_obj, cnt))
             else:
                 out.append(item(trial_attribute_name, user_attribute_name, trial_obj, cnt))
@@ -400,7 +404,9 @@ class UserToTrialAttrsMapper:
         excluded_matched = self._jsonb_intersect_count(excluded_attr, derived) if excluded_attr else '0'
         excluded_unknown = self._jsonb_intersect_count(excluded_attr, unknown) if excluded_attr else '0'
 
-        if min_count_attr:
+        if trial_attr_meta.get('criteria_require_every'):
+            min_count = required_len
+        elif min_count_attr:
             min_count = f"(CASE WHEN {min_count_attr} IS NULL OR {min_count_attr} < 1 THEN 1 ELSE {min_count_attr} END)"
         else:
             min_count = '1'

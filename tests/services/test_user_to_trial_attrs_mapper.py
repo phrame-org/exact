@@ -1,5 +1,6 @@
 import pytest
 
+from exact_matching.patient_info.refractory_target_criteria import TARGET_LISTS
 from trials.models import *
 from trials.services.patient_info.patient_info import PatientInfo
 from trials.services.blank_attribute_records_count import BlankAttributeRecordsCount
@@ -69,6 +70,14 @@ def _pop_myeloma_related_disorders(res, filled=None):
         assert filled.pop('myeloma_related_disorders', None) is not None
 
 
+def _pop_target_lists(res, filled=None):
+    """cb#5684: the myeloma drug and class lists have their own tests."""
+    for target_list in TARGET_LISTS:
+        assert target_list.trial_field in res.pop(target_list.patient_field)
+        if filled is not None:
+            assert target_list.trial_field in filled.pop(target_list.patient_field)
+
+
 def _pop_search_additions(res, filled=None):
     """cb#5987 / cb#6084: the new criteria have their own tests."""
     for name in ('relapsed_or_refractory', 'renal_adequacy_criteria'):
@@ -108,6 +117,7 @@ class TestUserToTrialAttrsMapper:
         res = UserToTrialAttrsMapper().potential_attrs_to_check(patient_info=patient_info)
         res = _assert_clinical_additions(res)
         _pop_myeloma_related_disorders(res)
+        _pop_target_lists(res)
         _pop_search_additions(res)
         _pop_calcium_additions(res)
         # print("\n\n>>>>res", res)
@@ -120,6 +130,7 @@ class TestUserToTrialAttrsMapper:
         res, filled = UserToTrialAttrsMapper().potential_attrs_to_check(patient_info=patient_info, with_eligible=True)
         res = _assert_clinical_additions(res)
         _pop_myeloma_related_disorders(res, filled)
+        _pop_target_lists(res, filled)
         _pop_search_additions(res, filled)
         _pop_calcium_additions(res, filled)
         # print("\n\n>>>>res", res)

@@ -10,6 +10,12 @@ from exact_matching.patient_info.convertors.bilirubin_convertor import Bilirubin
 from exact_matching.patient_info.convertors.scr_uln_calculator import ScrUlnCalculator
 from exact_matching.patient_info.convertors.serum_calcium_convertor import SerumCalciumConvertor
 from exact_matching.patient_info.convertors.serum_creatinine_convertor import SerumCreatinineConvertor
+from exact_matching.patient_info.refractory_target_criteria import (
+    TARGET_LIST_TRIAL_FIELDS,
+    TARGET_LISTS,
+    target_list_missing_sources,
+    target_list_value,
+)
 from exact_matching.receptor_hierarchy import expand_uvalue as _receptor_uvalue
 
 THERAPY_LINES_ATTRS = ["firstLineTherapy", "secondLineTherapy", "laterTherapy", "laterTherapies"]
@@ -150,10 +156,62 @@ TRIAL_ATTRS_JSON_AS_A_LIST = (
 TRIAL_ATTRS_EMPTY_LIST_MEANS_UNCONSTRAINED = (
     *TRIAL_ATTRS_JSON_AS_A_LIST,
     'renal_adequacy_criteria_required',
+    # cb#5684: no projection contract either, the codes are CB's own.
+    *TARGET_LIST_TRIAL_FIELDS,
     'therapies_required_all',
     'therapy_types_required_all',
     'therapy_components_required_all',
 )
+
+def _named_answers(answers, every=False):
+    """The `criteria_*` entries of a list whose codes are True / False / None (cb#5684).
+
+    The list is an OR; with `every`, all of its codes must be True.
+
+    `answers(patient_info)` maps each code to its answer. A code it does not know
+    is Unknown, so a trial value outside the vocabulary never excludes anyone.
+    """
+    def codes(patient_info, answer):
+        return {code for code, value in answers(patient_info).items() if value is answer}
+
+    return {
+        "criteria_count_match": True,
+        "criteria_require_every": every,
+        "criteria_derived": lambda patient_info: ','.join(sorted(codes(patient_info, True))),
+        "criteria_unknown_codes": lambda pia, required: {
+            code for code in required if answers(pia.patient_info).get(code) is None},
+        "criteria_all_unknown_codes": lambda pia: codes(pia.patient_info, None),
+        # The search drops a trial when every code of its list is among these (OR), or
+        # any code is (`every`).
+        "criteria_false_codes": lambda pia: codes(pia.patient_info, False),
+    }
+
+
+def _target_list_entry(target_list):
+    """A trial's list of drugs and drug classes (cb#5684)."""
+    trial_field = target_list.trial_field
+    return {
+        "type": ATTR_MAPPING_TYPE_COMPUTED,
+        "custom_search": True,
+        "searchable": True,
+        "is_computed_value": True,
+        "computed_value_type": "str",
+        "disease": "MM",
+        "attr": [trial_field],
+        "criteria_required_attr": trial_field,
+        **_named_answers(target_list.answers, every=target_list.every),
+        "attrs_to_compute": lambda patient_info, trial: target_list_missing_sources(
+            target_list, patient_info, getattr(trial, trial_field)),
+        # The answers are asked for by the trials that name them: without a trial there
+        # is nothing to show or to miss.
+        "asked_per_trial": True,
+        "uvalue_function": {
+            trial_field: lambda patient_info: getattr(patient_info, target_list.patient_field),
+        },
+        "uvalue_for_trial": lambda patient_info, trial: target_list_value(
+            target_list, patient_info, getattr(trial, trial_field)),
+    }
+
 
 USER_TO_TRIAL_ATTRS_MAPPING = {
 
@@ -1024,6 +1082,8 @@ USER_TO_TRIAL_ATTRS_MAPPING = {
         # A derived answer: the patient edits the two sources, not this value.
         "attrs_to_compute": ("relapse_count", "treatment_refractory_status"),
     },
+    # cb#5684: five lists of drugs and drug classes, each a separate requirement (AND).
+    **{target_list.patient_field: _target_list_entry(target_list) for target_list in TARGET_LISTS},
 
     # ---------
     # Blood tab

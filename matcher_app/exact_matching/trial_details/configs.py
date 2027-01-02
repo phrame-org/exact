@@ -1,5 +1,11 @@
 from exact_matching.enums import PriorTherapyLines
 from exact_matching.attribute_names import AttributeNames
+from exact_matching.patient_info.refractory_target_criteria import (
+    TARGET_LISTS, target_list_sources,
+)
+from exact_matching.patient_info.refractory_targets import (
+    REFRACTORY_TARGET_FIELDS, REFRACTORY_TARGETS,
+)
 from exact_matching.therapies_mapper import *
 
 
@@ -91,6 +97,23 @@ ATTR_LABEL_MAPPING = {
     'therapy_types_required_all': 'Therapy Types (All of)',
     'therapy_components_required_all': 'Therapy Components (All of)',
     'relapsedOrRefractoryRequired': 'Relapsed or Refractory',
+    # cb#5684: the trial's drug and class lists, and the patient's answers behind them.
+    'refractoryToRequiredAll': 'Refractory To (All of)',
+    'refractoryToRequiredAny': 'Refractory To (Any of)',
+    'refractoryToExcluded': 'Refractory To, Excluded',
+    'notRefractoryToAny': 'Not Refractory To (Any of)',
+    'demonstratedNonRefractoryRequired': 'Received and Not Refractory To (All of)',
+    'refractoryToPi': 'Refractory to Proteasome Inhibitors (PI)',
+    'refractoryToImid': 'Refractory to Immunomodulatory Drugs (IMiD)',
+    'refractoryToAntiCd38': 'Refractory to Anti-CD38 Antibodies',
+    'refractoryToLenalidomide': 'Refractory to Lenalidomide (Revlimid)',
+    'refractoryToPomalidomide': 'Refractory to Pomalidomide (Pomalyst)',
+    'refractoryToThalidomide': 'Refractory to Thalidomide (Thalomid)',
+    'refractoryToBortezomib': 'Refractory to Bortezomib (Velcade)',
+    'refractoryToCarfilzomib': 'Refractory to Carfilzomib (Kyprolis)',
+    'refractoryToIxazomib': 'Refractory to Ixazomib (Ninlaro)',
+    'refractoryToDaratumumab': 'Refractory to Daratumumab (Darzalex)',
+    'refractoryToIsatuximab': 'Refractory to Isatuximab (Sarclisa)',
     'noStevensJohnsonRequired': 'No prior Stevens–Johnson syndrome',
     'noCnsInvolvementRequired': 'No known CNS involvement by multiple myeloma',
     'noUntreatedSpinalCordCompressionRequired': 'No untreated spinal cord compression',
@@ -166,6 +189,11 @@ ATTR_DEPS_MAPPING = {
         'priorTherapy', 'firstLineOutcome', 'secondLineOutcome', 'laterOutcome',
         'firstLineMrdStatus', 'secondLineMrdStatus', 'laterMrdStatus',
     ],
+    **{AttributeNames.get_by_snake_case(target_list.patient_field): [
+        'priorTherapy', 'firstLineTherapy', 'secondLineTherapy', 'laterTherapy',
+        'laterTherapies', 'supportiveTherapies', 'supportiveTherapyDate',
+        'stemCellTransplantHistory',
+        *(target.wire_key for target in REFRACTORY_TARGETS)] for target_list in TARGET_LISTS},
 
     # Computed in pre_save signal
     'flipiScore': [
@@ -198,6 +226,7 @@ TRI_BOOLEAN_OPTIONS = [
 TRI_BOOLEAN_PATIENT_ATTRS = (
     'hepatic_adequacy_status',
     'haematological_adequacy_status',
+    *REFRACTORY_TARGET_FIELDS,
 )
 
 PATIENT_ONLY_TRI_BOOLEAN_UFIELDS = tuple(
@@ -291,6 +320,12 @@ ATTR_TYPE_MAPPING = {
     # patient facts. Patient-only (see PATIENT_ONLY_TRI_BOOLEAN_UFIELDS): the
     # trial column is `...Required` and stays a two-state requirement.
     **{field: 'tri_boolean' for field in PATIENT_ONLY_TRI_BOOLEAN_UFIELDS},
+    # The answers of cb#5684 are shown in a subform, under their plain name.
+    **{target.wire_key: 'tri_boolean' for target in REFRACTORY_TARGETS},
+    **{
+        f'{prefix}{AttributeNames.get_by_snake_case(field)}': 'multiselect'
+        for target_list in TARGET_LISTS
+        for prefix, field in (('', target_list.trial_field), ('u', target_list.patient_field))},
 }
 
 
@@ -369,6 +404,14 @@ def _combined_calcium_subform_fields(patient_info):
         fields += ['serum_calcium_level', 'albumin_level']
     return fields + ['ionized_calcium_level']
 
+
+#: Subforms that depend on what the trial lists: `(patient_info, trial)` (cb#5684).
+SUBFORM_ATTRS_FOR_TRIAL = {
+    target_list.patient_field: (
+        lambda patient_info, trial, target_list=target_list: target_list_sources(
+            target_list, patient_info, getattr(trial, target_list.trial_field)))
+    for target_list in TARGET_LISTS
+}
 
 SUBFORM_ATTRS_MAPPING = {
     'myeloma_related_disorders_excluded': [
@@ -651,6 +694,8 @@ ATTR_GROUP_MAPPING = {
     'refractoryRequired': 'treatment',
     'notRefractoryRequired': 'treatment',
     'relapsedOrRefractoryRequired': 'treatment',
+    **{AttributeNames.get_by_snake_case(target_list.trial_field): 'treatment'
+       for target_list in TARGET_LISTS},
     'therapiesRequiredAll': 'treatment',
     'therapyTypesRequiredAll': 'treatment',
     'therapyComponentsRequiredAll': 'treatment',

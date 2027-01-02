@@ -1034,6 +1034,10 @@ def normalize_promop_row(row: dict) -> dict:
     # ── Therapy fields ─────────────────────────────────────────────────────────
     _EMPTY_CID = (None, '', 0, '0')
     from exact_matching.patient_info.last_treatment import decode_later_therapies
+    from exact_matching.patient_info.refractory_exposure import UNREAD_COLUMNS_MARKER
+    # cb#5684: a therapy the patient had and EXACT cannot name must not read as "never
+    # given", so the columns whose content is dropped below are named in the row.
+    unread_columns = set(row.get(UNREAD_COLUMNS_MARKER) or ())
     if omop_therapy_enabled():
         # cb#5652: keep the structured later-line chronology (its dates) before
         # the concept-id remap below replaces the list with id-only rows. The
@@ -1063,11 +1067,17 @@ def normalize_promop_row(row: dict) -> dict:
             if not row.get(f'{_tf}_display') and row.get(_tf):
                 row[f'{_tf}_display'] = row[_tf]
             cid = row.get(f'{_tf}_id')
+            recorded_line = row.get(_tf)
             row[_tf] = str(cid) if cid not in _EMPTY_CID else None
+            if row[_tf] is None and recorded_line:
+                unread_columns.add(_tf)
+        recorded_later = row.get('later_therapies')
         later_ids = row.get('later_therapy_ids') or []
         row['later_therapies'] = [
             {'therapy': str(c)} for c in later_ids if c not in _EMPTY_CID
         ]
+        if recorded_later and not row['later_therapies']:
+            unread_columns.add('later_therapies')
     else:
         # cb#5652: preserve the structured later-line chronology before
         # `_normalize_therapy_lines` clears it for a reduced prior-therapy
@@ -1086,6 +1096,8 @@ def normalize_promop_row(row: dict) -> dict:
             val = row.get(_tf)
             if isinstance(val, str) and val.strip():
                 row[_tf] = resolve_therapy_code(val)
+                if row[_tf] is None:
+                    unread_columns.add(_tf)
 
     # JSON list fields expect [{therapy: code, ...}] objects — clear if PROMOP sent
     # raw text. supportive_therapies is NOT concept-remapped above because promop
@@ -1097,6 +1109,11 @@ def normalize_promop_row(row: dict) -> dict:
         val = row.get(_tf)
         if isinstance(val, str) and not val.strip().startswith('['):
             row[_tf] = None
+            if val.strip():
+                unread_columns.add(_tf)
+    if unread_columns:
+        # A list: the normalized row travels back to EXACT as JSON (federated hosts).
+        row[UNREAD_COLUMNS_MARKER] = sorted(unread_columns)
 
     # ── Behaviour fields — PROMOP stores presence-of-condition (True = HAS condition)
     # but EXACT/CB use absence-of-condition (True = FREE of condition).  Invert the

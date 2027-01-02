@@ -324,6 +324,19 @@ def _filter_supportive_therapies(scope, _value, ctx):
     )
 
 
+def _filter_named_answers(user_attr):
+    """Drop the trials whose list the patient's answers confirm not met (cb#5684)."""
+    meta = USER_TO_TRIAL_ATTRS_MAPPING[user_attr]
+
+    def handler(scope, _value, ctx):
+        keep = (
+            scope.eligible_for_every_criterion if meta.get("criteria_require_every")
+            else scope.eligible_for_any_of_criteria)
+        return keep(
+            meta["criteria_required_attr"], meta["criteria_false_codes"](ctx['patient_info_attr']))
+    return handler
+
+
 _CUSTOM_SEARCH_DISPATCH = {
     # Stateful / special handlers.
     'disease': _filter_disease,
@@ -390,6 +403,8 @@ _CUSTOM_SEARCH_DISPATCH = {
     'bulky_disease_criteria': lambda s, v, _c: s.eligible_for_bulky_disease_criteria(_csv_stripped(v)),
     'high_risk_mcl_criteria': lambda s, v, _c: s.eligible_for_high_risk_mcl_criteria(_csv_stripped(v)),
     'myeloma_related_disorders': lambda s, v, _c: s.eligible_for_myeloma_related_disorders(_csv_stripped(v)),
+    **{name: _filter_named_answers(name)
+       for name, meta in USER_TO_TRIAL_ATTRS_MAPPING.items() if 'criteria_false_codes' in meta},
 }
 
 
@@ -1595,6 +1610,29 @@ class TrialQuerySet(models.QuerySet):
             Q(renal_adequacy_criteria_required__has_any_keys=values) | no_constraint
         )
 
+    def eligible_for_any_of_criteria(self, required_attr_name: str, false_codes: set[str]) -> models.QuerySet:
+        """Drop a trial only when every code of its OR list is confirmed not met (cb#5684).
+
+        A code that is Unknown for the patient, or outside the vocabulary, keeps
+        the trial. NULL and ``[]`` mean no requirement.
+        """
+        if not false_codes:
+            return self
+        return self.filter(
+            Q(**{f'{required_attr_name}__isnull': True})
+            | Q(**{f'{required_attr_name}__exact': []})
+            | ~Q(**{f'{required_attr_name}__contained_by': sorted(false_codes)})
+        )
+
+    def eligible_for_every_criterion(self, required_attr_name: str, false_codes: set[str]) -> models.QuerySet:
+        """Drop a trial when any code of its AND list is confirmed not met (cb#5684)."""
+        if not false_codes:
+            return self
+        return self.filter(
+            Q(**{f'{required_attr_name}__isnull': True})
+            | ~Q(**{f'{required_attr_name}__has_any_keys': sorted(false_codes)})
+        )
+
     def eligible_for_required_and_excluded_lists(self, values: list[str], required_attr_name: str, excluded_attr_name: str, required_all_attr_name: str | None = None) -> models.QuerySet:
         if values is None or values == []:
             return self
@@ -2270,11 +2308,12 @@ class TrialQuerySet(models.QuerySet):
 
 
         for user_attr in mapping.keys():
-            user_attr_value = patient_info_attr.get_value(user_attr)
-            if patient_info_attr.is_attr_blank(user_attr):
-                continue
-
             trial_attr_meta = mapping[user_attr]
+            user_attr_value = patient_info_attr.get_value(user_attr)
+            # A criterion can be confirmed not met while the value shown for the whole
+            # attribute is still blank (cb#5684).
+            if 'criteria_false_codes' not in trial_attr_meta and patient_info_attr.is_attr_blank(user_attr):
+                continue
 
             if 'computed_value_type' in trial_attr_meta:
                 user_attr_type = trial_attr_meta['computed_value_type']
@@ -2325,6 +2364,10 @@ class TrialQuerySet(models.QuerySet):
                         or not disease_attr_applies(
                             trial_attr_meta["disease"], patient_info_attr.disease_code)):
                     continue
+
+            false_codes_function = trial_attr_meta.get("criteria_false_codes")
+            if false_codes_function and not false_codes_function(patient_info_attr):
+                continue
 
             if "custom_search" in trial_attr_meta and trial_attr_meta["custom_search"] is True:
                 ctx = {

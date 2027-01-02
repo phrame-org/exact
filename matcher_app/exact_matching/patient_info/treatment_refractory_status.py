@@ -48,6 +48,7 @@ under the current counting it is a non-refractory conventional response, and
 the #5650 per-line rules decide its final role.
 """
 
+from exact_matching.patient_info.therapy_line_fields import THERAPY_LINES
 from exact_matching.patient_info.therapy_rows import normalize_therapy_rows
 
 REFRACTORY_OUTCOMES = frozenset({'SD', 'PD'})
@@ -163,6 +164,14 @@ def lines_recorded_for(patient_info):
             or not _is_blank(getattr(patient_info, 'later_mrd_status', None))
         ),
     )
+
+
+def lines_in_use(patient_info):
+    """The line slots that record anything, the old outcome included (cb#5684)."""
+    return [
+        line for line, recorded in zip(THERAPY_LINES, lines_recorded_for(patient_info), strict=True)
+        if recorded or not _is_blank(getattr(patient_info, f'{line}_outcome', None))
+    ]
 
 
 def treatment_refractory_status_for(patient_info):

@@ -1261,6 +1261,18 @@ class PatientRecordSurface:
         return record_confirmed_zero_readings(
             object.__getattribute__(self, '_record'))
 
+    @property
+    def _unread_therapy_columns(self):
+        """See `refractory_exposure`: supportive therapies are hidden from the matcher (cb#5684).
+
+        The record holds them as text (`_TYPE_INCOMPATIBLE_FIELDS`), so a recorded one must
+        not read as "no supportive therapy was given".
+        """
+        record = object.__getattribute__(self, '_record')
+        return tuple(
+            name for name in sorted(self._TYPE_INCOMPATIBLE_FIELDS)
+            if str(getattr(record, name, None) or '').strip())
+
     def omop_regimen_identities(self):
         """The patient's therapy lines as the OMOP regimen match reads them (cb#5554).
 

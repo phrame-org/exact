@@ -184,9 +184,9 @@ These already differ from CB on purpose. Leave them; do not try to re-sync them 
 - DB routing / read-only trials DB / OMOP fields (EXACT only).
 - **`tri_boolean` coverage (#788).** CB presents roughly forty patient answers
   with CB's `tri_boolean` type and Yes/No/Unknown options (its
-  `TRI_BOOLEAN_FIELDS`); EXACT presents two of them —
-  `hepaticAdequacyStatus` / `haematologicalAdequacyStatus` — and the rest as
-  plain `boolean`. Those two are ported as-is (the row carries the type, the
+  `TRI_BOOLEAN_FIELDS`); EXACT presents
+  `hepaticAdequacyStatus` / `haematologicalAdequacyStatus` and the eleven
+  "refractory to" answers (cb#5684), and the rest as plain `boolean`. Those are ported as-is (the row carries the type, the
   options and the nullable `uvalue`); widening the vocabulary to the remaining
   answers is separate presentation work, not matching drift.
 - **Patient language pairs are built by EXACT** (`trials/services/omop/patient_languages.py`,
@@ -239,6 +239,21 @@ These already differ from CB on purpose. Leave them; do not try to re-sync them 
   `patient_info` signature is CB's own, not an EXACT change.
 Maintain an up-to-date inventory of these so agents can tell *intended* divergence from *drift*.
 
+- **What EXACT could not read keeps a treatment history open (cb#5684).** CB's
+  `refractory_exposure.py` proves "never received this drug" from the whole record. EXACT drops
+  or clears some of it on the way in: PROMOP's supportive therapies are free text, a line
+  without a known code or concept becomes blank, and `normalize` clears the record of a patient
+  with no prior therapy. So the hosts name what was lost: `_unread_therapy_columns` (the PROMOP
+  adapter, `_build_in_memory`, `PatientRecordSurface`) and `_no_prior_therapy_conflicts`
+  (`_build_in_memory`, before normalization). Both make the answer Unknown, never "never
+  received". CB keeps the whole record and sets neither.
+  Under OMOP therapy a line is a concept_id; the helper reads it as the one `Therapy` that has
+  this concept_id, and as unknown when none or several do.
+  The regimen name of a `PatientRecordSurface` is not a code, so such a record rules no drug
+  out.
+- **Tri-state subform answers (cb#5684).** The eleven "refractory to" answers have the
+  `tri_boolean` type and its options in the subform. Their `value` stays a nullable boolean, as
+  every EXACT value does; CB sends `'true'` / `'false'` / `''`.
 - **Renal criteria presentation name (cb#5987/#6132).** EXACT exposes the
   criteria column as `renalAdequacyCriteriaRequired`; CB aliases the same column
   to `renalAdequacyRequired` and uses that name to replace its retired Boolean
@@ -262,6 +277,9 @@ deployed, or every trial query fails with `UndefinedColumn`, whatever feature fl
 - Ionized / albumin-corrected / combined OR calcium trial columns (EXACT migration 0031,
   cancerbot#6282): apply **CB migration 0486** to the trials DB EXACT reads first. It is on
   CB's `promop` branch (merged as CB #6286) and adds the six nullable trial columns.
+- Five refractory drug and class lists (EXACT migration 0032, cancerbot#5684): apply **CB
+  migration 0503** to the trials DB EXACT reads first. As of 2027-01-02 it is on CB `dev` only
+  (merged as CB #6404), not on `promop` or `main`.
 - Then load and backfill (`load_language_omop_concept_ids`,
   `backfill_omop_languages_skills_column`). In split-DB mode both write the `trials` models,
   which route to the CB trials DB, so **CB runs them there** (CB has the same commands). EXACT

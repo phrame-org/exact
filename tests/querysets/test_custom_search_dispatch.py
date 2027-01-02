@@ -17,6 +17,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from exact_matching.patient_info.refractory_target_criteria import TARGET_LIST_BY_PATIENT_FIELD
 from trials.querysets.trial import (
     TrialQuerySet,
     _CUSTOM_SEARCH_DISPATCH,
@@ -66,6 +67,9 @@ _STATEFUL_KEYS = {
     'prior_therapy',     # 2 method calls + ctx flag flip
     'concomitant_medications',  # 2 positional args
     'last_treatment',    # ctx-gated no-op
+    # cb#5684: read the patient's answers from ctx, not the value; covered by
+    # tests/matching/test_trial_refractory_targets_5684.py.
+    *TARGET_LIST_BY_PATIENT_FIELD,
 }
 
 

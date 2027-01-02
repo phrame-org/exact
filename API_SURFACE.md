@@ -32,6 +32,14 @@ omitted = Unknown. `MRD` is not a treatment outcome; legacy outcome values
 conventional response and never as refractory. MRD status is separate from the
 treatment response and does not by itself determine refractory status.
 
+Eleven nullable booleans say whether the myeloma is refractory to a drug class or a drug
+(cancerbot#5684): `refractoryToPi`, `refractoryToImid`, `refractoryToAntiCd38`,
+`refractoryToLenalidomide`, `refractoryToPomalidomide`, `refractoryToThalidomide`,
+`refractoryToBortezomib`, `refractoryToCarfilzomib`, `refractoryToIxazomib`,
+`refractoryToDaratumumab`, `refractoryToIsatuximab`. `true` = refractory, `false` = confirmed
+not refractory, `null` or omitted = Unknown. A class is never inferred from its drugs or the
+other way round. With `priorTherapy` `None` the answers are cleared.
+
 ```json
 {
   "patientInfo": {
@@ -96,6 +104,8 @@ treatment response and does not by itself determine refractory status.
         "interpretation": "pathogenic"
       }
     ],
+
+    "refractoryToLenalidomide": "true | false | (null/omitted = Unknown)",
 
     "stemCellTransplantHistory": "None | completedASCT | eligibleForASCT | ineligibleForASCT | completedAllogeneicSCT | preASCT | postASCT | neverReceivedSCT | sctIneligible | relapsedPostASCT | relapsedPostAllogeneicSCT | completedTandemSCT",
     "plasmaCellLeukemia": false,
@@ -280,6 +290,22 @@ display, with per-attribute patient match status.
 **Response:** Full trial object including `trialEligibilityAttributes` grouped
 by category, each with the trial's value, the patient's current value, and the
 match status (`matched`, `unknown`, or `not_matched`).
+
+Myeloma trials can have five lists of drugs and drug classes (cancerbot#5684), with the codes
+`pi`, `imid`, `anti_cd38`, `lenalidomide`, `pomalidomide`, `thalidomide`, `bortezomib`,
+`carfilzomib`, `ixazomib`, `daratumumab`, `isatuximab`. Each list is a separate requirement:
+
+- `refractoryToRequiredAll`: refractory to every one of them;
+- `refractoryToRequiredAny`: refractory to at least one;
+- `refractoryToExcluded`: refractory to none of them;
+- `notRefractoryToAny`: not refractory to at least one;
+- `demonstratedNonRefractoryRequired`: received every one of them and not refractory to it.
+
+They are matched against the patient's `refractoryTo...` answers. A drug that the treatment
+history shows was never given counts as not refractory, except for the last list. `uvalue` is
+`null` while the row is undecided; otherwise it has the listed codes that apply to the patient
+(for `refractoryToExcluded` those the patient is refractory to), or `["none"]`. The subform has
+the answers about the listed codes only.
 
 ---
 
