@@ -278,7 +278,8 @@ def _listed_drugs(patient_info):
     listed = getattr(patient_info, 'therapy_component_ids', None)
     if listed is None:
         return set(), True
-    concept_ids = [_concept_id(item) for item in listed] if isinstance(listed, list) else [None]
+    is_list = isinstance(listed, (list, tuple))
+    concept_ids = [_concept_id(item) for item in listed] if is_list else [None]
     return (
         {DRUG_BY_INGREDIENT_ID[item] for item in concept_ids if item in DRUG_BY_INGREDIENT_ID},
         None not in concept_ids)

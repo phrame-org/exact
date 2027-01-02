@@ -610,8 +610,12 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
             name for name in supplied_unread if isinstance(name, str))
     # PROMOP's lines are a lower bound until the patient confirms them. A row without the
     # column counts as unconfirmed: callers strip the null ones. `promop_context` is too wide
-    # here: CancerBot's patients have some of the same line-date fields and no confirmation.
-    confirmable = promop_backed or 'therapy_history_complete' in snake_data
+    # here: CancerBot's patients have the start and progression dates too, and no confirmation.
+    confirmable = promop_backed or any(
+        name in snake_data for name in (
+            'therapy_history_complete', '_promop_therapy_lines_count', '_promop_later_therapies',
+            *PROMOP_LINE_DATE_FIELDS, *PROMOP_ONLY_LINE_FIELDS)
+        if not name.endswith(('_start_date', '_progression_date')))
     if (records_undeclared_lines(pi)
             or confirmable and snake_data.get('therapy_history_complete') is not True):
         unread_therapy_columns.add('prior_therapy')

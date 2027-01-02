@@ -155,6 +155,12 @@ class TestPromopRowUnderOmop:
             exposure = refractory_target_exposure(build({**row, 'later_therapies': rows}))
             assert exposure['bortezomib'] == expected
 
+    def test_a_later_name_without_any_concept_is_not_forgotten(self, build):
+        patient = build({
+            **CONFIRMED, 'therapy_lines_count': 2, 'first_line_therapy_id': 568401,
+            'second_line_therapy_id': 568401, 'later_therapy': 'Dara-Rd'})
+        assert refractory_target_exposure(patient)['daratumumab'] == UNKNOWN
+
     @pytest.mark.parametrize('recorded, closed', [
         ([], True), ('[]', True), (None, True), ('', True),
         ('false', False), ('0', False), ('Rd', False)])
@@ -322,10 +328,14 @@ def test_an_inline_line_beyond_the_count_keeps_the_history_open(extra):
         _build_in_memory({**history, **extra}))['bortezomib'] == UNKNOWN
 
 
-def test_a_lone_null_confirmation_marks_an_inline_history_as_unconfirmed():
-    patient = _build_in_memory(
-        {'disease': MM, 'prior_therapy': 'None', 'therapy_history_complete': None})
-    assert verdicts(patient) == {UNKNOWN}
+@pytest.mark.parametrize('trace', [
+    'therapy_history_complete', 'first_line_end_date', 'first_line_therapy_id',
+    'later_therapy_ids', 'later_component_ids', '_promop_therapy_lines_count'])
+def test_a_field_only_promop_has_marks_an_inline_history_as_unconfirmed(trace):
+    history = {'disease': MM, 'prior_therapy': 'None', trace: None}
+    assert verdicts(_build_in_memory(history)) == {UNKNOWN}
+    confirmed = {**history, 'therapy_history_complete': True}
+    assert verdicts(_build_in_memory(confirmed)) == {NEVER_EXPOSED}
 
 
 @pytest.mark.parametrize('change', [
@@ -345,6 +355,11 @@ def test_an_unreadable_component_list_keeps_the_history_open(ids):
     assert verdicts(patient) == {UNKNOWN}
     patient.therapy_component_ids = []
     assert verdicts(patient) == {NEVER_EXPOSED}
+
+
+def test_a_component_list_can_be_a_tuple():
+    patient = PatientInfo(disease=MM, prior_therapy='One line', therapy_component_ids=(35605744,))
+    assert refractory_target_exposure(patient)['daratumumab'] == EXPOSED
 
 
 def test_every_drug_has_the_ingredient_of_the_crosswalk():
