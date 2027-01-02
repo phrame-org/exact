@@ -424,8 +424,10 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     # Normalise JSON 0/1 to bool so the matcher and the SQL pool agree on a
     # boolean restriction (see _coerce_booleans).
     _coerce_booleans(filtered, PatientInfo)
+    recorded_therapies = {name: filtered.get(name) for name in THERAPY_ROWS_FIELDS}
     # Coerce string-encoded lists/dicts for JSONField columns (CB can send "[{...}]" as str)
     _coerce_json_fields(filtered, PatientInfo, strict)
+    unread_therapy_columns = _unread_therapy_columns(recorded_therapies, filtered)
     # Enforce per-field item shape on JSON list fields downstream code iterates as dicts
     _normalize_structured_json_fields(filtered)
 
@@ -596,6 +598,30 @@ def _build_in_memory(data: dict, strict: bool = False, named_null_fields=(),
     from trials.services.patient_info.promop_adapter import RENAL_SOURCE_COLUMNS
     has_source_renal_labs = any(field in snake_data for field in RENAL_SOURCE_COLUMNS)
     supplied_egfr = _as_reading(pi.estimated_glomerular_filtration_rate) if has_source_renal_labs else None
+    # cb#5684: what the steps above could not read, and what normalization is about to clear,
+    # still counts as evidence that the treatment history is not fully known.
+    from exact_matching.patient_info.refractory_exposure import (
+        CONFLICTS_MARKER, NO_PRIOR_THERAPY, UNREAD_COLUMNS_MARKER, no_prior_therapy_conflicts,
+        records_undeclared_lines,
+    )
+    supplied_unread = snake_data.get(UNREAD_COLUMNS_MARKER)
+    if isinstance(supplied_unread, (list, tuple)):
+        unread_therapy_columns.update(
+            name for name in supplied_unread if isinstance(name, str))
+    # PROMOP's lines are a lower bound until the patient confirms them. A row without the
+    # column counts as unconfirmed: callers strip the null ones. `promop_context` is too wide
+    # here: CancerBot's patients have the start and progression dates too, and no confirmation.
+    confirmable = promop_backed or any(
+        name in snake_data for name in (
+            'therapy_history_complete', '_promop_therapy_lines_count', '_promop_later_therapies',
+            *PROMOP_LINE_DATE_FIELDS, *PROMOP_ONLY_LINE_FIELDS)
+        if not name.endswith(('_start_date', '_progression_date')))
+    if (records_undeclared_lines(pi)
+            or confirmable and snake_data.get('therapy_history_complete') is not True):
+        unread_therapy_columns.add('prior_therapy')
+    setattr(pi, UNREAD_COLUMNS_MARKER, tuple(sorted(unread_therapy_columns)))
+    if pi.prior_therapy == NO_PRIOR_THERAPY:
+        setattr(pi, CONFLICTS_MARKER, tuple(no_prior_therapy_conflicts(pi)))
     normalize_patient_info(pi)
     if supplied_egfr is not None:
         pi.estimated_glomerular_filtration_rate = supplied_egfr
@@ -904,13 +930,39 @@ def _coerce_booleans(data: dict, model_cls):
             data[f.name] = bool(value)
 
 
+#: The JSON columns that hold `[{therapy, date}, ...]`.
+THERAPY_ROWS_FIELDS = ('later_therapies', 'supportive_therapies')
+
+
+def _unread_therapy_columns(recorded: dict, parsed: dict) -> set:
+    """The therapy columns from which `_normalize_structured_json_fields` loses something.
+
+    `recorded` holds the values as they arrived, `parsed` the decoded ones.
+    """
+    def is_blank(value):
+        return not value or (isinstance(value, str) and not value.strip())
+
+    unread = set()
+    for name in THERAPY_ROWS_FIELDS:
+        rows = parsed.get(name)
+        if rows is None:
+            if not is_blank(recorded[name]):
+                unread.add(name)
+        elif not isinstance(rows, list):
+            if not is_blank(rows):
+                unread.add(name)
+        elif any(not is_blank(row) and not isinstance(row, (dict, str)) for row in rows):
+            unread.add(name)
+    return unread
+
+
 def _normalize_structured_json_fields(data: dict):
     """Enforce list-of-dicts shape on JSON fields whose consumers call `.get(...)` per item.
 
     Bare-string items (legacy rows, malformed PROMOP input) would otherwise crash
     the matcher and trial-details renderer with `'str' object has no attribute 'get'`.
     """
-    for key in ('later_therapies', 'supportive_therapies'):
+    for key in THERAPY_ROWS_FIELDS:
         val = data.get(key)
         if val is None:
             continue

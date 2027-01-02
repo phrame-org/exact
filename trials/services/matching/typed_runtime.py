@@ -14,7 +14,8 @@ from exact_matching.contracts import ContractError
 from exact_matching.request_evaluation import RequestEvaluation, RESULT_SCHEMA
 from exact_matching.patient_info.configs import USER_TO_TRIAL_ATTRS_MAPPING
 from exact_matching.trial_details.configs import (
-    SUBFORM_ATTRS_MAPPING, TRI_BOOLEAN_OPTIONS, TRI_BOOLEAN_PATIENT_ATTRS,
+    SUBFORM_ATTRS_FOR_TRIAL, SUBFORM_ATTRS_MAPPING, TRI_BOOLEAN_OPTIONS,
+    TRI_BOOLEAN_PATIENT_ATTRS,
 )
 from trials.services.attribute_names import AttributeNames
 
@@ -86,6 +87,11 @@ def evaluate(evaluation, trials):
         raise TypedMatchingUnavailable({'code': str(error)}) from error
 
 
+def _asks_for_sources(meta):
+    """Whether the trial decides which of the patient's answers the attribute asks for."""
+    return meta.get('type') == 'or_min_max_value' or bool(meta.get('asked_per_trial'))
+
+
 def _combined_missing_rows(trial, patient_info, name):
     from exact_matching.user_to_trial_attrs_mapper import UserToTrialAttrsMapper
     return UserToTrialAttrsMapper().potential_attrs_for_trial(
@@ -99,7 +105,7 @@ def attribute_counts(trials, evaluation):
         result = evaluation.result_for(trial.pk)
         for attr in result.missing_attributes:
             meta = USER_TO_TRIAL_ATTRS_MAPPING.get(attr, {})
-            if meta.get('type') == 'or_min_max_value':
+            if _asks_for_sources(meta):
                 sources = {
                     AttributeNames.get_by_camel_case(row['userAttributeName'])
                     for row in _combined_missing_rows(trial, patient_info, attr)
@@ -128,7 +134,7 @@ def missing_attributes(result, counts, patient_info=None, trial=None):
     rows = []
     for name in names:
         meta = USER_TO_TRIAL_ATTRS_MAPPING[name]
-        if meta.get('type') == 'or_min_max_value':
+        if _asks_for_sources(meta):
             if trial is None:
                 # Without the trial bounds there is no answerable source or
                 # bound alias to name; do not invent one.
@@ -175,7 +181,11 @@ def details(evaluation, trial, template=None):
             )
         if sources is None:
             sources = next((SUBFORM_ATTRS_MAPPING[name] for name in item.fields
-                            if name in SUBFORM_ATTRS_MAPPING), meta.get('attrs_to_compute', ()))
+                            if name in SUBFORM_ATTRS_MAPPING), None)
+        if sources is None and item.attribute in SUBFORM_ATTRS_FOR_TRIAL:
+            sources = SUBFORM_ATTRS_FOR_TRIAL[item.attribute](evaluation.patient_info, trial)
+        if sources is None:
+            sources = meta.get('attrs_to_compute', ())
         if callable(sources):
             sources = sources(evaluation.patient_info)
         sources = tuple(sources)

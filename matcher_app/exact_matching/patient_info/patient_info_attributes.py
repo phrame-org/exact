@@ -21,6 +21,7 @@ from exact_matching.patient_info.treatment_refractory_status import (
     is_refractory_status,
     treatment_refractory_status_for,
 )
+from exact_matching.patient_info.refractory_targets import REFRACTORY_TARGET_FIELDS
 from exact_matching.patient_info.renal_adequacy import (
     CODES_BY_KIND,
     CRCL,
@@ -1262,8 +1263,12 @@ class PatientInfoAttributes:
         `is_attr_blank` whatever the answer, because no answer resolves it for
         matching; here it is missing only when there is no answer at all, the
         same rule `is_answered_without_verdict` applies.
+
+        An `asked_per_trial` attribute (cb#5684) is never missing on its own.
         """
         meta = self.mapping.get(attr_name, {})
+        if meta.get('asked_per_trial'):
+            return False
         if meta.get('investigator_assessed'):
             return not isinstance(self.get_value(attr_name), bool)
         if meta.get('false_is_an_answer') and self.get_value(attr_name) is False:
@@ -1308,7 +1313,7 @@ class PatientInfoAttributes:
         for attr_name, meta in self.mapping.items():
             # cb#6155: no longer asked on Your Info and never matched, so a
             # blank answer must not hold completeness below 100%.
-            if meta.get("investigator_assessed"):
+            if meta.get("investigator_assessed") or meta.get("asked_per_trial"):
                 continue
             if record_backed and attr_name in excluded_on_record:
                 continue
@@ -1364,6 +1369,8 @@ class PatientInfoAttributes:
 
             self.patient_info.stem_cell_transplant_history = 'None'
             self.patient_info.stem_cell_transplant_date = None
+            for field in REFRACTORY_TARGET_FIELDS:
+                setattr(self.patient_info, field, None)
             return
 
     # ---------------------------------------------------------------------

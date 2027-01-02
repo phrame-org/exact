@@ -3,7 +3,10 @@ from django.db.models import F
 
 from django.core.cache import cache
 
+from exact_matching.patient_info.refractory_target_criteria import NO_TARGET, TARGET_LISTS
+from exact_matching.patient_info.refractory_targets import REFRACTORY_TARGETS
 from trials.models import *
+from trials.services.attribute_names import AttributeNames
 from trials.services.patient_info.field_domains import MRD_STATUS
 from trials.services.patient_vocabulary import catalog_rows
 
@@ -31,7 +34,8 @@ class ValueOptions:
         # v7: cancerbot#6150 adds the MM-only Minimal Response (MR) therapy outcome.
         # v13: cancerbot#6151 moves MRD out of the therapy-outcome enums into the
         # separate per-line MRD status options.
-        return 'ValueOptions.all_options.v13'
+        # v14: cancerbot#5684 adds the options of the trial's drug and class lists.
+        return 'ValueOptions.all_options.v14'
 
     @staticmethod
     def to_value_and_label(data):
@@ -1459,5 +1463,15 @@ class ValueOptions:
             },
             'myelomaRelatedDisordersExcluded': {
                 'options': self.to_value_and_label(self.myeloma_related_disorders)
+            },
+            # The trial's drug and class lists, and the patient's side of each.
+            **{
+                key: {'options': self.to_value_and_label(
+                    {**{target.code: target.label for target in REFRACTORY_TARGETS}, **extra})}
+                for target_list in TARGET_LISTS
+                for key, extra in (
+                    (AttributeNames.get_by_snake_case(target_list.trial_field), {}),
+                    (AttributeNames.get_by_snake_case(target_list.patient_field), {NO_TARGET: 'None'}),
+                )
             },
         }

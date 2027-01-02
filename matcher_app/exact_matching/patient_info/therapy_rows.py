@@ -1,5 +1,5 @@
 """Ported verbatim from CancerBot `trials/services/patient_info/therapy_rows.py`
-(cancerbot-org/cancerbot@c0b84f64a, #4951) for the #4994 completeness check
+(cancerbot-org/cancerbot@0910c7fc3, #4951/#5684) for the #4994 completeness check
 (EXACT #402). Keep byte-identical below this header; see
 docs/porting-from-cancerbot.md.
 """
@@ -78,6 +78,18 @@ def normalize_therapy_rows(value, keep_positions: bool = False):
         # which declares these fields as CharField over a JSONField. Iterating it
         # would yield one row per character.
         value = [value]
+    elif isinstance(value, dict):
+        # The old navigator serializer stored a sparse object such as
+        # {"therapy_0": "vrd"} verbatim. Read as a dict it is unusable (its
+        # rows are keys), so every reader -- matcher included -- saw nothing.
+        # Rebuild the rows by index; the indexes are kept so a later
+        # `date2` edit still addresses row 2.
+        indexed = {}
+        for key, item in value.items():
+            attr, _, index = str(key).rpartition('_')
+            if attr in ('therapy', 'date') and index.isdigit():
+                indexed.setdefault(int(index), {})[attr] = item
+        value = [indexed.get(index, {}) for index in range(max(indexed, default=-1) + 1)]
     elif not isinstance(value, (list, tuple)):
         return []
 
@@ -98,3 +110,14 @@ def therapy_codes(value):
         for row in normalize_therapy_rows(value)
         if row['therapy'] is not None
     ]
+
+
+def later_therapy_count(patient_info):
+    """How many therapies the later slot names; the same one twice is two lines."""
+    rows = normalize_therapy_rows(getattr(patient_info, 'later_therapies', None))
+    codes = [row['therapy'] for row in rows if row['therapy'] is not None]
+    scalar = getattr(patient_info, 'later_therapy', None)
+    if isinstance(scalar, str) and not scalar.strip():
+        scalar = None
+    extra = scalar is not None and bool(codes) and scalar not in codes
+    return len(rows) + extra

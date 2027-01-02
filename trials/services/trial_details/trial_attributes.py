@@ -11,7 +11,7 @@ from trials.services.patient_info.promop_adapter import (
 )
 from trials.services.patient_info.field_domains import MRD_STATUS_FIELDS
 from trials.services.patient_info.normalize import (
-    recompute_note, therapy_line_is_authorable,
+    recompute_note, refractory_target_is_authorable, therapy_line_is_authorable,
 )
 from trials.services.patient_info.configs import THERAPY_LINES_ATTRS_UNDERSCORED, ATTR_MAPPING_TYPE_COMPUTED, \
     THERAPIES_ATTRS_UNDERSCORED, THERAPY_LINES_ATTRS
@@ -26,6 +26,7 @@ from trials.services.therapies_mapper import *
 from trials.services.user_to_trial_attrs_mapper import *
 from trials.services.utils import disease_attr_applies
 from trials.services.value_options import ValueOptions
+from exact_matching.patient_info.refractory_target_criteria import TARGET_LISTS
 from exact_matching.utils import disease_code_for
 from trials.db_compat import missing_columns
 
@@ -38,6 +39,12 @@ def get_nested_attribute(instance, path):
             return None
         current_obj = getattr(current_obj, part, None)
     return current_obj
+
+
+#: The patient's side of the trial's drug and class lists, as `get_uvalue` names it.
+TARGET_LIST_UVALUES = frozenset(
+    f'u{AttributeNames.get_by_snake_case(target_list.patient_field)}'
+    for target_list in TARGET_LISTS)
 
 
 def _gender_label(value):
@@ -306,6 +313,11 @@ class TrialAttributes:
             if isinstance(value, str):
                 return value
             return format_combined_calcium_values(value)
+        if field_name in TARGET_LIST_UVALUES:
+            # A CSV of codes; the multiselect maps a list. Blank = undecided (cb#5684).
+            if isinstance(value, str):
+                return [code for code in value.split(',') if code] or None
+            return value
         if field_name in ['ulastTreatment']:
             return f'since {value}'
         elif field_name in ['uhrStatus']:
@@ -1107,21 +1119,25 @@ class TrialAttributes:
         if not self._patient_info:
             return out
 
+        subform_fields = {
+            group: data(self._patient_info) if callable(data) else data
+            for group, data in SUBFORM_ATTRS_MAPPING.items()}
+        subform_fields.update({
+            group: fields_for(self._patient_info, self._trial)
+            for group, fields_for in SUBFORM_ATTRS_FOR_TRIAL.items()})
+
         tmp = {}
-        for _group, data in SUBFORM_ATTRS_MAPPING.items():
-
-            if callable(data):
-                pi_field_names = data(self._patient_info)
-            else:
-                pi_field_names = data
-
+        for _group, pi_field_names in subform_fields.items():
             for pi_field_name in pi_field_names:
                 # Once per entry, the way the row site does it, rather than
                 # once for the boolean and again for the note.
                 entry_note = recompute_note(pi_field_name)
-                if therapy_line_is_authorable(
+                if (therapy_line_is_authorable(
                         pi_field_name,
-                        getattr(self._patient_info, 'prior_therapy', None)):
+                        getattr(self._patient_info, 'prior_therapy', None))
+                        or refractory_target_is_authorable(
+                            pi_field_name,
+                            getattr(self._patient_info, 'prior_therapy', None))):
                     # The line this field projects is one the patient's own
                     # history already claims, and PROMOP now writes it through
                     # the therapy-line service. It is not recomputed behind the
@@ -1194,7 +1210,7 @@ class TrialAttributes:
                     options = self.get_options(f'u{field_name}') or self.get_options(field_name)
 
                 utype = ATTR_TYPE_MAPPING.get(field_name, self.get_field_type(field))
-                if options is not None:
+                if options is not None and utype != 'tri_boolean':
                     utype = 'select'
 
                 entry_field = pi_field_name
@@ -1260,13 +1276,8 @@ class TrialAttributes:
 
                 tmp[pi_field_name] = val
 
-        for group, data in SUBFORM_ATTRS_MAPPING.items():
+        for group, pi_field_names in subform_fields.items():
             group_data = []
-
-            if callable(data):
-                pi_field_names = data(self._patient_info)
-            else:
-                pi_field_names = data
 
             for pi_field_name in pi_field_names:
                 group_data.append(tmp[pi_field_name])
@@ -1405,8 +1416,11 @@ class TrialAttributes:
                 if isinstance(attr_names, str):
                     attr_names = [attr_names]
                 for attr_name in attr_names:
-                    uvalue_function = trial_attr_meta["uvalue_function"][attr_name]
-                    uvalue = uvalue_function(self._patient_info)
+                    if "uvalue_for_trial" in trial_attr_meta:
+                        uvalue = trial_attr_meta["uvalue_for_trial"](self._patient_info, self._trial)
+                    else:
+                        uvalue_function = trial_attr_meta["uvalue_function"][attr_name]
+                        uvalue = uvalue_function(self._patient_info)
                     uvalue = self.get_uvalue(f'u{attr_name}', uvalue)
                     out[attr_name] = {
                         'ureadonly': ureadonly,

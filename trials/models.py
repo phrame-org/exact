@@ -428,6 +428,13 @@ class Trial(TimeStampMixin):
     # "prior PI or IMiD" stays in the any-of column. [] and NULL both mean "no
     # constraint". Written by CB (migration 0465); EXACT only reads them.
     therapies_required_all = models.JSONField(blank=True, null=True, default=list, db_default=[], help_text="Which therapies must all be present in prior lines?")
+    # cb#5684: codes of `exact_matching.patient_info.refractory_targets`; what each list means
+    # is in `refractory_target_criteria.py` there. Empty = no requirement.
+    refractory_to_required_all = models.JSONField(blank=True, null=True, default=list, db_default=[], help_text="To which drugs or drug classes must the disease be refractory (all of them)?")
+    refractory_to_required_any = models.JSONField(blank=True, null=True, default=list, db_default=[], help_text="To which drugs or drug classes must the disease be refractory (at least one of them)?")
+    refractory_to_excluded = models.JSONField(blank=True, null=True, default=list, db_default=[], help_text="To which drugs or drug classes must the disease NOT be refractory (none of them)?")
+    not_refractory_to_any = models.JSONField(blank=True, null=True, default=list, db_default=[], help_text="For which drugs or drug classes is it enough that the disease is NOT refractory to one of them?")
+    demonstrated_non_refractory_required = models.JSONField(blank=True, null=True, default=list, db_default=[], help_text="Which drugs or drug classes must the patient have received without the disease being refractory to them (all of them)?")
     therapy_types_required_all = models.JSONField(blank=True, null=True, default=list, db_default=[], help_text="Which therapy classes must all be present in prior lines?")
     therapy_components_required_all = models.JSONField(blank=True, null=True, default=list, db_default=[], help_text="Which therapy components must all be present in prior lines?")
     supportive_therapies_required = models.JSONField(blank=True, null=False, default=list)

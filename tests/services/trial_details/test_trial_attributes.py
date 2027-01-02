@@ -1,6 +1,7 @@
 import pytest
 from django.test import override_settings
 
+from exact_matching.patient_info.refractory_target_criteria import TARGET_LISTS
 from tests.factories import *
 from trials.services.patient_info.patient_info import PatientInfo
 from trials.services.trial_details.trial_attributes import TrialAttributes
@@ -29,6 +30,9 @@ class TestTrialAttributes:
             'albuminCorrectedSerumCalciumMin', 'albuminCorrectedSerumCalciumMax',
             'albuminCorrectedOrIonizedCalciumMin',
             'albuminCorrectedOrIonizedCalciumMax',
+            # cb#5684: the drug and class lists.
+            'refractoryToRequiredAll', 'refractoryToRequiredAny', 'refractoryToExcluded',
+            'notRefractoryToAny', 'demonstratedNonRefractoryRequired',
         ):
             assert key in res
             res.pop(key)
@@ -76,6 +80,10 @@ class TestTrialAttributes:
         assert res.pop('renal_adequacy_criteria_required') == {
             'ureadonly': True, 'ufield': 'renal_adequacy_criteria', 'uvalue': '',
         }
+        for target_list in TARGET_LISTS:
+            assert res.pop(target_list.trial_field) == {
+                'ureadonly': True, 'ufield': target_list.patient_field, 'uvalue': '',
+            }
         assert res.pop('relapsed_or_refractory_required') == {
             'ureadonly': True, 'ufield': 'relapsed_or_refractory', 'uvalue': None,
         }

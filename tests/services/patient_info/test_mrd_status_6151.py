@@ -75,7 +75,7 @@ def test_domain_and_options_share_one_declaration():
 def test_value_options_remove_mrd_from_outcomes_and_publish_mrd_status():
     options = ValueOptions()
 
-    assert options.cache_key() == 'ValueOptions.all_options.v13'
+    assert options.cache_key() == 'ValueOptions.all_options.v14'
     assert 'MRD' not in options.therapy_outcomes
     assert LEGACY_LABEL not in options.therapy_outcomes.values()
     assert 'MR' in options.therapy_outcomes
